@@ -455,7 +455,7 @@ export default function AdminRolesPage() {
           detectedBtId: detectedBt,
           currentBtId: btIdOverrides[slotKey] !== undefined ? btIdOverrides[slotKey] : detectedBt,
           role: "PUBLIC_RELATIONS_OFFICER",
-          surface: "Active Users Surface Only",
+          surface: "Active Users & Inquiries",
           source: p.role || "Public Relations Officer",
         });
       });
@@ -469,7 +469,7 @@ export default function AdminRolesPage() {
         detectedBtId: "",
         currentBtId: btIdOverrides[slotKey] || "",
         role: "PUBLIC_RELATIONS_OFFICER",
-        surface: "Active Users Surface Only",
+        surface: "Active Users & Inquiries",
         source: "Council Office",
       });
     }

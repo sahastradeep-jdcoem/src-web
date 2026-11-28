@@ -370,7 +370,7 @@ service cloud.firestore {
     // Contact form submissions
     match /contact_submissions/{submissionId} {
       allow create: if true;
-      allow read, update, delete: if isPrivilegedAdmin();
+      allow read, update, delete: if isPrivilegedAdmin() || hasRole('PUBLIC_RELATIONS_OFFICER');
     }
 
     // Official student certificates & verified digital credentials

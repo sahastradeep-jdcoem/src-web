@@ -17,7 +17,8 @@ export type AdminCapability =
   | "events_manage"
   | "engagement_manage"
   | "club_registrations"
-  | "certificates_manage";
+  | "certificates_manage"
+  | "inquiries_manage";
 
 export interface AdminAccessClubScope {
   id: string;
@@ -83,7 +84,7 @@ export const ADMIN_ROLE_CAPABILITIES: Record<AdminAccessRole, AdminCapability[]>
   TREASURER: ["payments"],
   PROTOCOL_OFFICER: ["src_operations"],
   CHIEF_EDITOR: ["gallery_manage"],
-  PUBLIC_RELATIONS_OFFICER: ["users_manage"],
+  PUBLIC_RELATIONS_OFFICER: ["users_manage", "inquiries_manage"],
   CLUB_OWNER: [
     "club_manage",
     "events_manage",
@@ -159,6 +160,7 @@ export function adminRouteCapabilities(pathname: string): AdminCapability[] {
   if (pathname.startsWith("/admin/listings")) return ["engagement_manage"];
   if (pathname.startsWith("/admin/registrations")) return ["club_registrations", "events_manage"];
   if (pathname.startsWith("/admin/certificates")) return ["certificates_manage", "club_registrations", "events_manage"];
+  if (pathname.startsWith("/admin/inquiries")) return ["inquiries_manage"];
   return ["all"];
 }
 
