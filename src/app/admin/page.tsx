@@ -29,7 +29,8 @@ import {
   Cloud,
   CloudUpload,
   Zap,
-  CheckCircle
+  CheckCircle,
+  Inbox
 } from "lucide-react";
 import { StorageCleanerModal } from "@/components/admin/StorageCleanerModal";
 import { Button } from "@/components/ui/Button";
@@ -469,6 +470,21 @@ export default function AdminOverviewPage() {
           </h4>
           <p className="text-xs text-slate-500">
             Real-time participant accreditation roster with live QR check-ins, payment ledger, and Excel export.
+          </p>
+        </Link>
+
+        <Link
+          href="/admin/inquiries"
+          className="p-6 rounded-3xl bg-white border border-slate-200 hover:border-[#E78023] transition-all group shadow-xs space-y-3"
+        >
+          <div className="h-10 w-10 rounded-2xl bg-amber-50 text-[#E78023] flex items-center justify-center">
+            <Inbox className="w-5 h-5" />
+          </div>
+          <h4 className="font-bold text-base text-slate-900 group-hover:text-[#E78023] transition-colors">
+            Contact Inquiries &amp; Messages
+          </h4>
+          <p className="text-xs text-slate-500">
+            Review student queries, pass issues, and sponsorship messages submitted from the Contact page.
           </p>
         </Link>
 

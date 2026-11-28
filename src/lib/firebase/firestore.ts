@@ -2158,6 +2158,30 @@ export function subscribeToSiteContent<T>(docId: string, callback: (data: T) => 
 // -----------------------------------------------------------------------------
 export const CONTACT_SUBMISSIONS_COLLECTION = "contact_submissions";
 
+export type ContactSubmissionStatus = "new" | "in_progress" | "resolved" | "archived";
+
+export interface ContactSubmissionRecord {
+  id: string;
+  name: string;
+  email: string;
+  department?: string;
+  subject: string;
+  message: string;
+  submittedAt: string;
+  status: ContactSubmissionStatus | string;
+  adminNotes?: string;
+  updatedAt?: string;
+  updatedBy?: string;
+}
+
+function sortContactSubmissionsDesc(items: ContactSubmissionRecord[]): ContactSubmissionRecord[] {
+  return [...items].sort((a, b) => {
+    const timeA = a.submittedAt ? new Date(a.submittedAt).getTime() : 0;
+    const timeB = b.submittedAt ? new Date(b.submittedAt).getTime() : 0;
+    return timeB - timeA;
+  });
+}
+
 export async function submitContactFormToFirestore(submission: {
   id: string;
   name: string;
@@ -2181,6 +2205,83 @@ export async function submitContactFormToFirestore(submission: {
     console.error(`Firestore submitContactForm error [${submission.id}]:`, error?.code || "", error?.message || error);
     throw error;
   }
+}
+
+export async function getContactSubmissionsFromFirestore(): Promise<ContactSubmissionRecord[]> {
+  if (!db || !process.env.NEXT_PUBLIC_FIREBASE_API_KEY) return [];
+  const snap = await getDocs(collection(db, CONTACT_SUBMISSIONS_COLLECTION));
+  const items = snap.docs.map((d) => {
+    const data = d.data() as Record<string, any>;
+    return {
+      id: data.id || d.id,
+      name: data.name || "Unknown",
+      email: data.email || "",
+      department: data.department || "",
+      subject: data.subject || "(No Subject)",
+      message: data.message || "",
+      submittedAt: data.submittedAt || (data.createdAt?.toDate ? data.createdAt.toDate().toISOString() : ""),
+      status: data.status || "new",
+      adminNotes: data.adminNotes || "",
+      updatedAt: data.updatedAt || "",
+      updatedBy: data.updatedBy || "",
+    } as ContactSubmissionRecord;
+  });
+  return sortContactSubmissionsDesc(items);
+}
+
+export function subscribeToContactSubmissionsFromFirestore(
+  callback: (items: ContactSubmissionRecord[]) => void,
+  onError?: (error: Error) => void
+): () => void {
+  if (!db || !process.env.NEXT_PUBLIC_FIREBASE_API_KEY) {
+    return () => {};
+  }
+  const colRef = collection(db, CONTACT_SUBMISSIONS_COLLECTION);
+  return onSnapshot(
+    colRef,
+    (snap) => {
+      const items = snap.docs.map((d) => {
+        const data = d.data() as Record<string, any>;
+        return {
+          id: data.id || d.id,
+          name: data.name || "Unknown",
+          email: data.email || "",
+          department: data.department || "",
+          subject: data.subject || "(No Subject)",
+          message: data.message || "",
+          submittedAt: data.submittedAt || (data.createdAt?.toDate ? data.createdAt.toDate().toISOString() : ""),
+          status: data.status || "new",
+          adminNotes: data.adminNotes || "",
+          updatedAt: data.updatedAt || "",
+          updatedBy: data.updatedBy || "",
+        } as ContactSubmissionRecord;
+      });
+      callback(sortContactSubmissionsDesc(items));
+    },
+    (error) => {
+      console.error("Firestore subscribeToContactSubmissions error:", error);
+      onError?.(error);
+    }
+  );
+}
+
+export async function updateContactSubmissionInFirestore(
+  id: string,
+  updates: Partial<ContactSubmissionRecord>
+): Promise<void> {
+  if (!db || !process.env.NEXT_PUBLIC_FIREBASE_API_KEY) return;
+  const docRef = doc(db, CONTACT_SUBMISSIONS_COLLECTION, id);
+  const sanitized = cleanUndefined({
+    ...updates,
+    updatedAt: new Date().toISOString(),
+  });
+  await updateDoc(docRef, sanitized);
+}
+
+export async function deleteContactSubmissionFromFirestore(id: string): Promise<void> {
+  if (!db || !process.env.NEXT_PUBLIC_FIREBASE_API_KEY) return;
+  const docRef = doc(db, CONTACT_SUBMISSIONS_COLLECTION, id);
+  await deleteDoc(docRef);
 }
 
 // -----------------------------------------------------------------------------
