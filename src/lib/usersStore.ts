@@ -1322,9 +1322,11 @@ export function saveRegisteredUser(user: Partial<RegisteredUserRecord>): void {
         removeAdminRecordFromFirestore(record.email).catch((err) =>
           console.warn("Failed to remove admin record from Firestore:", err)
         );
-        deleteAdminAccessFromFirestore(record.uid, record.btId, record.email).catch((err) =>
-          console.warn("Failed to delete admin access from Firestore:", err)
-        );
+        if (existing?.role === "OWNER" || existing?.adminAccess?.role === "OWNER") {
+          deleteAdminAccessFromFirestore(record.uid, record.btId, record.email).catch((err) =>
+            console.warn("Failed to delete admin access from Firestore:", err)
+          );
+        }
       }
     }
   } catch (e) {
@@ -1584,9 +1586,11 @@ export function changeUserRole(uid: string, newRole: "STUDENT" | "COUNCIL_ADMIN"
         removeAdminRecordFromFirestore(targetUser.email).catch((err) =>
           console.warn("Failed to remove admin record from /admins:", err)
         );
-        deleteAdminAccessFromFirestore(uid, targetUser.btId, targetUser.email).catch((err) =>
-          console.warn("Failed to delete admin access from /admin_access:", err)
-        );
+        if (targetUser.role === "OWNER" || targetUser.adminAccess?.role === "OWNER") {
+          deleteAdminAccessFromFirestore(uid, targetUser.btId, targetUser.email).catch((err) =>
+            console.warn("Failed to delete admin access from /admin_access:", err)
+          );
+        }
       }
     }
   }

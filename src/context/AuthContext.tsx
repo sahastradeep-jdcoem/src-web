@@ -217,23 +217,35 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         const targetName = storedProfile?.displayName || storedProfile?.name || localProfile?.displayName || localProfile?.name || registeredUser?.name || fbUser.displayName || fbUser.email;
         const designationInfo = cleanBt ? resolveDesignationByBtId(cleanBt, targetName || undefined) : null;
 
-        const isAppointedOrHardcodedAdmin = 
-          isOwner ||
-          isAdminUser || 
-          Boolean(adminAccess?.active) ||
-          storedProfile?.role === "COUNCIL_ADMIN" || 
-          storedProfile?.role === "OWNER" ||
-          localProfile?.role === "COUNCIL_ADMIN" || 
-          localProfile?.role === "OWNER" ||
-          registeredUser?.role === "COUNCIL_ADMIN" ||
-          registeredUser?.role === "OWNER";
+        // Scoped RBAC roles (CLUB_OWNER, TREASURER, EVENT_COORDINATOR, etc.) must NOT elevate users/{uid}.role to COUNCIL_ADMIN
+        const isScopedNonAdminRole = Boolean(
+          adminAccess?.active !== false &&
+          adminAccess?.role &&
+          adminAccess.role !== "OWNER"
+        );
 
-        const assignedRole: "STUDENT" | "COUNCIL_ADMIN" | "FACULTY" | "GUEST" | "OWNER" = 
-          (isOwner || adminAccess?.role === "OWNER" || storedProfile?.role === "OWNER" || registeredUser?.role === "OWNER")
+        const isAppointedOrHardcodedAdmin =
+          isOwner ||
+          (!isScopedNonAdminRole && (
+            isAdminUser ||
+            storedProfile?.role === "COUNCIL_ADMIN" ||
+            storedProfile?.role === "OWNER" ||
+            localProfile?.role === "COUNCIL_ADMIN" ||
+            localProfile?.role === "OWNER" ||
+            registeredUser?.role === "COUNCIL_ADMIN" ||
+            registeredUser?.role === "OWNER"
+          ));
+
+        const assignedRole: "STUDENT" | "COUNCIL_ADMIN" | "FACULTY" | "GUEST" | "OWNER" =
+          (isOwner || adminAccess?.role === "OWNER" || (!isScopedNonAdminRole && (storedProfile?.role === "OWNER" || registeredUser?.role === "OWNER")))
             ? "OWNER"
-            : isAppointedOrHardcodedAdmin 
-            ? "COUNCIL_ADMIN" 
-            : (isExplicitFaculty ? "FACULTY" : (storedProfile?.role || localProfile?.role || registeredUser?.role || "STUDENT"));
+            : isAppointedOrHardcodedAdmin
+            ? "COUNCIL_ADMIN"
+            : (isExplicitFaculty ? "FACULTY" : (
+                isScopedNonAdminRole
+                  ? (storedProfile?.role === "FACULTY" || localProfile?.role === "FACULTY" || registeredUser?.role === "FACULTY" ? "FACULTY" : "STUDENT")
+                  : (storedProfile?.role || localProfile?.role || registeredUser?.role || "STUDENT")
+              ));
 
         // Priority: Live roster resolution > non-student stored badge > fallback
         const rawBadge = storedProfile?.designationBadge || localProfile?.designationBadge || registeredUser?.designationBadge;
@@ -487,23 +499,35 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         const targetName = storedProfile?.displayName || storedProfile?.name || localProfile?.displayName || localProfile?.name || registeredUser?.name || fbUser.displayName || fbUser.email;
         const designationInfo = cleanBt ? resolveDesignationByBtId(cleanBt, targetName || undefined) : null;
 
-        const isAppointedOrHardcodedAdmin = 
-          isOwner ||
-          isAdminUser || 
-          Boolean(adminAccess?.active) ||
-          storedProfile?.role === "COUNCIL_ADMIN" || 
-          storedProfile?.role === "OWNER" ||
-          localProfile?.role === "COUNCIL_ADMIN" || 
-          localProfile?.role === "OWNER" ||
-          registeredUser?.role === "COUNCIL_ADMIN" ||
-          registeredUser?.role === "OWNER";
+        // Scoped RBAC roles (CLUB_OWNER, TREASURER, EVENT_COORDINATOR, etc.) must NOT elevate users/{uid}.role to COUNCIL_ADMIN
+        const isScopedNonAdminRole = Boolean(
+          adminAccess?.active !== false &&
+          adminAccess?.role &&
+          adminAccess.role !== "OWNER"
+        );
 
-        const assignedRole: "STUDENT" | "COUNCIL_ADMIN" | "FACULTY" | "GUEST" | "OWNER" = 
-          (isOwner || adminAccess?.role === "OWNER" || storedProfile?.role === "OWNER" || registeredUser?.role === "OWNER")
+        const isAppointedOrHardcodedAdmin =
+          isOwner ||
+          (!isScopedNonAdminRole && (
+            isAdminUser ||
+            storedProfile?.role === "COUNCIL_ADMIN" ||
+            storedProfile?.role === "OWNER" ||
+            localProfile?.role === "COUNCIL_ADMIN" ||
+            localProfile?.role === "OWNER" ||
+            registeredUser?.role === "COUNCIL_ADMIN" ||
+            registeredUser?.role === "OWNER"
+          ));
+
+        const assignedRole: "STUDENT" | "COUNCIL_ADMIN" | "FACULTY" | "GUEST" | "OWNER" =
+          (isOwner || adminAccess?.role === "OWNER" || (!isScopedNonAdminRole && (storedProfile?.role === "OWNER" || registeredUser?.role === "OWNER")))
             ? "OWNER"
-            : isAppointedOrHardcodedAdmin 
-            ? "COUNCIL_ADMIN" 
-            : (isExplicitFaculty ? "FACULTY" : (storedProfile?.role || localProfile?.role || registeredUser?.role || "STUDENT"));
+            : isAppointedOrHardcodedAdmin
+            ? "COUNCIL_ADMIN"
+            : (isExplicitFaculty ? "FACULTY" : (
+                isScopedNonAdminRole
+                  ? (storedProfile?.role === "FACULTY" || localProfile?.role === "FACULTY" || registeredUser?.role === "FACULTY" ? "FACULTY" : "STUDENT")
+                  : (storedProfile?.role || localProfile?.role || registeredUser?.role || "STUDENT")
+              ));
 
         // Priority: Live roster resolution > non-student stored badge > fallback
         const rawBadge = storedProfile?.designationBadge || localProfile?.designationBadge || registeredUser?.designationBadge;
