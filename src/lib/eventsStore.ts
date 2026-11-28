@@ -131,6 +131,12 @@ export function sanitizeEventItem(event: EventItem): EventItem {
     maxRegistrations: !isNoReg && typeof event.maxRegistrations === "number" && event.maxRegistrations > 0
       ? Math.floor(event.maxRegistrations)
       : undefined,
+    registrationCloseTime:
+      !isNoReg &&
+      typeof event.registrationCloseTime === "string" &&
+      /^\d{1,2}:\d{2}$/.test(event.registrationCloseTime.trim())
+        ? event.registrationCloseTime.trim()
+        : undefined,
     coordinatorContacts: Array.isArray(event.coordinatorContacts)
       ? event.coordinatorContacts
           .filter((c) => c && (Boolean(c.name?.trim()) || Boolean(c.phone?.trim())))
@@ -388,23 +394,49 @@ export function formatDateToInput(dateStr?: string): string {
 }
 
 /**
- * Automatically determine if registrations have closed based on registrationDeadline.
- * Registration closes at the end of the registrationDeadline day (23:59:59.999) or specified deadline time.
+ * Converts 24-hour "HH:mm" time string to readable 12-hour format (e.g. "18:30" -> "6:30 PM").
+ */
+export function formatCloseTimeTo12h(timeStr?: string): string {
+  if (!timeStr || typeof timeStr !== "string") return "";
+  const match = timeStr.trim().match(/^(\d{1,2}):(\d{2})$/);
+  if (!match) return "";
+  let hours = parseInt(match[1], 10);
+  const minutes = match[2];
+  if (isNaN(hours) || hours < 0 || hours > 23) return "";
+  const meridiem = hours >= 12 ? "PM" : "AM";
+  if (hours === 0) hours = 12;
+  else if (hours > 12) hours -= 12;
+  return `${hours}:${minutes} ${meridiem}`;
+}
+
+/**
+ * Computes the exact Unix timestamp when registration closes, factoring in optional registrationCloseTime (HH:mm).
+ */
+export function getRegistrationDeadlineTimestamp(event: Partial<EventItem> | null | undefined): number | null {
+  if (!event || !event.registrationDeadline || event.registrationDeadline === "Not Required") return null;
+  const baseTs = parseDateStringToTimestamp(event.registrationDeadline, true);
+  if (!baseTs) return null;
+
+  if (event.registrationCloseTime && /^\d{1,2}:\d{2}$/.test(event.registrationCloseTime.trim())) {
+    const [hh, mm] = event.registrationCloseTime.trim().split(":").map(Number);
+    if (!isNaN(hh) && !isNaN(mm) && hh >= 0 && hh <= 23 && mm >= 0 && mm <= 59) {
+      const d = new Date(baseTs);
+      d.setHours(hh, mm, 0, 0);
+      return d.getTime();
+    }
+  }
+  return baseTs;
+}
+
+/**
+ * Automatically determine if registrations have closed based on registrationDeadline and optional registrationCloseTime.
+ * Registration closes at the specified close time (or end of registrationDeadline day 23:59:59.999).
  */
 export function isRegistrationDeadlinePassed(event: Partial<EventItem> | null | undefined): boolean {
   if (!event) return false;
   if (event.noRegistrationRequired) return false;
-  if (!event.registrationDeadline || event.registrationDeadline === "Not Required") return false;
-  const deadlineTs = parseDateStringToTimestamp(event.registrationDeadline, true);
+  const deadlineTs = getRegistrationDeadlineTimestamp(event);
   if (!deadlineTs) return false;
-
-  // If the event date is today or in the future, an outdated past deadline (leftover from before rescheduling)
-  // should not lock out registrations if the event status is open.
-  const targetDateStr = event.rawDate || event.date;
-  const eventDateTs = targetDateStr ? parseDateStringToTimestamp(targetDateStr, true) : null;
-  if (eventDateTs && eventDateTs >= Date.now() && deadlineTs < Date.now()) {
-    return false;
-  }
 
   return Date.now() > deadlineTs;
 }

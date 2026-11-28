@@ -106,6 +106,7 @@ export interface EventFormData {
   maxRegistrations?: number;
   registrationStartDate: string;
   registrationDeadline: string;
+  registrationCloseTime?: string;
   isPaid: boolean;
   feeAmount: number;
   feePricingModel: "per_person" | "per_team";
@@ -429,6 +430,7 @@ export function EventFormModal({
           : undefined,
       registrationStartDate: initialData?.registrationStartDate || defaultRawDate,
       registrationDeadline: parseToIsoDate(initialData?.registrationDeadline) || initialData?.registrationDeadline || "",
+      registrationCloseTime: initialData?.registrationCloseTime || "",
       isPaid: initialData?.isPaid || false,
       feeAmount: initialData?.feeAmount ?? 100,
       feePricingModel: initialData?.feePricingModel || "per_person",
@@ -554,6 +556,7 @@ export function EventFormModal({
           initialData.maxRegistrations > 0
             ? Math.floor(initialData.maxRegistrations)
             : undefined,
+        registrationCloseTime: !initialData.noRegistrationRequired ? (initialData.registrationCloseTime || "") : "",
         whatsappGroupUrl: initialData.whatsappGroupUrl || "",
         whatsappGroupName: initialData.whatsappGroupName || "",
         gateCheckInBtIds: Array.isArray(initialData.gateCheckInBtIds) ? JSON.parse(JSON.stringify(initialData.gateCheckInBtIds)) : [],
@@ -1240,6 +1243,7 @@ export function EventFormModal({
             prizes: [],
             noRegistrationRequired: true,
             maxRegistrations: undefined,
+            registrationCloseTime: "",
             isPaid: false,
             feeAmount: 0,
             feePricingModel: "per_person",
@@ -2434,14 +2438,23 @@ export function EventFormModal({
                   <div className="space-y-1.5">
                     <label className="text-xs font-bold uppercase tracking-wider text-slate-700 flex items-center gap-1.5">
                       <Clock className="w-3.5 h-3.5 text-rose-500" />
-                      <span>Registration Closes</span>
+                      <span>Registration Closes (Date &amp; Time)</span>
                     </label>
-                    <input
-                      type="date"
-                      value={form.registrationDeadline}
-                      onChange={(e) => setForm({ ...form, registrationDeadline: e.target.value })}
-                      className="w-full px-4 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-slate-900 text-sm font-semibold focus:outline-none focus:border-[#17458F] cursor-pointer"
-                    />
+                    <div className="flex flex-col sm:flex-row gap-2">
+                      <input
+                        type="date"
+                        value={form.registrationDeadline}
+                        onChange={(e) => setForm({ ...form, registrationDeadline: e.target.value })}
+                        className="flex-1 px-4 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-slate-900 text-sm font-semibold focus:outline-none focus:border-[#17458F] cursor-pointer"
+                      />
+                      <input
+                        type="time"
+                        value={form.registrationCloseTime || ""}
+                        onChange={(e) => setForm({ ...form, registrationCloseTime: e.target.value })}
+                        title="Optional close time (defaults to 11:59 PM if left blank)"
+                        className="w-full sm:w-36 px-3 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-slate-900 text-sm font-semibold focus:outline-none focus:border-[#17458F] cursor-pointer"
+                      />
+                    </div>
                   </div>
                 </div>
 

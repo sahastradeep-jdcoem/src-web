@@ -2250,6 +2250,9 @@ export async function saveEventToFirestore(event: EventItem): Promise<void> {
       if (!event.maxRegistrations || event.maxRegistrations <= 0 || event.noRegistrationRequired || event.isParentFest) {
         firestorePayload.maxRegistrations = deleteField();
       }
+      if (!event.registrationCloseTime || event.noRegistrationRequired || event.isParentFest) {
+        firestorePayload.registrationCloseTime = deleteField();
+      }
 
       const eventDocRef = doc(db, EVENTS_COLLECTION, docId);
       await setDoc(eventDocRef, firestorePayload, { merge: true });

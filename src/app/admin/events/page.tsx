@@ -404,6 +404,7 @@ export default function AdminEventsPage() {
       maxRegistrations: !isNoReg && formData.maxRegistrations && formData.maxRegistrations > 0 ? Math.floor(formData.maxRegistrations) : undefined,
       registrationStartDate: isNoReg ? undefined : (formData.registrationStartDate || new Date().toISOString().split("T")[0]),
       registrationDeadline: regDeadlineFormatted,
+      registrationCloseTime: !isNoReg && formData.registrationCloseTime ? formData.registrationCloseTime : undefined,
       entryFee: isUmbrella ? "Free Entry" : entryFeeText,
       isPaid: isNoReg ? false : Boolean(formData.isPaid),
       feeAmount: isNoReg ? 0 : (formData.isPaid ? (Number(formData.feeAmount) > 0 ? Number(formData.feeAmount) : 100) : 0),
@@ -622,6 +623,7 @@ export default function AdminEventsPage() {
           : undefined,
       registrationStartDate: parsedStartDate,
       registrationDeadline: parsedDeadline,
+      registrationCloseTime: !editingEvent.noRegistrationRequired ? (editingEvent.registrationCloseTime || "") : "",
       isPaid: editingEvent.noRegistrationRequired
         ? false
         : (editingEvent.isPaid !== undefined
@@ -720,7 +722,7 @@ export default function AdminEventsPage() {
     let rawRegDeadline: string | undefined = formData.registrationDeadline;
     if (!isNoReg && isFutureEvent && !isDatesComingSoon) {
       const deadlineTs = rawRegDeadline ? parseDateStringToTimestamp(rawRegDeadline, true) : null;
-      if (!rawRegDeadline || (deadlineTs && deadlineTs < Date.now())) {
+      if (!rawRegDeadline || (!formData.registrationCloseTime && deadlineTs && deadlineTs < Date.now() && formData.rawDate !== editingEvent.rawDate)) {
         rawRegDeadline = formData.rawDate || formData.date;
       }
     } else if (isDatesComingSoon && (rawRegDeadline === formData.date || rawRegDeadline === formData.rawDate)) {
@@ -802,6 +804,7 @@ export default function AdminEventsPage() {
       maxRegistrations: !isNoReg && formData.maxRegistrations && formData.maxRegistrations > 0 ? Math.floor(formData.maxRegistrations) : undefined,
       registrationStartDate: isNoReg ? undefined : formData.registrationStartDate,
       registrationDeadline: regDeadlineFormatted || (isNoReg ? "Not Required" : editingEvent.registrationDeadline),
+      registrationCloseTime: !isNoReg && formData.registrationCloseTime ? formData.registrationCloseTime : undefined,
       entryFee: isUmbrella ? "Free Entry" : entryFeeText,
       isPaid: isNoReg ? false : Boolean(formData.isPaid),
       feeAmount: isNoReg ? 0 : (formData.isPaid ? (Number(formData.feeAmount) > 0 ? Number(formData.feeAmount) : 100) : 0),

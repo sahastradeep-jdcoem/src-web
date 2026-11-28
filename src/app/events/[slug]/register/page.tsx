@@ -21,7 +21,7 @@ import {
   ShieldCheck,
   HelpCircle
 } from "lucide-react";
-import { getStoredEvents, syncEventsFromFirestore, isRegistrationDeadlinePassed, isEventCompletedByDate, getEventEffectiveStatus } from "@/lib/eventsStore";
+import { getStoredEvents, syncEventsFromFirestore, isRegistrationDeadlinePassed, isEventCompletedByDate, getEventEffectiveStatus, formatCloseTimeTo12h } from "@/lib/eventsStore";
 import { EventItem } from "@/types";
 import { RegistrationWizard } from "@/components/registration/RegistrationWizard";
 import { Badge } from "@/components/ui/Badge";
@@ -478,7 +478,7 @@ export default function EventRegisterPage() {
               Registration Period Ended:
             </span>
             <p className="text-xs text-slate-700 leading-relaxed font-medium">
-              The official registration deadline for this event was <strong>{event.registrationDeadline}</strong>. Registrations have been automatically closed.
+              The official registration deadline for this event was <strong>{event.registrationDeadline}{event.registrationCloseTime ? ` at ${formatCloseTimeTo12h(event.registrationCloseTime)}` : ""}</strong>. Registrations have been automatically closed.
             </p>
           </div>
           <p className="text-xs text-slate-500 leading-relaxed font-sans">

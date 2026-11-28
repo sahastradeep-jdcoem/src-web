@@ -73,7 +73,7 @@ import {
 } from "@/lib/paymentConfigStore";
 import { getCurrentTenure, getStoredTenures } from "@/lib/tenureStore";
 import { getActiveTenure, resolveEventTenure } from "@/lib/tenureEngine";
-import { isRegistrationDeadlinePassed, isEventCompletedByDate, getEventEffectiveStatus, resolveTenureForEvent } from "@/lib/eventsStore";
+import { isRegistrationDeadlinePassed, isEventCompletedByDate, getEventEffectiveStatus, resolveTenureForEvent, formatCloseTimeTo12h } from "@/lib/eventsStore";
 import { loadCashfreeSDK } from "@/lib/cashfreeClient";
 import { PaytmCheckoutModal, PaytmCheckoutData } from "@/components/registration/PaytmCheckoutModal";
 import { PaymentInstructionsModal } from "@/components/registration/PaymentInstructionsModal";
@@ -2231,7 +2231,7 @@ export function RegistrationWizard({ event }: RegistrationWizardProps) {
             {event.name}
           </h3>
           <p className="text-xs text-slate-600 leading-relaxed font-medium">
-            The registration deadline for this event was <strong>{event.registrationDeadline}</strong>. Registrations are officially closed.
+            The registration deadline for this event was <strong>{event.registrationDeadline}{event.registrationCloseTime ? ` at ${formatCloseTimeTo12h(event.registrationCloseTime)}` : ""}</strong>. Registrations are officially closed.
           </p>
         </div>
         <div className="pt-2">

@@ -33,7 +33,8 @@ import {
   sanitizeEventItem,
   isRegistrationDeadlinePassed,
   isEventCompletedByDate,
-  getEventEffectiveStatus
+  getEventEffectiveStatus,
+  formatCloseTimeTo12h
 } from "@/lib/eventsStore";
 import { getPublicTenures } from "@/lib/tenureStore";
 import { EventItem } from "@/types";
@@ -1092,8 +1093,8 @@ export default function EventDetailPage() {
                         ? "Concluded"
                         : isDeadlinePassed
                         ? "Closed (Deadline Passed)"
-                        : (event.registrationDeadline && event.registrationDeadline !== event.date
-                          ? `Open until ${event.registrationDeadline}`
+                        : (event.registrationDeadline && (event.registrationDeadline !== event.date || event.registrationCloseTime)
+                          ? `Open until ${event.registrationDeadline}${event.registrationCloseTime ? ` • ${formatCloseTimeTo12h(event.registrationCloseTime)}` : ""}`
                           : "Open until slots filled")}
                     </span>
                   </div>
@@ -1232,7 +1233,7 @@ export default function EventDetailPage() {
                     </div>
                     {isDeadlinePassed && event.registrationDeadline && (
                       <p className="text-[11px] text-slate-500 text-center font-medium leading-relaxed">
-                        Registration closed on {event.registrationDeadline}.
+                        Registration closed on {event.registrationDeadline}{event.registrationCloseTime ? ` at ${formatCloseTimeTo12h(event.registrationCloseTime)}` : ""}.
                       </p>
                     )}
                   </div>

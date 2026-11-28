@@ -118,6 +118,7 @@ export interface EventItem {
   maxRegistrations?: number; // Optional response cap; auto-shifts event status to Registration Closed once reached
   registrationStartDate?: string;
   registrationDeadline?: string;
+  registrationCloseTime?: string; // Optional 24h HH:mm close time on the registrationDeadline date
   entryFee?: string;
   isPaid?: boolean;
   feeAmount?: number; // Base fee per person in INR
