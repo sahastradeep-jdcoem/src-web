@@ -3,7 +3,8 @@ import { SrcFormField, CustomQuestion } from "./index";
 export type ListingType =
   | "event"            // 🎫 Physical/online festival, competition, workshop
   | "registration"     // 📝 Standalone event registration
-  | "application"      // 👥 General applications, registrations, and intake forms
+  | "application"      // 📝 General applications, registrations, and intake forms
+  | "forms"            // 📝 SRC forms
   | "poll"             // 📊 Live poll / voting
   | "qa"               // ❓ Q&A / Ask the SRC
   | "survey"           // 📋 Survey & feedback
@@ -15,6 +16,7 @@ export type ListingType =
 export type ListingPillar =
   | "events"
   | "applications"
+  | "forms"
   | "voice"
   | "opportunities"
   | "submissions"

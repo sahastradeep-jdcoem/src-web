@@ -21,7 +21,8 @@ import {
   ExternalLink,
   GraduationCap,
   Globe,
-  Share2
+  Share2,
+  FileText
 } from "lucide-react";
 import { 
   getStoredListings, 
@@ -192,7 +193,14 @@ export default function StudentHubPage() {
     const q = deferredSearch.trim().toLowerCase();
     return listings.filter((item) => {
       if (item.isLive === false || item.status === "draft") return false;
-      if (selectedPillar !== "all" && item.pillar !== selectedPillar) return false;
+      if (selectedPillar !== "all") {
+        if (selectedPillar === "applications" || (selectedPillar as any) === "forms") {
+          const isForm = item.pillar === "applications" || item.pillar === "forms" || item.type === "application" || item.type === "forms";
+          if (!isForm) return false;
+        } else if (item.pillar !== selectedPillar) {
+          return false;
+        }
+      }
       if (q) {
         return (
           item.title.toLowerCase().includes(q) ||
@@ -210,7 +218,9 @@ export default function StudentHubPage() {
     for (const item of listings) {
       if (item.isLive === false || item.status === "draft") continue;
       counts.all++;
-      if (item.pillar in counts) {
+      if (item.pillar === "forms" || item.pillar === "applications" || item.type === "application" || item.type === "forms") {
+        counts.applications++;
+      } else if (item.pillar in counts) {
         (counts as any)[item.pillar]++;
       }
     }
@@ -233,7 +243,7 @@ export default function StudentHubPage() {
     { id: "all", label: "All Engagements", icon: Sparkles },
     { id: "voice", label: "Campus Polls", icon: Vote },
     { id: "opportunities", label: "Opportunities", icon: Briefcase },
-    { id: "applications", label: "Applications", icon: Users },
+    { id: "applications", label: "Forms", icon: FileText },
     { id: "submissions", label: "Contests & Drives", icon: UploadCloud },
     { id: "community", label: "Support & Grievances", icon: ShieldAlert },
   ];
@@ -390,7 +400,7 @@ export default function StudentHubPage() {
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-1.5">
                       <span className="text-[10px] font-extrabold uppercase tracking-widest px-3 py-1 rounded-full bg-[#17458F] text-white">
-                        {item.type.toUpperCase()}
+                        {item.type === "application" || item.type === "forms" ? "FORMS" : item.type.toUpperCase()}
                       </span>
                       <span className={cn(
                         "text-[10px] font-extrabold uppercase tracking-wider px-2.5 py-0.5 rounded-full border",

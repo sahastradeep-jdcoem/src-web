@@ -106,12 +106,12 @@ const PILLAR_OPTIONS: PillarOption[] = [
     gradient: "from-emerald-600 to-teal-700",
   },
   {
-    pillar: "applications",
-    type: "application",
+    pillar: "forms",
+    type: "forms",
     title: "SRC Forms",
     badge: "SRC FORMS & INTAKE",
     description: "Launch general applications, program registrations, member sign-ups, or custom forms with custom Q&A.",
-    icon: Users,
+    icon: FileText,
     gradient: "from-purple-600 to-pink-600",
   },
   {
@@ -219,6 +219,7 @@ function getSectionsForType(type?: ListingType): ListingSectionDef[] {
           description: "Screening questions, portfolio prompts, and candidate intake fields with SRC Forms.",
         },
       ];
+    case "forms":
     case "application":
       return [
         {
@@ -425,7 +426,11 @@ export function CreateListingModal({
     if (!isOpen) return;
 
     if (mode === "edit" && initialData) {
-      const matchedOpt = PILLAR_OPTIONS.find((p) => p.type === initialData.type) || PILLAR_OPTIONS[1];
+      const matchedOpt = PILLAR_OPTIONS.find(
+        (p) =>
+          p.type === initialData.type ||
+          ((p.type === "forms" || p.type === "application") && (initialData.type === "application" || initialData.type === "forms"))
+      ) || PILLAR_OPTIONS[1];
       setSelectedPillarOption(matchedOpt);
       setStep("configure_form");
       setActiveSection("details");
@@ -1010,8 +1015,8 @@ export function CreateListingModal({
                           ? "Vote: Annual Fest Theme 2026"
                           : selectedPillarOption.type === "opportunity"
                           ? "Google Cloud Research Fellowship 2026"
-                          : selectedPillarOption.type === "application"
-                          ? "Student Leadership & Program Application 2026"
+                          : selectedPillarOption.type === "forms" || selectedPillarOption.type === "application"
+                          ? "Annual Cultural Fest Feedback Form 2026"
                           : selectedPillarOption.type === "submission"
                           ? "Collegiate UI/UX Design Challenge 2026"
                           : "Campus Canteen & Cafeteria Feedback Desk"

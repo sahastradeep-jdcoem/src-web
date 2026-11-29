@@ -714,7 +714,9 @@ export function ListingResponsesView({
                 {listing.status !== "closed" && listing.isAcceptingResponses !== false ? "ACCEPTING RESPONSES" : "RESPONSES CLOSED"}
               </span>
               <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold uppercase tracking-wider bg-blue-50 text-[#17458F] border border-blue-200">
-                {listing.pillar} • {listing.type}
+                {listing.type === "application" || listing.type === "forms" || listing.pillar === "applications" || listing.pillar === "forms"
+                  ? "FORMS"
+                  : `${listing.pillar} • ${listing.type}`}
               </span>
             </div>
             <p className="text-xs text-slate-500 font-medium">

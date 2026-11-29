@@ -649,7 +649,7 @@ export default function ListingDetailPage() {
               <div className="absolute bottom-6 left-6 right-6 text-white space-y-2">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="text-[10px] font-extrabold uppercase tracking-widest px-3 py-1 rounded-full bg-[#E78023] text-white">
-                    {listing.type.toUpperCase()}
+                    {listing.type === "application" || listing.type === "forms" ? "FORMS" : listing.type.toUpperCase()}
                   </span>
                   <span className={cn(
                     "text-[10px] font-extrabold uppercase tracking-widest px-3 py-1 rounded-full text-white inline-flex items-center gap-1",
@@ -674,7 +674,7 @@ export default function ListingDetailPage() {
             <div className="p-8 bg-gradient-to-br from-[#17458F] to-slate-900 text-white space-y-3">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="text-[10px] font-extrabold uppercase tracking-widest px-3 py-1 rounded-full bg-[#E78023] text-white">
-                  {listing.type.toUpperCase()}
+                  {listing.type === "application" || listing.type === "forms" ? "FORMS" : listing.type.toUpperCase()}
                 </span>
                 <span className={cn(
                   "text-[10px] font-extrabold uppercase tracking-widest px-3 py-1 rounded-full text-white inline-flex items-center gap-1",

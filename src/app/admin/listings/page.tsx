@@ -256,12 +256,21 @@ export default function AdminListingsPage() {
   const filteredListings = useMemo(() => {
     return listings.filter((item) => {
       if (isClubOwner && !isEntityOwnedByClub(item, adminAccess)) return false;
-      if (selectedPillar !== "all" && item.pillar !== selectedPillar) return false;
+      if (selectedPillar !== "all") {
+        if (selectedPillar === "forms" || selectedPillar === "applications") {
+          const isFormItem = item.pillar === "forms" || item.pillar === "applications" || item.type === "forms" || item.type === "application";
+          if (!isFormItem) return false;
+        } else if (item.pillar !== selectedPillar) {
+          return false;
+        }
+      }
       if (searchQuery.trim()) {
         const q = searchQuery.toLowerCase();
+        const displayType = (item.type === "application" || item.type === "forms" || item.pillar === "applications" || item.pillar === "forms") ? "forms" : item.type.toLowerCase();
         return (
           item.title.toLowerCase().includes(q) ||
           item.type.toLowerCase().includes(q) ||
+          displayType.includes(q) ||
           item.organizer.toLowerCase().includes(q)
         );
       }
@@ -693,7 +702,7 @@ export default function AdminListingsPage() {
               { id: "all", label: "All Items" },
               { id: "voice", label: "📊 Polls" },
               { id: "opportunities", label: "💡 Opportunities" },
-              { id: "applications", label: "👥 Applications" },
+              { id: "forms", label: "📝 Forms" },
               { id: "submissions", label: "📤 Contests" },
               { id: "community", label: "🐞 Grievances" },
             ].map((tab) => (
@@ -773,7 +782,9 @@ export default function AdminListingsPage() {
                       <td className="py-4 px-6">
                         <div className="flex items-center gap-1.5">
                           <span className="px-2.5 py-1 rounded-full bg-slate-100 text-slate-700 text-[10px] font-bold uppercase tracking-wider">
-                            {item.type}
+                            {item.type === "application" || item.type === "forms" || item.pillar === "applications" || item.pillar === "forms"
+                              ? "FORMS"
+                              : item.type}
                           </span>
                         </div>
                       </td>
