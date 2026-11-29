@@ -223,9 +223,18 @@ service cloud.firestore {
       // Registration creation:
       // Allowed for privileged admin or club owner, or student / external applicant with valid email and valid payment state
       allow create: if isPrivilegedAdmin() || isClubOwner() || isEventCoordinator() || (
-        (isAuthenticated() || (request.resource.data.email is string && request.resource.data.email.size() > 0)) &&
+        // Hub engagement submissions & poll ballots (applications, contests, grievances, polls)
+        (regId.matches('^hub_.*') || ('customAnswers' in request.resource.data && request.resource.data.customAnswers != null && ('isHubSubmission' in request.resource.data.customAnswers || 'isHubBallot' in request.resource.data.customAnswers))) &&
         (
-          request.resource.data.paymentStatus in ['FREE', 'PENDING'] ||
+          isAuthenticated() ||
+          ('email' in request.resource.data && request.resource.data.email is string && request.resource.data.email.size() > 0) ||
+          regId.matches('^hub_poll_.*') ||
+          ('customAnswers' in request.resource.data && request.resource.data.customAnswers != null && 'isAnonymous' in request.resource.data.customAnswers && request.resource.data.customAnswers.isAnonymous == true)
+        )
+      ) || (
+        (isAuthenticated() || ('email' in request.resource.data && request.resource.data.email is string && request.resource.data.email.size() > 0)) &&
+        (
+          ('paymentStatus' in request.resource.data && request.resource.data.paymentStatus in ['FREE', 'PENDING']) ||
           isVerifiedPaidRegistration(regId)
         )
       );
@@ -233,6 +242,15 @@ service cloud.firestore {
       // Registration updates:
       // Allowed for privileged admins, treasurers, club owners, event coordinators (or signed-in users with a valid BT ID), self-registered applicants without altering payment status, or verified paid registration
       allow update: if isPrivilegedAdmin() || hasRole('TREASURER') || isClubOwner() || isEventCoordinator() || (
+        // Allow updating hub submissions (e.g. students editing their response, review notes)
+        (regId.matches('^hub_.*') || ('customAnswers' in resource.data && resource.data.customAnswers != null && ('isHubSubmission' in resource.data.customAnswers || 'isHubBallot' in resource.data.customAnswers))) &&
+        (
+          isAuthenticated() ||
+          ('email' in resource.data && 'email' in request.resource.data && resource.data.email is string && request.resource.data.email is string && resource.data.email == request.resource.data.email) ||
+          regId.matches('^hub_poll_.*') ||
+          ('customAnswers' in resource.data && resource.data.customAnswers != null && 'isAnonymous' in resource.data.customAnswers && resource.data.customAnswers.isAnonymous == true)
+        )
+      ) || (
         isAuthenticated() &&
         request.auth.token.email != null &&
         resource.data.email == request.auth.token.email &&

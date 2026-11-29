@@ -413,7 +413,7 @@ export default function ListingDetailPage() {
     scrollToFormTop();
   };
 
-  const handleFormSubmit = (e?: React.FormEvent) => {
+  const handleFormSubmit = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     if (!listing) return;
     if (listing.status === "closed" || listing.isAcceptingResponses === false) {
@@ -537,7 +537,7 @@ export default function ListingDetailPage() {
       updatedAt: new Date().toISOString(),
     };
 
-    saveStoredListingResponse(responseRecord);
+    await saveStoredListingResponse(responseRecord);
 
     setTimeout(() => {
       setIsSubmitting(false);

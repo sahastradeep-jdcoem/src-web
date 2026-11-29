@@ -272,7 +272,11 @@ export default function AdminListingsPage() {
   // Responses belonging to the actively inspected listing
   const activeListingResponses = useMemo(() => {
     if (!inspectingListing) return [];
-    return responses.filter((r) => r.listingId === inspectingListing.id || r.listingSlug === inspectingListing.slug);
+    return responses.filter(
+      (r) =>
+        (Boolean(r.listingId && inspectingListing.id) && r.listingId === inspectingListing.id) ||
+        (Boolean(r.listingSlug && inspectingListing.slug) && r.listingSlug === inspectingListing.slug)
+    );
   }, [inspectingListing, responses]);
 
   const handleDeleteListing = (item: ListingItem) => {
@@ -388,7 +392,11 @@ export default function AdminListingsPage() {
     saveStoredListings(updated);
 
     // Clear existing ballot records for this poll from state, localStorage, and Firestore
-    const remainingResponses = responses.filter((r) => r.listingId !== item.id && r.listingSlug !== item.slug);
+    const remainingResponses = responses.filter(
+      (r) =>
+        (!r.listingId || !item.id || r.listingId !== item.id) &&
+        (!r.listingSlug || !item.slug || r.listingSlug !== item.slug)
+    );
     setResponses(remainingResponses);
     try {
       localStorage.setItem(RESPONSES_STORAGE_KEY, JSON.stringify(remainingResponses));
@@ -398,7 +406,12 @@ export default function AdminListingsPage() {
     // Delete any hub_poll_* documents in registrations collection for this poll
     const firestoreDb = db;
     if (firestoreDb) {
-      const pollBallotsToDelete = responses.filter((r) => (r.listingId === item.id || r.listingSlug === item.slug) && r.id?.startsWith("hub_poll_"));
+      const pollBallotsToDelete = responses.filter(
+        (r) =>
+          ((Boolean(r.listingId && item.id) && r.listingId === item.id) ||
+           (Boolean(r.listingSlug && item.slug) && r.listingSlug === item.slug)) &&
+          r.id?.startsWith("hub_poll_")
+      );
       pollBallotsToDelete.forEach((b) => {
         deleteDoc(doc(firestoreDb, "registrations", b.id)).catch(() => {});
       });
@@ -740,7 +753,11 @@ export default function AdminListingsPage() {
               </thead>
               <tbody className="divide-y divide-slate-100 font-medium text-slate-800">
                 {filteredListings.map((item) => {
-                  const pollBallots = responses.filter((r) => r.listingId === item.id || r.listingSlug === item.slug);
+                  const pollBallots = responses.filter(
+                    (r) =>
+                      (Boolean(r.listingId && item.id) && r.listingId === item.id) ||
+                      (Boolean(r.listingSlug && item.slug) && r.listingSlug === item.slug)
+                  );
                   const respCount = pollBallots.length;
                   const voteCount = item.type === "poll"
                     ? getPollStats(item, responses).totalVotes

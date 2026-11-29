@@ -431,6 +431,9 @@ export function voteOnListingPoll(
           btId: isAnon ? "" : (voterInfo?.btId || ""),
           teamSize: 1,
           status: "CONFIRMED",
+          paymentStatus: "FREE",
+          amountPaid: 0,
+          paymentId: "FREE_HUB_BALLOT",
           registeredAt: new Date().toISOString(),
           createdAt: serverTimestamp(),
           qrPayload: `SRC:POLL:${listingId}:${optionId}`,
@@ -667,7 +670,7 @@ export function getStoredListingResponses(): ListingResponseRecord[] {
   }
 }
 
-export function saveStoredListingResponse(record: ListingResponseRecord): void {
+export async function saveStoredListingResponse(record: ListingResponseRecord): Promise<void> {
   const resolved = resolveResponseWithUserProfile(record);
   const current = getStoredListingResponses();
   
@@ -720,17 +723,18 @@ export function saveStoredListingResponse(record: ListingResponseRecord): void {
   }
 
   // 2. CRITICAL DUAL-WRITE: Guaranteed persistence to registrations collection
-  // Non-admin students have 'allow create: if true' on registrations, so submissions never fail
+  // Non-admin students have verified write access on registrations for free hub submissions
   const firestoreDb = db;
   if (firestoreDb && process.env.NEXT_PUBLIC_FIREBASE_API_KEY && resolved.listingType !== "poll" && !resolved.id.startsWith("hub_poll_")) {
-    const regDocId = `hub_sub_${resolved.ticketCode || resolved.id}`;
+    const rawId = resolved.ticketCode || resolved.id;
+    const regDocId = rawId.startsWith("hub_sub_") ? rawId : `hub_sub_${rawId}`;
     const regDocRef = doc(firestoreDb, "registrations", regDocId);
     const regPayload = cleanUndefined({
       id: regDocId,
       eventId: resolved.listingId,
       eventTitle: `[HUB] ${resolved.listingTitle || "Form Submission"}`,
       leaderName: resolved.userName || "Applicant",
-      email: resolved.userEmail || "",
+      email: (resolved.userEmail || "").trim(),
       phone: "",
       college: "JDCOEM",
       department: resolved.userDepartment || "",
@@ -738,6 +742,9 @@ export function saveStoredListingResponse(record: ListingResponseRecord): void {
       btId: resolved.btId || "",
       teamSize: 1,
       status: resolved.status ? (resolved.status === "approved" ? "CONFIRMED" : resolved.status.toUpperCase()) : "PENDING",
+      paymentStatus: "FREE",
+      amountPaid: 0,
+      paymentId: "FREE_HUB_SUBMISSION",
       registeredAt: resolved.createdAt || new Date().toISOString(),
       createdAt: serverTimestamp(),
       ticketCode: resolved.ticketCode || "",
@@ -756,6 +763,7 @@ export function saveStoredListingResponse(record: ListingResponseRecord): void {
         userDepartment: resolved.userDepartment || "",
         userYear: resolved.userYear || "",
         btId: resolved.btId || null,
+        isAnonymous: Boolean(resolved.isAnonymous),
         answers: resolved.answers || {},
         selectedOptionIds: resolved.selectedOptionIds || [],
         submissionLink: resolved.submissionLink || null,
@@ -768,9 +776,11 @@ export function saveStoredListingResponse(record: ListingResponseRecord): void {
       },
     });
 
-    setDoc(regDocRef, regPayload, { merge: true }).catch((e) =>
-      console.warn("Firestore registration form submission write notice:", e)
-    );
+    try {
+      await setDoc(regDocRef, regPayload, { merge: true });
+    } catch (e) {
+      console.warn("Firestore registration form submission write notice:", e);
+    }
   }
 
   // 3. Also attempt saveSiteContentToFirestore (works for admins; catch permission errors for students)
