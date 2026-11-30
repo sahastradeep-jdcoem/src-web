@@ -3014,7 +3014,12 @@ export default function AdminRegistrationsPage() {
                 {/* Individual Action Controls */}
                 {currentIndividual && (
                   <div className="flex items-center gap-2">
-                    {currentIndividual.status !== "CHECKED_IN" ? (
+                    {currentIndividual.status !== "CHECKED_IN" &&
+                     currentIndividual.status !== "CANCELLED" &&
+                     currentIndividual.paymentStatus !== "PENDING" &&
+                     currentIndividual.paymentStatus !== "FAILED" &&
+                     currentIndividual.paymentStatus !== "REFUNDED" &&
+                     currentIndividual.refundStatus !== "PROCESSED" ? (
                       <Button
                         onClick={() => handleGateCheckIn(currentIndividual)}
                         variant="primary"
@@ -3522,7 +3527,7 @@ export default function AdminRegistrationsPage() {
                             </div>
                           )}
 
-                          {r.status !== "CHECKED_IN" && r.status !== "CANCELLED" && r.paymentStatus !== "PENDING" && (
+                          {r.status !== "CHECKED_IN" && r.status !== "CANCELLED" && r.paymentStatus !== "PENDING" && r.paymentStatus !== "FAILED" && r.paymentStatus !== "REFUNDED" && r.refundStatus !== "PROCESSED" && (
                             <button
                               onClick={() => handleGateCheckIn(r)}
                               className="px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-[11px] font-bold border border-emerald-200 transition-colors cursor-pointer flex items-center gap-1"

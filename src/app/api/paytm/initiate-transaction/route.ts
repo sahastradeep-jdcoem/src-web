@@ -154,6 +154,14 @@ export async function POST(req: NextRequest) {
       }
     }
 
+    if (!Number.isFinite(Number(amount)) || Number(amount) <= 0) {
+      return NextResponse.json({ error: "Invalid payment amount" }, { status: 400 });
+    }
+    const parsedTeamSize = Math.floor(Number(teamSize) || 1);
+    if (parsedTeamSize < 1 || parsedTeamSize > 50) {
+      return NextResponse.json({ error: "Invalid team size" }, { status: 400 });
+    }
+
     // Server-side price validation (Firestore event authoritative, fallback to static mockEvents)
     if (eventId) {
       const canonicalEvent =
@@ -164,7 +172,7 @@ export async function POST(req: NextRequest) {
         if (teamType === "Team" && canonicalEvent.feePricingModel === "per_team" && canonicalEvent.teamFeeAmount) {
           expectedFee = Number(canonicalEvent.teamFeeAmount);
         } else if (teamType === "Team" && canonicalEvent.feePricingModel === "per_person") {
-          expectedFee = Number(canonicalEvent.feeAmount || 0) * (Number(teamSize) || 1);
+          expectedFee = Number(canonicalEvent.feeAmount || 0) * parsedTeamSize;
         }
 
         if (expectedFee > 0 && Math.abs(Number(amount) - expectedFee) > 0.01) {
@@ -192,16 +200,10 @@ export async function POST(req: NextRequest) {
       console.warn("Firestore payment_config read notice in API route:", fsErr);
     }
 
-    // If client provided active values from store, use if valid
-    if (clientUpiId && typeof clientUpiId === "string" && clientUpiId.includes("@")) {
-      upiId = clientUpiId.trim();
-    }
-    if (clientPayeeName && typeof clientPayeeName === "string" && clientPayeeName.trim()) {
-      payeeName = clientPayeeName.trim();
-    }
-    if (clientMid && typeof clientMid === "string" && clientMid.trim()) {
-      mid = clientMid.trim();
-    }
+    // Security: Do NOT allow client-supplied upiId/payeeName/mid to overwrite server/Firestore payment_config!
+    void clientUpiId;
+    void clientPayeeName;
+    void clientMid;
 
     // Enforce 3-slot Concurrency Queue + Collision-free Micro-Paisa Dynamic Offset Engine
     const baseAmount = Number(amount);
@@ -365,18 +367,22 @@ export async function POST(req: NextRequest) {
     // Register active checkout session in Firestore for zero-touch auto-detection
     try {
       const { db } = await import("@/lib/firebase/config");
-      const { doc, setDoc, collection, query, where, getDocs, limit } = await import("firebase/firestore");
+      const { doc, getDoc, setDoc, collection, query, where, getDocs, limit } = await import("firebase/firestore");
       if (db && process.env.NEXT_PUBLIC_FIREBASE_API_KEY) {
         const nowIso = new Date().toISOString();
 
         // Expire any prior WAITING sessions for this student + event (uses Transition 1: WAITING -> EXPIRED)
         try {
-          if (previousOrderId && typeof previousOrderId === "string") {
-            await setDoc(doc(db, "active_checkout_sessions", previousOrderId), {
-              status: "EXPIRED",
-              expiredAt: nowIso,
-              supersededBy: orderId,
-            }, { merge: true }).catch(() => {});
+          if (previousOrderId && typeof previousOrderId === "string" && !previousOrderId.includes("/")) {
+            const prevRef = doc(db, "active_checkout_sessions", previousOrderId);
+            const prevSnap = await getDoc(prevRef).catch(() => null);
+            if (prevSnap?.exists() && prevSnap.data()?.status === "WAITING") {
+              await setDoc(prevRef, {
+                status: "EXPIRED",
+                expiredAt: nowIso,
+                supersededBy: orderId,
+              }, { merge: true }).catch(() => {});
+            }
           }
 
           if (cleanEmail || (cleanBt && cleanBt !== "STUDENT")) {

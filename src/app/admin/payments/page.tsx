@@ -1834,7 +1834,8 @@ export default function AdminPaymentsPage() {
           currentSelectedEventObj.id,
           currentSelectedEventObj.slug,
           currentSelectedEventObj.name,
-          noticeText
+          noticeText,
+          { excludePaid: true }
         );
       } catch (e) {
         console.warn("Cascade cancel error for free registrations:", e);

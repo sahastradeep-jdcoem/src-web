@@ -136,6 +136,18 @@ export async function POST(
       );
     }
 
+    if (
+      record.paymentStatus === "PENDING" ||
+      record.paymentStatus === "FAILED" ||
+      record.paymentStatus === "REFUNDED" ||
+      record.refundStatus === "PROCESSED"
+    ) {
+      return NextResponse.json(
+        { success: false, error: `Accreditation denied: Pass payment status is ${record.refundStatus === "PROCESSED" ? "REFUNDED" : record.paymentStatus}.` },
+        { status: 400 }
+      );
+    }
+
     // Check authorization: Admin override OR Gatekeeper BT ID active access
     let isAuthorized = Boolean(adminOverride);
     if (!isAuthorized) {

@@ -21,13 +21,13 @@ export function extractUtrFromText(text: string): string | null {
 
   // Pattern 1: Explicit labels like "UPI Ref: 425612345678", "UTR: 425612345678", "Ref No: 425612345678", "Txn ID: 425612345678", "rrn: 425612345678"
   const labeledMatch = decoded.match(/(?:upi[\/:\-\s]*(?:cr[\/:\-\s]*)?|utr[\/:\-\s]*|ref(?:\s*no\.?)?[\/:\-\s]*|txn\s*(?:id)?[\/:\-\s]*|rrn[\/:\-\s]*|imps[\/:\-\s]*(?:p2a[\/:\-\s]*)?)(\d{12})/i);
-  if (labeledMatch && labeledMatch[1]) {
+  if (labeledMatch && labeledMatch[1] && !/^91[6-9]\d{9}$/.test(labeledMatch[1])) {
     return labeledMatch[1];
   }
 
   // Pattern 2: Key-value / JSON like "utr": "425612345678" or utr=425612345678
   const kvMatch = decoded.match(/(?:utr|reference|ref_no)[\s"':=]+(\d{12})/i);
-  if (kvMatch && kvMatch[1]) {
+  if (kvMatch && kvMatch[1] && !/^91[6-9]\d{9}$/.test(kvMatch[1])) {
     return kvMatch[1];
   }
 
@@ -64,8 +64,8 @@ export function extractAmountFromText(text: string): number | null {
     .replace(/&#8377;/g, "₹")
     .replace(/[\u200B-\u200D\uFEFF]/g, "");
 
-  // Pattern 0: Explicit JSON / URL / Form key e.g. "amount": 1.02 or amount=1.02
-  const explicitKeyMatch = clean.match(/(?:amount|amt|total)[\s"':=]+([\d,]+(?:\.\d{1,2})?)/i);
+  // Pattern 0: Explicit JSON / URL / Form key e.g. "amount": 1.02 or amount=1.02 (never match "Total Bal")
+  const explicitKeyMatch = clean.match(/(?:^|[\s,{])(?:amount|amt)[\s"':=]+(?:rs\.?|inr|₹)?\s*([\d,]+(?:\.\d{1,2})?)/i);
   if (explicitKeyMatch && explicitKeyMatch[1]) {
     const val = parseFloat(explicitKeyMatch[1].replace(/,/g, ""));
     if (!isNaN(val) && val > 0) return val;
@@ -116,12 +116,14 @@ export function extractTimestampFromNotificationContent(text: string, fallbackEp
       jan: 0, feb: 1, mar: 2, apr: 3, may: 4, jun: 5,
       jul: 6, aug: 7, sep: 8, oct: 9, nov: 10, dec: 11
     };
-    let day = defaultDate.getDate();
-    let month = defaultDate.getMonth();
-    let year = defaultDate.getFullYear();
-    let hours = defaultDate.getHours();
-    let minutes = defaultDate.getMinutes();
-    let seconds = defaultDate.getSeconds();
+    // Derive fallback date/time components in IST (+05:30) consistently using UTC math
+    const istFallback = new Date(defaultDate.getTime() + 5.5 * 60 * 60 * 1000);
+    let day = istFallback.getUTCDate();
+    let month = istFallback.getUTCMonth();
+    let year = istFallback.getUTCFullYear();
+    let hours = istFallback.getUTCHours();
+    let minutes = istFallback.getUTCMinutes();
+    let seconds = istFallback.getUTCSeconds();
     let hasDate = false;
     let hasTime = false;
 
@@ -298,7 +300,7 @@ export function isPromotionalOrMarketingNotification(
 
   // 5. Debit Alerts (prevent debits from being treated as incoming payments)
   const isDebit = /\b(?:has\s+been\s+debited|debited\s+by|debited\s+with|debited\s+for|spent\s+on|withdrawn\s+from|atm\s+withdrawal|purchase\s+at)\b/i.test(combined);
-  const isCredit = /\b(?:credited\s+with|credited\s+by|has\s+been\s+credited|credited\s+to|received\s+from|payment\s+received|money\s+received|inr\s+[\d,.]+\s+credited|rs\.?\s*[\d,.]+\s+credited|credit\s+alert)\b/i.test(combined);
+  const isCredit = /\b(?:credited\s+with|credited\s+by|has\s+been\s+credited|credited\s+to|received\s+from|paid\s+by|payment\s+received|money\s+received|inr\s+[\d,.]+\s+credited|rs\.?\s*[\d,.]+\s+credited|credit\s+alert)\b/i.test(combined);
 
   if (isDebit && !isCredit) {
     return { isPromotional: true, reason: "Debit alert (money leaving account, not an incoming payment)" };

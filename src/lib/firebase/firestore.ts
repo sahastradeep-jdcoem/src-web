@@ -967,22 +967,23 @@ export async function saveRegistrationToFirestore(
   try {
     if (db && process.env.NEXT_PUBLIC_FIREBASE_API_KEY) {
       const docRef = doc(db, REGISTRATIONS_COLLECTION, data.id);
-      await setDoc(docRef, newRecord);
+      await setDoc(docRef, newRecord, { merge: true });
     }
   } catch (error) {
     console.warn("Firestore write skipped (saved to local cache):", error);
   }
 
-  // Also persist in localStorage for instant offline access and demo reliability
+  // Also persist in localStorage for instant offline access and demo reliability (deduplicated by id)
   try {
     const existing = JSON.parse(localStorage.getItem("src_local_registrations") || "[]");
+    const deduped = Array.isArray(existing) ? existing.filter((r: any) => r?.id !== data.id) : [];
     const localRecord = {
       ...newRecord,
       createdAt: nowIso,
       registeredAt: cleanData.registeredAt || nowIso,
       paidAt: cleanData.paidAt || (cleanData.amountPaid && cleanData.amountPaid > 0 ? nowIso : undefined),
     };
-    safeStorageSet("src_local_registrations", [localRecord, ...existing]);
+    safeStorageSet("src_local_registrations", [localRecord, ...deduped]);
   } catch (e) {
     console.warn("LocalStorage save warning", e);
   }
@@ -1162,10 +1163,25 @@ export async function checkExistingStudentRegistration(
  * Mark a student registration as CHECKED-IN during gate entry QR scanning
  */
 export async function checkInStudentPass(id: string): Promise<boolean> {
-  if (!id || id.startsWith("hub_")) return false;
+  if (!id || id.startsWith("hub_") || id.includes("/")) return false;
   try {
     if (db && process.env.NEXT_PUBLIC_FIREBASE_API_KEY) {
       const docRef = doc(db, REGISTRATIONS_COLLECTION, id);
+      const snap = await getDoc(docRef);
+      if (!snap.exists()) return false;
+      const reg = snap.data();
+      const paySt = String(reg?.paymentStatus || "").toUpperCase();
+      const regSt = String(reg?.status || "").toUpperCase();
+      const refSt = String(reg?.refundStatus || "").toUpperCase();
+      if (
+        regSt === "CANCELLED" ||
+        paySt === "PENDING" ||
+        paySt === "FAILED" ||
+        paySt === "REFUNDED" ||
+        refSt === "PROCESSED"
+      ) {
+        return false;
+      }
       await updateDoc(docRef, {
         status: "CHECKED_IN",
         checkInTimestamp: serverTimestamp(),
@@ -1688,11 +1704,10 @@ export async function deleteRegistrationsForEvent(
       for (const d of snapshot.docs) {
         const data = d.data();
         const matchesEvent =
-          d.id.toLowerCase().includes(eventId.toLowerCase()) ||
           (data.eventId && (data.eventId === eventId || (eventSlug && data.eventId === eventSlug))) ||
+          (data.eventSlug && eventSlug && data.eventSlug.toLowerCase().trim() === eventSlug.toLowerCase().trim()) ||
           (data.eventTitle && eventName && data.eventTitle.toLowerCase().trim() === eventName.toLowerCase().trim()) ||
-          (data.eventTitle && eventName && data.eventTitle.toLowerCase().includes(eventName.toLowerCase())) ||
-          (eventSlug && d.id.toLowerCase().includes(eventSlug.toLowerCase()));
+          (data.eventName && eventName && data.eventName.toLowerCase().trim() === eventName.toLowerCase().trim());
 
         if (matchesEvent) {
           await deleteDoc(doc(db, REGISTRATIONS_COLLECTION, d.id));
@@ -1775,7 +1790,8 @@ export async function cancelEventRegistrations(
   eventId: string,
   eventSlug?: string,
   eventName?: string,
-  cancellationNotice?: string
+  cancellationNotice?: string,
+  options?: { excludePaid?: boolean }
 ): Promise<number> {
   let cancelledCount = 0;
   const reasonText = cancellationNotice
@@ -1792,13 +1808,13 @@ export async function cancelEventRegistrations(
       for (const d of snapshot.docs) {
         const data = d.data();
         const matchesEvent =
-          d.id.toLowerCase().includes(eventId.toLowerCase()) ||
           (data.eventId && (data.eventId === eventId || (eventSlug && data.eventId === eventSlug))) ||
+          (data.eventSlug && eventSlug && data.eventSlug.toLowerCase().trim() === eventSlug.toLowerCase().trim()) ||
           (data.eventTitle && eventName && data.eventTitle.toLowerCase().trim() === eventName.toLowerCase().trim()) ||
-          (data.eventTitle && eventName && data.eventTitle.toLowerCase().includes(eventName.toLowerCase())) ||
-          (eventSlug && d.id.toLowerCase().includes(eventSlug.toLowerCase()));
+          (data.eventName && eventName && data.eventName.toLowerCase().trim() === eventName.toLowerCase().trim());
 
         if (matchesEvent && data.status !== "CANCELLED") {
+          if (options?.excludePaid && data.paymentStatus === "PAID") continue;
           await updateDoc(doc(db, REGISTRATIONS_COLLECTION, d.id), {
             status: "CANCELLED",
             cancellationReason: reasonText,

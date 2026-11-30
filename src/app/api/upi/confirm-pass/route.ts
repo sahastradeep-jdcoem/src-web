@@ -1,4 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
+import {
+  isValidFirestoreId,
+  isTerminalBlockedForPayment,
+  logPaymentAuditEvent,
+} from "@/lib/payments";
 import { db } from "@/lib/firebase/config";
 import {
   collection,
@@ -47,6 +52,13 @@ export async function POST(req: NextRequest) {
     const inputUtr = String(rawUtr || "").trim();
     let targetRegId = String(rawRegId || registrationData?.id || "").trim();
 
+    if ((targetRegId && !isValidFirestoreId(targetRegId)) || (orderId && !isValidFirestoreId(orderId))) {
+      return NextResponse.json(
+        { confirmed: false, error: "Invalid registrationId or orderId format." },
+        { status: 400 }
+      );
+    }
+
     if (!targetRegId && !orderId) {
       return NextResponse.json(
         { confirmed: false, error: "Missing registrationId or orderId." },
@@ -81,6 +93,24 @@ export async function POST(req: NextRequest) {
         { confirmed: false, error: "Could not resolve target registration record." },
         { status: 404 }
       );
+    }
+
+    if (existingReg) {
+      const termCheck = isTerminalBlockedForPayment(existingReg);
+      if (!termCheck.allowed) {
+        logPaymentAuditEvent({
+          operation: "confirm_pass",
+          outcome: "REJECTED",
+          registrationId: targetRegId,
+          orderId,
+          utr: inputUtr,
+          reason: termCheck.reason,
+        });
+        return NextResponse.json(
+          { confirmed: false, error: termCheck.reason || "Registration cannot be activated." },
+          { status: 409 }
+        );
+      }
     }
 
     // Read session state if orderId exists

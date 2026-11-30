@@ -149,10 +149,10 @@ export function evaluateCandidateAgainstRegistration(
         matchedDims.push("Exact Amount");
       }
     } else if (diff <= 1.00) {
-      // Only allow ±₹1.00 base fee tolerance if they don't have conflicting micro-paisa offsets (e.g. 20.01 vs 20.02)
+      // Only allow ±₹1.00 base fee tolerance if neither side carries a distinct micro-paisa offset
       const regHasMicro = Math.round(regAmt * 100) % 100 !== 0;
       const candHasMicro = Math.round(candAmount * 100) % 100 !== 0;
-      if (!(regHasMicro && candHasMicro)) {
+      if (!regHasMicro && !candHasMicro) {
         score += DIMENSION_WEIGHTS.BASE_FEE_MATCH;
         matchedDims.push("Fee Match (±₹1)");
       }

@@ -26,6 +26,8 @@ import {
   resolveSourceAppName,
   evaluateCandidateAgainstRegistration,
   isPromotionalOrMarketingNotification,
+  isTerminalBlockedForPayment,
+  logPaymentAuditEvent,
 } from "@/lib/payments";
 
 const WEBHOOK_MAX_SKEW_SECONDS = 5 * 60;
@@ -35,7 +37,16 @@ const WEBHOOK_MAX_SKEW_SECONDS = 5 * 60;
  * Supports both direct secret key (SRC PayHook / HTTP Forwarder) and HMAC-SHA256 signatures
  */
 function isAuthorized(req: NextRequest, rawBody: string): boolean {
-  const configuredSecret = process.env.UPI_WEBHOOK_SECRET || "SRC_UPI_2026_GATEWAY";
+  const envSecret = process.env.UPI_WEBHOOK_SECRET;
+  const configuredSecret = envSecret || "SRC_UPI_2026_GATEWAY";
+
+  const matchesSecret = (candidate: unknown): boolean => {
+    if (typeof candidate !== "string" || !candidate) return false;
+    if (candidate === configuredSecret) return true;
+    // Only allow default fallback secret when UPI_WEBHOOK_SECRET is not explicitly configured
+    if (!envSecret && candidate === "SRC_UPI_2026_GATEWAY") return true;
+    return false;
+  };
 
   // 1. Direct API Key check (Fast, 100% compatible with SRC PayHook App)
   const headerKey = req.headers.get("x-src-webhook-key") || 
@@ -44,10 +55,7 @@ function isAuthorized(req: NextRequest, rawBody: string): boolean {
   const queryKey = req.nextUrl.searchParams.get("key") || 
                    req.nextUrl.searchParams.get("secret");
 
-  if (headerKey && (headerKey === configuredSecret || headerKey === "SRC_UPI_2026_GATEWAY")) {
-    return true;
-  }
-  if (queryKey && (queryKey === configuredSecret || queryKey === "SRC_UPI_2026_GATEWAY")) {
+  if (matchesSecret(headerKey) || matchesSecret(queryKey)) {
     return true;
   }
 
@@ -55,8 +63,7 @@ function isAuthorized(req: NextRequest, rawBody: string): boolean {
   try {
     if (rawBody && rawBody.trim().startsWith("{")) {
       const parsed = JSON.parse(rawBody);
-      if (parsed.secret === configuredSecret || parsed.key === configuredSecret ||
-          parsed.secret === "SRC_UPI_2026_GATEWAY" || parsed.key === "SRC_UPI_2026_GATEWAY") {
+      if (matchesSecret(parsed.secret) || matchesSecret(parsed.key)) {
         return true;
       }
     }
@@ -340,7 +347,10 @@ export async function POST(req: NextRequest) {
               if (pendingSnap.empty) {
                 pendingSnap = await getDocs(query(collection(db, "registrations"), where("customAnswers.upiUtr", "==", utr), limit(3)));
               }
-              const pendingCandidate = pendingSnap.docs.find((d) => d.data()?.paymentStatus !== "PAID");
+              const pendingCandidate = pendingSnap.docs.find((d) => {
+                const rd = d.data();
+                return rd?.paymentStatus !== "PAID" && isTerminalBlockedForPayment(rd).allowed;
+              });
               if (pendingCandidate) {
                 const rData = pendingCandidate.data();
                 const expectedFee = Number(rData.amountPaid || rData.paymentDetails?.amount || 0);
@@ -1627,7 +1637,9 @@ export async function POST(req: NextRequest) {
                 source: sourceAppName,
               };
 
-              const scoredRegCandidates = pendingRegsSnap.docs.map((d) => {
+              const scoredRegCandidates = pendingRegsSnap.docs
+                .filter((d) => isTerminalBlockedForPayment(d.data() as Record<string, any>).allowed)
+                .map((d) => {
                 const data = d.data() as Record<string, any>;
                 const evalMatch = evaluateCandidateAgainstRegistration(candSignal, {
                   id: d.id,
@@ -1703,8 +1715,22 @@ export async function POST(req: NextRequest) {
         }
 
         if (matchingDoc) {
-          matchedRegistrationId = matchingDoc.id;
           const regData = (typeof matchingDoc.data === "function" ? matchingDoc.data() : matchingDoc.data) || {};
+          const terminalCheck = isTerminalBlockedForPayment(regData);
+          if (!terminalCheck.allowed) {
+            logPaymentAuditEvent({
+              operation: "webhook_match_registration",
+              outcome: "REJECTED",
+              registrationId: matchingDoc.id,
+              orderId: matchedOrderId,
+              utr,
+              reason: terminalCheck.reason,
+            });
+            matchedRegistrationId = null;
+            matchedStudentName = null;
+            matchedEventName = null;
+          } else {
+          matchedRegistrationId = matchingDoc.id;
           matchedStudentName = regData.participantName || regData.leaderName || matchedStudentName || "Student";
           matchedEventName = regData.eventTitle || regData.eventName || matchedEventName || null;
 
@@ -1880,7 +1906,18 @@ export async function POST(req: NextRequest) {
             const docRef = matchingDoc.ref || doc(db, "registrations", targetRegId);
             await updateDoc(docRef, updatePayload);
           } else {
-            console.warn(`Webhook 1:1 lock blocked assignment of UTR ${utr} to ${targetRegId} (already claimed).`);
+            logPaymentAuditEvent({
+              operation: "webhook_atomic_lock",
+              outcome: "REJECTED",
+              registrationId: targetRegId,
+              orderId: matchedOrderId,
+              utr,
+              reason: hasManualBankUtrMismatch ? "Manual 12-digit UTR mismatch" : "UTR already claimed by another pass",
+            });
+            matchedRegistrationId = null;
+            matchedStudentName = null;
+            matchedEventName = null;
+          }
           }
         } else if (matchedOrderId) {
           // Student paid via QR/UPI and closed browser before client could submit final registration:
@@ -1957,11 +1994,12 @@ export async function POST(req: NextRequest) {
         const preC = await getDoc(paymentDocRef);
         const curC = preC.exists() ? preC.data() : null;
         const preserveMerged = curC?.status === "MERGED";
+        const preserveMatched = curC?.status === "MATCHED";
         await setDoc(paymentDocRef, {
           utr,
           amount,
-          rawNotification: combinedText,
-          status: preserveMerged ? "MERGED" : ((isDuplicateNotification && isSyntheticUtr) ? "MERGED" : (isMatched ? "MATCHED" : "UNCLAIMED")),
+          rawNotification: combinedText.slice(0, 4000),
+          status: preserveMerged ? "MERGED" : (preserveMatched ? "MATCHED" : ((isDuplicateNotification && isSyntheticUtr) ? "MERGED" : (isMatched ? "MATCHED" : "UNCLAIMED"))),
           isSyntheticUtr,
           source: sourceAppName,
           ...(matchedRegistrationId ? { claimedByRegistrationId: curC?.claimedByRegistrationId || matchedRegistrationId, matchedRegistrationId: curC?.matchedRegistrationId || matchedRegistrationId } : {}),

@@ -154,6 +154,10 @@ export default function PassVerificationPage() {
           });
           return;
         }
+      } else if (res.status === 400 || res.status === 403 || res.status === 404) {
+        const errJson = await res.json().catch(() => ({}));
+        setErrorNotice(errJson.error || "Check-in denied for this delegate pass.");
+        return;
       }
 
       // 2. Direct client-side write fallback

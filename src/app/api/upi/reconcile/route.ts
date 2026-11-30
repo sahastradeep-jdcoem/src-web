@@ -14,6 +14,9 @@ import {
 } from "firebase/firestore";
 import {
   findAutoApprovableMatch,
+  isValidFirestoreId,
+  isTerminalBlockedForPayment,
+  logPaymentAuditEvent,
   type PaymentCandidateSignal,
   type RegistrationForMatching,
 } from "@/lib/payments";
@@ -45,7 +48,7 @@ async function syncWebhookLogsForMatch(
   if (!db || !utr) return;
   try {
     const logsSnap = await getDocs(
-      query(collection(db, "upi_webhook_logs"), where("utr", "==", utr), limit(10))
+      query(collection(db, "upi_webhook_logs"), where("extractedUtr", "==", utr), limit(10))
     );
     for (const logDoc of logsSnap.docs) {
       const logData = logDoc.data();
@@ -71,8 +74,10 @@ export async function POST(req: NextRequest) {
 
   try {
     const body = await req.json().catch(() => ({}));
-    const targetRegistrationId = String(body?.targetRegistrationId || "").trim();
-    const targetUtr = String(body?.targetUtr || "").trim();
+    const rawTargetRegId = String(body?.targetRegistrationId || "").trim();
+    const rawTargetUtr = String(body?.targetUtr || "").trim();
+    const targetRegistrationId = rawTargetRegId && isValidFirestoreId(rawTargetRegId) ? rawTargetRegId : "";
+    const targetUtr = rawTargetUtr && isValidFirestoreId(rawTargetUtr) ? rawTargetUtr : "";
 
     // 1. Fetch PENDING registrations (plus optional specific registration)
     const pendingSnap = await getDocs(
@@ -151,7 +156,7 @@ export async function POST(req: NextRequest) {
 
     // PASS 1: Exact 12-Digit Manual UTR Match (Highest Priority)
     for (const reg of pendingRegs) {
-      if (reg.status === "CANCELLED" || reg.refundStatus === "PROCESSED") continue;
+      if (!isTerminalBlockedForPayment(reg, { allowReverted: true }).allowed) continue;
       // Guard 4: Do not auto-reconcile a registration explicitly reverted by admin unless a new manual UTR was entered after revert
       if (reg.revertedByAdminAt) {
         const revTime = new Date(reg.revertedByAdminAt).getTime();

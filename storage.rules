@@ -36,8 +36,11 @@ service firebase.storage {
     // Public read for all site visual assets
     match /{allPaths=**} {
       allow read: if true;
-      // Allow authenticated users to upload valid image formats up to 15MB
-      allow create, update: if isAuthenticated()
+      // Allow authenticated users to create new valid image uploads up to 15MB (never overwrite existing files unless admin)
+      allow create: if isAuthenticated()
+                   && request.resource.size < 15 * 1024 * 1024
+                   && request.resource.contentType.matches('image/.*');
+      allow update: if isAdmin()
                    && request.resource.size < 15 * 1024 * 1024
                    && request.resource.contentType.matches('image/.*');
       // Allow authenticated users (restricted to admin console workflows) to delete unlinked assets

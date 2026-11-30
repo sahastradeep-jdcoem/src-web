@@ -161,14 +161,13 @@ service cloud.firestore {
         (hasRole('TREASURER') && (docId == 'payment_config' || docId == 'gmail_oauth_config' || docId == 'gmail_oauth_connection')) ||
         (hasRole('CHIEF_EDITOR') && (docId == 'gallery_photos' || docId == 'gallery_categories')) ||
         (isClubOwner() && (docId == 'clubs' || docId == 'listings' || docId == 'certificates_registry' || docId.matches('^cert_logo_.*'))) ||
-        (isEventCoordinator() && (docId == 'certificates_registry' || docId.matches('^cert_logo_.*'))) ||
-        (docId in ['gmail_oauth_config', 'gmail_oauth_connection']);
+        (isEventCoordinator() && (docId == 'certificates_registry' || docId.matches('^cert_logo_.*')));
     }
 
     // System Settings & OAuth Configuration
     match /settings/{docId} {
       allow read: if true;
-      allow write: if isPrivilegedAdmin() || (docId in ['gmail_oauth_config', 'gmail_oauth_connection']);
+      allow write: if isPrivilegedAdmin() || hasRole('TREASURER');
     }
 
     // Individual event documents (1 event = 1 document)
@@ -255,8 +254,13 @@ service cloud.firestore {
         request.auth.token.email != null &&
         resource.data.email == request.auth.token.email &&
         request.resource.data.paymentStatus == resource.data.paymentStatus &&
-        (!('amountPaid' in request.resource.data) || !('amountPaid' in resource.data) || request.resource.data.amountPaid == resource.data.amountPaid) &&
-        (!('paymentId' in request.resource.data) || !('paymentId' in resource.data) || request.resource.data.paymentId == resource.data.paymentId) &&
+        request.resource.data.get('amountPaid', null) == resource.data.get('amountPaid', null) &&
+        request.resource.data.get('paymentId', null) == resource.data.get('paymentId', null) &&
+        request.resource.data.get('orderId', null) == resource.data.get('orderId', null) &&
+        request.resource.data.get('refundStatus', null) == resource.data.get('refundStatus', null) &&
+        request.resource.data.get('refundAmount', null) == resource.data.get('refundAmount', null) &&
+        request.resource.data.get('checkInTimestamp', null) == resource.data.get('checkInTimestamp', null) &&
+        request.resource.data.get('eventId', null) == resource.data.get('eventId', null) &&
         (!('status' in request.resource.data) || !('status' in resource.data) || request.resource.data.status == resource.data.status)
       ) || isVerifiedPaidRegistration(regId);
 
@@ -281,8 +285,13 @@ service cloud.firestore {
         request.auth.token.email != null &&
         resource.data.email == request.auth.token.email &&
         request.resource.data.paymentStatus == resource.data.paymentStatus &&
-        (!('amountPaid' in request.resource.data) || !('amountPaid' in resource.data) || request.resource.data.amountPaid == resource.data.amountPaid) &&
-        (!('paymentId' in request.resource.data) || !('paymentId' in resource.data) || request.resource.data.paymentId == resource.data.paymentId) &&
+        request.resource.data.get('amountPaid', null) == resource.data.get('amountPaid', null) &&
+        request.resource.data.get('paymentId', null) == resource.data.get('paymentId', null) &&
+        request.resource.data.get('orderId', null) == resource.data.get('orderId', null) &&
+        request.resource.data.get('refundStatus', null) == resource.data.get('refundStatus', null) &&
+        request.resource.data.get('refundAmount', null) == resource.data.get('refundAmount', null) &&
+        request.resource.data.get('checkInTimestamp', null) == resource.data.get('checkInTimestamp', null) &&
+        request.resource.data.get('eventId', null) == resource.data.get('eventId', null) &&
         (!('status' in request.resource.data) || !('status' in resource.data) || request.resource.data.status == resource.data.status)
       ) || isVerifiedPaidRegistration(regId);
       allow delete: if isPrivilegedAdmin();
