@@ -13,7 +13,7 @@ export interface AuthVerificationResult {
   error?: string;
 }
 
-const PRIVILEGED_ROLES = new Set(["COUNCIL_ADMIN", "SUPER_ADMIN", "TREASURER"]);
+const PRIVILEGED_ROLES = new Set(["COUNCIL_ADMIN", "SUPER_ADMIN", "TREASURER", "OWNER"]);
 
 /**
  * Verifies a Firebase ID Token from the Authorization: Bearer <token> header
