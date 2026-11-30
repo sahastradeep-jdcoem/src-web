@@ -415,6 +415,21 @@ export function PayhookSignalsSection({ onClose, userEmail, registrations = [] }
     }
   }, []);
 
+  // Auto-prune signals for events completed > 7 days ago when admin opens PayHook Signals
+  useEffect(() => {
+    (async () => {
+      try {
+        const { auth } = await import("@/lib/firebase/config");
+        const idToken = auth?.currentUser ? await auth.currentUser.getIdToken().catch(() => "") : "";
+        if (!idToken) return;
+        await fetch("/api/upi/cleanup-signals", {
+          method: "POST",
+          headers: { Authorization: `Bearer ${idToken}` },
+        }).catch(() => {});
+      } catch {}
+    })();
+  }, []);
+
   // 2. Push a live test ping directly from admin console
   const handlePushTestPing = async () => {
     setIsSendingPing(true);

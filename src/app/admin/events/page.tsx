@@ -784,6 +784,7 @@ export default function AdminEventsPage() {
       collaboratingClubs: formData.collaboratingClubs && formData.collaboratingClubs.length > 0 ? formData.collaboratingClubs : undefined,
       coOrganizers: formData.collaboratingClubs && formData.collaboratingClubs.length > 0 ? formData.collaboratingClubs.map((c) => c.name) : undefined,
       status: finalStatus,
+      ...(finalStatus === "Completed" ? { completedAt: (editingEvent as any).completedAt || new Date().toISOString() } : {}),
       isLive: finalLive,
       poster: primaryPoster,
       cardImage: formData.cardImage || editingEvent.cardImage || primaryPoster,
