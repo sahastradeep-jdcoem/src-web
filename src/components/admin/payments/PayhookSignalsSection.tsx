@@ -707,7 +707,7 @@ export function PayhookSignalsSection({ onClose, userEmail, registrations = [] }
             <table className="w-full text-left text-xs border-collapse">
               <thead>
                 <tr className="bg-slate-50/75 border-b border-slate-200/80 text-[10px] font-bold uppercase tracking-wider text-slate-500">
-                  <th className="py-3 px-4">Time Received</th>
+                  <th className="py-3 px-4">Date &amp; Time</th>
                   <th className="py-3 px-4">Signal Type</th>
                   <th className="py-3 px-4">Source / Package</th>
                   <th className="py-3 px-4">Amount &amp; UTR</th>
@@ -747,15 +747,22 @@ export function PayhookSignalsSection({ onClose, userEmail, registrations = [] }
                       onClick={() => setSelectedLog(log)}
                       className="hover:bg-blue-50/40 cursor-pointer transition-colors"
                     >
-                      {/* Time */}
+                      {/* Date & Time */}
                       <td className="py-3 px-4 whitespace-nowrap text-slate-600 font-medium font-mono text-[11px]">
                         <div className="flex items-center gap-1.5">
-                          <Clock className="w-3 h-3 text-slate-400" />
-                          <span>
-                            {log.receivedAt 
-                              ? new Date(log.receivedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })
-                              : "—"}
-                          </span>
+                          <Clock className="w-3 h-3 text-slate-400 shrink-0" />
+                          {log.receivedAt ? (
+                            <div className="flex flex-col leading-tight">
+                              <span className="text-slate-700 font-semibold">
+                                {new Date(log.receivedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
+                              </span>
+                              <span className="text-[10px] text-slate-400">
+                                {new Date(log.receivedAt).toLocaleDateString("en-IN", { day: '2-digit', month: 'short', year: 'numeric' })}
+                              </span>
+                            </div>
+                          ) : (
+                            <span>—</span>
+                          )}
                         </div>
                       </td>
 
