@@ -1348,9 +1348,46 @@ export default function AdminPaymentsPage() {
           verifiedAt: null,
           paidAt: null,
           revertedByAdminAt: nowIso,
-          revertedReason: (suspiciousAuditMap.get(targetRecord.id) || []).join("; ") || "Manual Admin Audit Revert",
+          revertedReason:
+            (suspiciousAuditMap.get(targetRecord.id) || duplicatesAuditMap.get(targetRecord.id)?.reasons || []).join("; ") ||
+            "Manual Admin Audit Revert",
           "paymentDetails.paymentStatus": "PENDING",
         });
+
+        // Unlock verified_upi_payments ledger entry if it was claimed by this reverted registration
+        // so the genuine owner (e.g. a student with matching manual UTR) can immediately claim/auto-approve it!
+        const utrToUnlock = String(targetRecord.paymentId || (targetRecord as any).paymentDetails?.bankUtr || "").trim();
+        if (utrToUnlock) {
+          try {
+            const existingSignal = verifiedUpiMap.get(utrToUnlock);
+            const claimedOwner = existingSignal?.claimedByRegistrationId || existingSignal?.matchedRegistrationId;
+            if (!claimedOwner || claimedOwner === targetRecord.id || claimedOwner === targetRecord.registrationId) {
+              await setDoc(
+                doc(db, "verified_upi_payments", utrToUnlock),
+                {
+                  status: "UNCLAIMED",
+                  claimedByRegistrationId: null,
+                  claimedByOrderId: null,
+                  matchedRegistrationId: null,
+                  matchedOrderId: null,
+                  matchedStudentName: null,
+                  matchedAt: null,
+                },
+                { merge: true }
+              );
+            }
+          } catch (unlockErr) {
+            console.warn("Notice: ledger unlock on revert warning:", unlockErr);
+          }
+        }
+
+        if (targetRecord.orderId) {
+          await setDoc(
+            doc(db, "active_checkout_sessions", targetRecord.orderId),
+            { status: "EXPIRED", registrationId: null },
+            { merge: true }
+          ).catch(() => {});
+        }
       }
 
       setRegistrations((prev) =>
@@ -1376,7 +1413,7 @@ export default function AdminPaymentsPage() {
     } finally {
       setIsApproving(false);
     }
-  }, [suspiciousAuditMap]);
+  }, [suspiciousAuditMap, duplicatesAuditMap, verifiedUpiMap]);
 
   // KPI Metrics Calculation (Strict Revenue & Refund Tracking)
   const kpiStats = useMemo(() => {
@@ -2912,14 +2949,14 @@ export default function AdminPaymentsPage() {
                             )
                           )}
 
-                          {/* Revert Unbacked / Suspicious Paid Pass to Pending */}
-                          {isPaid && suspiciousReasons && (
+                          {/* Revert Unbacked / Suspicious / Duplicate Paid Pass to Pending */}
+                          {isPaid && (suspiciousReasons || duplicateInfo) && (
                             <Button
                               onClick={() => handleRevertToPending(r)}
                               variant="outline"
                               size="sm"
                               disabled={isApproving}
-                              title={suspiciousReasons.join(" | ")}
+                              title={[...(suspiciousReasons || []), ...(duplicateInfo?.reasons || [])].join(" | ")}
                               className="text-amber-800 bg-amber-50 border-amber-300 hover:bg-amber-100 font-bold text-[11px] px-2.5 py-1 h-auto"
                             >
                               <AlertTriangle className="w-3 h-3 mr-1 text-amber-600" />

@@ -511,6 +511,35 @@ export async function POST(req: NextRequest) {
         }
       }
 
+      // Priority 0.5: Exact 12-Digit UTR Match on Registrations BEFORE Tier 2 / Tier 2B!
+      // Guarantees a student who manually entered 12-digit UTR (e.g. Nandini Kamde) ALWAYS claims their own Bank SMS
+      // instead of another student's open WAITING session at the same micro-paisa amount stealing it as a "Friend Payment".
+      if (!matchedOrderId && !matchedRegistrationId && !isSyntheticUtr && utr && /^\d{12}$/.test(utr)) {
+        try {
+          const [byPaySnap, bySubSnap, byCustSnap] = await Promise.all([
+            getDocs(query(collection(db, "registrations"), where("paymentId", "==", utr), limit(2))),
+            getDocs(query(collection(db, "registrations"), where("submittedUtr", "==", utr), limit(2))),
+            getDocs(query(collection(db, "registrations"), where("customAnswers.upiUtr", "==", utr), limit(2))),
+          ]);
+          const exactUtrReg = [...byPaySnap.docs, ...bySubSnap.docs, ...byCustSnap.docs].find((d) => {
+            const r = d.data();
+            if (r?.status === "CANCELLED" || r?.paymentStatus === "FAILED") return false;
+            const fee = Number(r?.amountPaid || r?.paymentDetails?.amount || 0);
+            if (fee > 0 && Number(amount) + 1.0 < fee) return false;
+            return true;
+          });
+          if (exactUtrReg) {
+            const rData = exactUtrReg.data();
+            matchedRegistrationId = exactUtrReg.id;
+            matchedOrderId = rData.orderId || null;
+            matchedStudentName = rData.participantName || rData.leaderName || "Student";
+            matchedEventName = rData.eventTitle || rData.eventName || null;
+          }
+        } catch (exactUtrErr) {
+          console.warn("Notice: pre-Tier-2 exact 12-digit UTR lookup warning:", exactUtrErr);
+        }
+      }
+
       // Pre-Tier-2 Bi-Directional Reconciliation (Newest-first, zero composite index):
       // 1) If a real 12-digit Bank SMS arrives after a Paytm push (AUTO-PTM-*) within 2h, upgrade that COMPLETED session & PAID reg.
       // 2) If a delayed Paytm push (AUTO-PTM-*) arrives after a real Bank SMS within 10m, merge it cleanly.
@@ -821,7 +850,7 @@ export async function POST(req: NextRequest) {
       }
 
       // If not matched by explicit order ID, match by amount from recent WAITING sessions (within last 30 min)
-      if (!matchedOrderId && amount > 0) {
+      if (!matchedOrderId && !matchedRegistrationId && amount > 0) {
         try {
           const waitingSessionsQuery = query(
             collection(db, "active_checkout_sessions"),
@@ -946,8 +975,26 @@ export async function POST(req: NextRequest) {
                 bestMatch = exactPaisaCandidates[0];
                 const studentName = bestMatch.data.participantName || bestMatch.data.leaderName || "Student";
                 if (extractedSender && !isNameCompatible(extractedSender, studentName)) {
-                  isFriendPayment = true;
-                  payerName = extractedSender;
+                  // Guard: Before calling this a "Friend Payment" for the WAITING session,
+                  // check if a PENDING registration at this amount actually matches extractedSender's name!
+                  let pendingNameMatches = false;
+                  try {
+                    const pSnap = await getPendingRegsSnapOnce();
+                    pendingNameMatches = pSnap.docs.some((pd) => {
+                      const pr = pd.data() as Record<string, any>;
+                      const pAmt = Number(pr.amountPaid || pr.paymentDetails?.amount || 0);
+                      if (pAmt > 0 && Math.abs(pAmt - Number(amount)) > 1.0) return false;
+                      const pName = String(pr.participantName || pr.leaderName || "");
+                      return Boolean(pName && isNameCompatible(extractedSender, pName));
+                    });
+                  } catch {}
+
+                  if (pendingNameMatches) {
+                    bestMatch = null;
+                  } else {
+                    isFriendPayment = true;
+                    payerName = extractedSender;
+                  }
                 }
               } else if (exactPaisaCandidates.length > 1) {
                 // Conflict protection: if multiple active sessions share the exact paisa amount,
@@ -1111,7 +1158,7 @@ export async function POST(req: NextRequest) {
       // Tier 2B: Delayed Offline Backlog Revival (with strict anti-hijack & name-priority guards):
       // Before reviving an EXPIRED session, verify no PENDING registration already matches this signal,
       // never revive an EXPIRED session for a student who already paid for this event, and rank by name & time proximity.
-      if (!matchedOrderId && amount > 0) {
+      if (!matchedOrderId && !matchedRegistrationId && amount > 0) {
         try {
           // 1. Check if a PENDING registration matches this signal first (prevents an abandoned EXPIRED session
           //    from stealing a signal meant for a student who already submitted their registration!)
