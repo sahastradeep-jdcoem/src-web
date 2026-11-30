@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/firebase/config";
-import { doc, getDoc } from "firebase/firestore";
+import { doc, getDoc } from "@/lib/firebase/serverDb";
 
 /**
  * GET /api/upi/check-status?orderId=<orderId>
@@ -17,7 +17,7 @@ export async function GET(req: NextRequest) {
 
   try {
     if (db && process.env.NEXT_PUBLIC_FIREBASE_API_KEY) {
-      const { collection, query, where, getDocs, limit } = await import("firebase/firestore");
+      const { collection, query, where, getDocs, limit } = await import("@/lib/firebase/serverDb");
 
       // 1. Check active_checkout_sessions by orderId
       if (orderId) {

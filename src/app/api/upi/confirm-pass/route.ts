@@ -16,7 +16,7 @@ import {
   runTransaction,
   setDoc,
   where,
-} from "firebase/firestore";
+} from "@/lib/firebase/serverDb";
 
 /**
  * POST /api/upi/confirm-pass

@@ -138,7 +138,7 @@ export async function POST(req: NextRequest) {
 
     // 2. Duplicate Registration Prevention
     const { db } = await import("@/lib/firebase/config");
-    const { doc, setDoc } = await import("firebase/firestore");
+    const { doc, setDoc } = await import("@/lib/firebase/serverDb");
 
     const creds = await getServerInstamojoCredentials();
     const targetSlug = authoritativeEvent.slug || eventSlug || "event";

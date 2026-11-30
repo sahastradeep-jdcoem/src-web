@@ -299,99 +299,26 @@ service cloud.firestore {
 
     // Active checkout sessions for live UPI QR verification
     match /active_checkout_sessions/{orderId} {
-      // Needed for onSnapshot real-time listener in checkout modal
-      allow read: if true;
-
-      // Anyone (student or server route) can initiate an active waiting session
-      allow create: if isPrivilegedAdmin() || (
-        request.resource.data.status == 'WAITING' &&
-        request.resource.data.amount is number &&
-        request.resource.data.amount > 0
-      );
-
-      // Updates restricted to prevent arbitrary status escalation:
-      // Preserves original orderId, amount, and createdAt, and enforces strict state transitions.
-      allow update: if isPrivilegedAdmin() || (
-        request.resource.data.orderId == resource.data.orderId &&
-        request.resource.data.amount == resource.data.amount &&
-        (
-          // Transition 1: Expire waiting session
-          (resource.data.status == 'WAITING' && request.resource.data.status == 'EXPIRED') ||
-          // Transition 2: Complete waiting or expired session with legitimate payment verified in ledger
-          (
-            resource.data.status in ['WAITING', 'EXPIRED'] &&
-            request.resource.data.status == 'COMPLETED' &&
-            request.resource.data.utr is string &&
-            request.resource.data.utr.size() >= 4 &&
-            request.resource.data.receivedAmount is number &&
-            request.resource.data.receivedAmount >= resource.data.amount &&
-            exists(/databases/$(database)/documents/verified_upi_payments/$(request.resource.data.utr)) &&
-            get(/databases/$(database)/documents/verified_upi_payments/$(request.resource.data.utr)).data.matchedOrderId == resource.data.orderId
-          ) ||
-          // Transition 3: Mark failed or dropped from gateway webhook
-          (
-            resource.data.status == 'WAITING' &&
-            request.resource.data.status in ['FAILED', 'DROPPED']
-          ) ||
-          // Transition 4: Allow linking registrationId or upgrading with Bank SMS UTR on an already-COMPLETED session
-          (
-            resource.data.status == 'COMPLETED' &&
-            request.resource.data.status == 'COMPLETED' &&
-            request.resource.data.receivedAmount >= resource.data.amount &&
-            (!('registrationId' in resource.data) || resource.data.registrationId == null || resource.data.registrationId == '' || request.resource.data.registrationId == resource.data.registrationId)
-          )
-        )
-      );
-
-      allow delete: if isPrivilegedAdmin();
+      // Needed for onSnapshot real-time listener in checkout modal (single doc by orderId only)
+      allow get: if true;
+      allow list: if isPrivilegedAdmin() || hasRole('TREASURER');
+      // All writes are strictly server-only (via firebase-admin) or privileged admins
+      allow create, update, delete: if isPrivilegedAdmin();
     }
 
-    // Verified incoming UPI payments ledger (from phone webhook / MacroDroid)
+    // Verified incoming UPI payments ledger (from phone webhook / PayHook)
     match /verified_upi_payments/{utr} {
-      // Single pass / transaction lookup permitted by exact UTR key
-      allow get: if true;
-
-      // Collection queries restricted to authenticated users & admins to prevent scraping
-      allow list: if isAuthenticated() || isPrivilegedAdmin();
-
-      // Server routes connect via Client SDK without request.auth:
-      // Must contain valid immutable ledger fields (utr, amount, receivedAt)
-      allow create: if isPrivilegedAdmin() || (
-        request.resource.data.utr is string &&
-        request.resource.data.utr == utr &&
-        request.resource.data.amount is number &&
-        request.resource.data.amount >= 0 &&
-        request.resource.data.receivedAt != null
-      );
-
-      // Updates can only match orders or link registrations without altering ledger financials
-      allow update: if isPrivilegedAdmin() || (
-        request.resource.data.utr == resource.data.utr &&
-        request.resource.data.amount == resource.data.amount &&
-        request.resource.data.receivedAt == resource.data.receivedAt &&
-        (
-          !('claimedByRegistrationId' in resource.data) ||
-          resource.data.claimedByRegistrationId == null ||
-          resource.data.claimedByRegistrationId == '' ||
-          request.resource.data.claimedByRegistrationId == resource.data.claimedByRegistrationId
-        ) &&
-        (
-          !('claimedByOrderId' in resource.data) ||
-          resource.data.claimedByOrderId == null ||
-          resource.data.claimedByOrderId == '' ||
-          request.resource.data.claimedByOrderId == resource.data.claimedByOrderId
-        )
-      );
-
-      allow delete: if isPrivilegedAdmin();
+      allow get: if isAuthenticated() || isPrivilegedAdmin();
+      allow list: if isPrivilegedAdmin() || hasRole('TREASURER');
+      // All writes are strictly server-only (via firebase-admin) or privileged admins
+      allow create, update, delete: if isPrivilegedAdmin();
     }
 
     // Incoming webhook diagnostic logs
     match /upi_webhook_logs/{logId} {
-      allow get: if true;
-      allow list: if isPrivilegedAdmin();
-      allow create, update: if isPrivilegedAdmin() || (request.resource.data.receivedAt != null);
-      allow delete: if isPrivilegedAdmin();
+      allow read: if isPrivilegedAdmin() || hasRole('TREASURER');
+      // All writes are strictly server-only (via firebase-admin) or privileged admins
+      allow create, update, delete: if isPrivilegedAdmin();
     }
 
     // Contact form submissions

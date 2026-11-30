@@ -64,7 +64,7 @@ export async function POST(req: NextRequest) {
       console.warn("[Cashfree Webhook] Signature verification failed or missing");
       try {
         const { db } = await import("@/lib/firebase/config");
-        const { doc, setDoc } = await import("firebase/firestore");
+        const { doc, setDoc } = await import("@/lib/firebase/serverDb");
         if (db && process.env.NEXT_PUBLIC_FIREBASE_API_KEY) {
           const logId = `CF-ERR-${Date.now()}`;
           await setDoc(doc(db, "upi_webhook_logs", logId), {
@@ -118,7 +118,7 @@ export async function POST(req: NextRequest) {
       // Record audit diagnostic log
       try {
         const { db } = await import("@/lib/firebase/config");
-        const { doc, setDoc } = await import("firebase/firestore");
+        const { doc, setDoc } = await import("@/lib/firebase/serverDb");
         if (db && process.env.NEXT_PUBLIC_FIREBASE_API_KEY) {
           const logId = `CF-${Date.now()}`;
           await setDoc(doc(db, "upi_webhook_logs", logId), {
@@ -155,7 +155,7 @@ export async function POST(req: NextRequest) {
       if (orderId) {
         try {
           const { db } = await import("@/lib/firebase/config");
-          const { doc, updateDoc } = await import("firebase/firestore");
+          const { doc, updateDoc } = await import("@/lib/firebase/serverDb");
           if (db && process.env.NEXT_PUBLIC_FIREBASE_API_KEY) {
             await updateDoc(doc(db, "active_checkout_sessions", orderId), {
               status: "FAILED",
@@ -184,7 +184,7 @@ export async function POST(req: NextRequest) {
       if (orderId) {
         try {
           const { db } = await import("@/lib/firebase/config");
-          const { doc, updateDoc } = await import("firebase/firestore");
+          const { doc, updateDoc } = await import("@/lib/firebase/serverDb");
           if (db && process.env.NEXT_PUBLIC_FIREBASE_API_KEY) {
             await updateDoc(doc(db, "active_checkout_sessions", orderId), {
               status: "DROPPED",
@@ -216,7 +216,7 @@ export async function POST(req: NextRequest) {
       if (orderId && (refundStatus === "SUCCESS" || refundStatus === "PROCESSED")) {
         try {
           const { db } = await import("@/lib/firebase/config");
-          const { collection, query, where, getDocs, updateDoc } = await import("firebase/firestore");
+          const { collection, query, where, getDocs, updateDoc } = await import("@/lib/firebase/serverDb");
           if (db && process.env.NEXT_PUBLIC_FIREBASE_API_KEY) {
             const q = query(collection(db, "registrations"), where("orderId", "==", orderId));
             const snap = await getDocs(q);
@@ -259,7 +259,7 @@ export async function POST(req: NextRequest) {
       if (orderId) {
         try {
           const { db } = await import("@/lib/firebase/config");
-          const { collection, query, where, getDocs, updateDoc } = await import("firebase/firestore");
+          const { collection, query, where, getDocs, updateDoc } = await import("@/lib/firebase/serverDb");
           if (db && process.env.NEXT_PUBLIC_FIREBASE_API_KEY) {
             const q = query(collection(db, "registrations"), where("orderId", "==", orderId));
             const snap = await getDocs(q);

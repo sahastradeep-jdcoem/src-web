@@ -45,7 +45,7 @@ export async function POST(req: NextRequest) {
     if (cleanEmail || (cleanBt && cleanBt !== "STUDENT")) {
       try {
         const { db } = await import("@/lib/firebase/config");
-        const { collection, query, where, getDocs, limit } = await import("firebase/firestore");
+        const { collection, query, where, getDocs, limit } = await import("@/lib/firebase/serverDb");
         if (db && process.env.NEXT_PUBLIC_FIREBASE_API_KEY) {
           const isEventRecordMatch = (data: any): boolean => {
             if (!data || data.status === "CANCELLED" || data.paymentStatus === "FAILED") return false;
@@ -73,7 +73,7 @@ export async function POST(req: NextRequest) {
           // Check active_checkout_sessions (allow read: if true) for already-COMPLETED sessions for this student + event
           // Verify via single-doc getDoc (allow get: if true) that the registration still exists and wasn't deleted by admin
           try {
-            const { doc, getDoc } = await import("firebase/firestore");
+            const { doc, getDoc } = await import("@/lib/firebase/serverDb");
             const completedSnap = await getDocs(
               eventId
                 ? query(collection(db, "active_checkout_sessions"), where("status", "==", "COMPLETED"), where("eventId", "==", eventId), limit(50))
@@ -213,7 +213,7 @@ export async function POST(req: NextRequest) {
     if (baseAmount > 0) {
       try {
         const { db } = await import("@/lib/firebase/config");
-        const { collection, query, where, getDocs, limit, doc, setDoc } = await import("firebase/firestore");
+        const { collection, query, where, getDocs, limit, doc, setDoc } = await import("@/lib/firebase/serverDb");
         if (db && process.env.NEXT_PUBLIC_FIREBASE_API_KEY) {
           const baseInt = Math.floor(baseAmount);
           const nowMs = Date.now();
@@ -367,7 +367,7 @@ export async function POST(req: NextRequest) {
     // Register active checkout session in Firestore for zero-touch auto-detection
     try {
       const { db } = await import("@/lib/firebase/config");
-      const { doc, getDoc, setDoc, collection, query, where, getDocs, limit } = await import("firebase/firestore");
+      const { doc, getDoc, setDoc, collection, query, where, getDocs, limit } = await import("@/lib/firebase/serverDb");
       if (db && process.env.NEXT_PUBLIC_FIREBASE_API_KEY) {
         const nowIso = new Date().toISOString();
 

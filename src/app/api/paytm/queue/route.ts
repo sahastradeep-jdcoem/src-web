@@ -9,7 +9,7 @@ import {
   query,
   setDoc,
   where,
-} from "firebase/firestore";
+} from "@/lib/firebase/serverDb";
 
 const MAX_CONCURRENT_CHECKOUTS = 3;
 const QUEUE_HEARTBEAT_STALE_MS = 35 * 1000;

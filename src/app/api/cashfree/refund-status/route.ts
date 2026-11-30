@@ -40,7 +40,7 @@ export async function POST(req: NextRequest) {
     if (registrationId && latestRefund) {
       try {
         const { db } = await import("@/lib/firebase/config");
-        const { doc, updateDoc } = await import("firebase/firestore");
+        const { doc, updateDoc } = await import("@/lib/firebase/serverDb");
         if (db && process.env.NEXT_PUBLIC_FIREBASE_API_KEY) {
           const updatePayload: Record<string, any> = {
             refundStatus: latestRefund.refund_status === "SUCCESS" ? "PROCESSED" : latestRefund.refund_status,

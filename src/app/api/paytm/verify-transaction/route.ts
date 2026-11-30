@@ -119,7 +119,7 @@ export async function POST(req: NextRequest) {
 
     try {
       const { db } = await import("@/lib/firebase/config");
-      const { collection, doc, getDoc, query, where, getDocs, limit } = await import("firebase/firestore");
+      const { collection, doc, getDoc, query, where, getDocs, limit } = await import("@/lib/firebase/serverDb");
       if (db && process.env.NEXT_PUBLIC_FIREBASE_API_KEY) {
         if (orderId) {
           const sessionSnap = await getDoc(doc(db, "active_checkout_sessions", String(orderId)));
@@ -169,7 +169,7 @@ export async function POST(req: NextRequest) {
     let verifiedAmount = authoritativeExpectedAmount;
     try {
       const { db } = await import("@/lib/firebase/config");
-      const { doc, runTransaction, setDoc } = await import("firebase/firestore");
+      const { doc, runTransaction, setDoc } = await import("@/lib/firebase/serverDb");
       if (db && process.env.NEXT_PUBLIC_FIREBASE_API_KEY) {
         const paymentDocRef = doc(db, "verified_upi_payments", utr);
         const sessionRef = orderId ? doc(db, "active_checkout_sessions", String(orderId)) : null;
@@ -255,6 +255,16 @@ export async function POST(req: NextRequest) {
         if (txResult.matched) {
           autoVerifiedViaWebhook = true;
           verifiedAmount = txResult.payAmt || authoritativeExpectedAmount;
+        } else if (sessionRef) {
+          // Record submittedUtr server-side on WAITING session so late-arriving webhook signals can link
+          await setDoc(
+            sessionRef,
+            {
+              submittedUtr: utr,
+              ...(resolvedRegId ? { registrationId: resolvedRegId } : {}),
+            },
+            { merge: true }
+          ).catch(() => {});
         }
       }
     } catch (whErr: any) {

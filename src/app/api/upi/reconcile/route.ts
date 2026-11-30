@@ -11,7 +11,7 @@ import {
   runTransaction,
   updateDoc,
   where,
-} from "firebase/firestore";
+} from "@/lib/firebase/serverDb";
 import {
   findAutoApprovableMatch,
   isValidFirestoreId,

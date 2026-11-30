@@ -128,7 +128,7 @@ export async function POST(req: NextRequest) {
     }
 
     const { db } = await import("@/lib/firebase/config");
-    const { doc, setDoc, collection, query, where, getDocs } = await import("firebase/firestore");
+    const { doc, setDoc, collection, query, where, getDocs } = await import("@/lib/firebase/serverDb");
 
     // Anti-duplicate protection: prevent duplicate order creation if student already has a confirmed pass
     if (db && process.env.NEXT_PUBLIC_FIREBASE_API_KEY && (eventId || eventSlug || eventName)) {

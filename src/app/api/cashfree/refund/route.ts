@@ -26,7 +26,7 @@ export async function POST(req: NextRequest) {
     // 1. Guard against duplicate refunds by checking registration state
     try {
       const { db } = await import("@/lib/firebase/config");
-      const { doc, getDoc, collection, query, where, getDocs } = await import("firebase/firestore");
+      const { doc, getDoc, collection, query, where, getDocs } = await import("@/lib/firebase/serverDb");
       if (db && process.env.NEXT_PUBLIC_FIREBASE_API_KEY) {
         let existingDocData: any = null;
 
@@ -71,7 +71,7 @@ export async function POST(req: NextRequest) {
     // Record audit trail of refund action
     try {
       const { db } = await import("@/lib/firebase/config");
-      const { doc, setDoc } = await import("firebase/firestore");
+      const { doc, setDoc } = await import("@/lib/firebase/serverDb");
       if (db && process.env.NEXT_PUBLIC_FIREBASE_API_KEY) {
         const logId = `AUDIT-REFUND-${Date.now()}`;
         await setDoc(doc(db, "upi_webhook_logs", logId), {

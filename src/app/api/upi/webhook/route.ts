@@ -15,7 +15,7 @@ import {
   deleteDoc,
   writeBatch,
   runTransaction
-} from "firebase/firestore";
+} from "@/lib/firebase/serverDb";
 import {
   extractUtrFromText,
   extractAmountFromText,
