@@ -1940,10 +1940,14 @@ export async function updateRegistrationPaymentStatus(
       const docRef = doc(db, REGISTRATIONS_COLLECTION, registrationId);
       const updateData: Record<string, any> = {
         paymentStatus,
-        paidAt: paymentStatus === "PAID" ? now : undefined,
+        "paymentDetails.paymentStatus": paymentStatus,
+        paidAt: paymentStatus === "PAID" ? now : null,
         verifiedBy,
         verifiedAt: now,
       };
+      if (paymentStatus === "PAID") {
+        updateData.status = "CONFIRMED";
+      }
       if (typeof amountPaid === "number" && amountPaid > 0) {
         updateData.amountPaid = amountPaid;
         updateData["paymentDetails.amount"] = amountPaid;
@@ -1962,8 +1966,9 @@ export async function updateRegistrationPaymentStatus(
         r.id === registrationId || r.registrationId === registrationId
           ? {
               ...r,
+              ...(paymentStatus === "PAID" ? { status: "CONFIRMED" } : {}),
               paymentStatus,
-              paidAt: paymentStatus === "PAID" ? now : r.paidAt,
+              paidAt: paymentStatus === "PAID" ? now : null,
               amountPaid: typeof amountPaid === "number" && amountPaid > 0 ? amountPaid : r.amountPaid,
               verifiedBy,
               verifiedAt: now,

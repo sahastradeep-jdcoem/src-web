@@ -309,7 +309,7 @@ export default function AdminRegistrationsPage() {
   const formatRecords = (records: any[], activeDepts?: string[]): RegistrationRecord[] => {
     const depts = activeDepts && activeDepts.length > 0 ? activeDepts : (departmentsList.length > 0 ? departmentsList : getStoredDepartments());
     return records
-      .filter((r: any) => !r.id?.startsWith("hub_") && !r.customAnswers?.isHubBallot && !r.customAnswers?.isHubSubmission && !r.eventTitle?.startsWith("[HUB]") && !(r.status === "PENDING" && r.paymentStatus === "PENDING"))
+      .filter((r: any) => !r.id?.startsWith("hub_") && !r.customAnswers?.isHubBallot && !r.customAnswers?.isHubSubmission && !r.eventTitle?.startsWith("[HUB]"))
       .map((r: any) => {
       // Determine the best ISO time string from r.paidAt, r.registeredAt, or r.createdAt
       let fullIsoTime = "";
@@ -1577,13 +1577,13 @@ export default function AdminRegistrationsPage() {
         setRegistrations((prev) =>
           prev.map((r) =>
             r.id === record.id || r.registrationId === regId
-              ? { ...r, paymentStatus: "PAID", paidAt: new Date().toISOString() }
+              ? { ...r, status: "CONFIRMED", paymentStatus: "PAID", paidAt: new Date().toISOString() }
               : r
           )
         );
         if (selectedRecord && (selectedRecord.id === record.id || selectedRecord.registrationId === regId)) {
           setSelectedRecord((prev) =>
-            prev ? { ...prev, paymentStatus: "PAID", paidAt: new Date().toISOString() } : null
+            prev ? { ...prev, status: "CONFIRMED", paymentStatus: "PAID", paidAt: new Date().toISOString() } : null
           );
         }
         setCheckInNotice(`Payment Approved! Pass is now active for ${record.participantName}.`);
@@ -1618,7 +1618,7 @@ export default function AdminRegistrationsPage() {
       // Mark paymentStatus as FAILED and status as CANCELLED
       await updateRegistrationPaymentStatus(regId, "FAILED", "SRC Admin / Treasurer");
       if (db && process.env.NEXT_PUBLIC_FIREBASE_API_KEY) {
-        const docRef = doc(db, "student_registrations", regId);
+        const docRef = doc(db, "registrations", regId);
         await updateDoc(docRef, {
           status: "CANCELLED",
           cancellationReason: reason || "Payment UTR rejected by Treasurer",
