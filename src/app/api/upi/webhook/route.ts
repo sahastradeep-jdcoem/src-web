@@ -1882,9 +1882,71 @@ export async function POST(req: NextRequest) {
           } else {
             console.warn(`Webhook 1:1 lock blocked assignment of UTR ${utr} to ${targetRegId} (already claimed).`);
           }
+        } else if (matchedOrderId) {
+          // Student paid via QR/UPI and closed browser before client could submit final registration:
+          // Materialize the registration pass directly from active_checkout_sessions.registrationData if not yet created.
+          try {
+            const sessSnap = await getDoc(doc(db, "active_checkout_sessions", matchedOrderId));
+            const sessData = sessSnap.exists() ? sessSnap.data() : null;
+            const regDraft = sessData?.registrationData;
+            if (sessData && regDraft && typeof regDraft === "object" && (regDraft.email || sessData.email)) {
+              const slugPrefix = String(regDraft.eventSlug || "SRC").slice(0, 3).toUpperCase() || "SRC";
+              const regId = String(
+                sessData.registrationId ||
+                regDraft.registrationId ||
+                regDraft.id ||
+                `SRC-${slugPrefix}-26-${matchedOrderId.slice(-6).toUpperCase()}`
+              ).trim();
+
+              const existingDirect = await getDoc(doc(db, "registrations", regId));
+              if (!existingDirect.exists()) {
+                const verifiedByStr = isSyntheticUtr
+                  ? "Auto-Gateway (SRC PayHook - Paytm Notification)"
+                  : "Auto-Gateway (SRC PayHook - Bank SMS)";
+                const finalAmt = Number(amount || sessData.receivedAmount || sessData.amount || regDraft.amountPaid || 0);
+                const cleanPayload = JSON.parse(
+                  JSON.stringify({
+                    ...regDraft,
+                    id: regId,
+                    registrationId: regId,
+                    orderId: matchedOrderId,
+                    status: "CONFIRMED",
+                    paymentStatus: "PAID",
+                    paymentId: utr,
+                    paidAt: now,
+                    amountPaid: finalAmt,
+                    verifiedBy: verifiedByStr,
+                    verifiedAt: now,
+                    payerName: payerName || null,
+                    isFriendPayment: Boolean(isFriendPayment),
+                    recoveredFromSession: true,
+                    paymentDetails: {
+                      ...(regDraft.paymentDetails || {}),
+                      paymentStatus: "PAID",
+                      utr,
+                      amount: finalAmt,
+                      payerName: payerName || null,
+                      isFriendPayment: Boolean(isFriendPayment),
+                      verifiedAt: now,
+                      ...(isSyntheticUtr ? { syntheticUtr: utr, gatewaySignalId: utr } : { bankUtr: utr }),
+                    },
+                  })
+                );
+                await setDoc(doc(db, "registrations", regId), cleanPayload, { merge: true });
+                await setDoc(
+                  doc(db, "active_checkout_sessions", matchedOrderId),
+                  { registrationId: regId },
+                  { merge: true }
+                );
+                matchedRegistrationId = regId;
+                matchedStudentName = cleanPayload.participantName || cleanPayload.leaderName || matchedStudentName || "Student";
+                matchedEventName = cleanPayload.eventTitle || cleanPayload.eventName || matchedEventName || null;
+              }
+            }
+          } catch (matErr) {
+            console.warn("Notice: session registration materialization warning:", matErr);
+          }
         }
-        // Invariant: A webhook signal must NEVER create a new registration record on its own;
-        // it may only update an existing registration (or mark the checkout session COMPLETED for the client to submit).
       } catch (regErr) {
         console.warn("Notice: registrations update warning:", regErr);
       }

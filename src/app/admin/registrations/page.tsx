@@ -44,7 +44,8 @@ import {
   RefreshCw,
   RotateCcw,
   Copy,
-  Award
+  Award,
+  AlertTriangle
 } from "lucide-react";
 import { RegistrationRecord, EventItem, SrcFormField, CustomQuestion } from "@/types";
 import { Badge } from "@/components/ui/Badge";
@@ -68,7 +69,7 @@ import { getStoredTenures, syncTenuresFromFirestore, subscribeToTenures, getCurr
 import { getActiveTenure } from "@/lib/tenureEngine";
 import { ScannableQRCode } from "@/components/ui/ScannableQRCode";
 import { db, auth } from "@/lib/firebase/config";
-import { doc, updateDoc } from "firebase/firestore";
+import { doc, updateDoc, setDoc } from "firebase/firestore";
 import { 
   checkInStudentPass, 
   getAllRegistrationsFromFirestore, 
@@ -469,8 +470,10 @@ export default function AdminRegistrationsPage() {
     }
   }, [departmentsList]);
 
-  // Dual-Subscription for active checkout sessions to resolve exact gateway amounts (micro-paisa offsets)
+  // Dual-Subscription for active checkout sessions to resolve exact gateway amounts (micro-paisa offsets) & orphaned paid passes
   const [completedSessionsMap, setCompletedSessionsMap] = useState<Map<string, number>>(new Map());
+  const [completedSessionsFull, setCompletedSessionsFull] = useState<any[]>([]);
+  const [isRecoveringSessionId, setIsRecoveringSessionId] = useState<string | null>(null);
 
   useEffect(() => {
     let unsub: (() => void) | null = null;
@@ -482,14 +485,20 @@ export default function AdminRegistrationsPage() {
           const q = query(collection(db, "active_checkout_sessions"), orderBy("createdAt", "desc"), limit(100));
           unsub = onSnapshot(q, (snap) => {
             const map = new Map<string, number>();
+            const fullList: any[] = [];
             snap.forEach((d) => {
               const data = d.data();
               if (data?.status === "COMPLETED" && (data.orderId || d.id)) {
+                const oid = String(data.orderId || d.id).trim();
                 const amt = Number(data.receivedAmount || data.amount || 0);
-                if (amt > 0) map.set(String(data.orderId || d.id).trim(), amt);
+                if (amt > 0) map.set(oid, amt);
+                if (data.registrationData && typeof data.registrationData === "object") {
+                  fullList.push({ ...data, orderId: oid });
+                }
               }
             });
             setCompletedSessionsMap(map);
+            setCompletedSessionsFull(fullList);
           });
         }
       } catch (e) {
@@ -500,6 +509,58 @@ export default function AdminRegistrationsPage() {
       if (unsub) unsub();
     };
   }, []);
+
+  const handleRecoverOrphanedSession = async (session: any) => {
+    const rd = session.registrationData;
+    if (!rd || !db) return;
+    setIsRecoveringSessionId(session.orderId);
+    try {
+      const slugPrefix = String(rd.eventSlug || "SRC").slice(0, 3).toUpperCase() || "SRC";
+      const regId = String(
+        session.registrationId ||
+        rd.registrationId ||
+        rd.id ||
+        `SRC-${slugPrefix}-26-${String(session.orderId).slice(-6).toUpperCase()}`
+      ).trim();
+      const utr = String(session.utr || rd.paymentId || `RECOVERED-${Date.now().toString().slice(-6)}`).trim();
+      const finalAmt = Number(session.receivedAmount || session.amount || rd.amountPaid || 0);
+      const nowIso = new Date().toISOString();
+      const isSynth = utr.startsWith("AUTO-PTM-");
+      const cleanPayload = JSON.parse(
+        JSON.stringify({
+          ...rd,
+          id: regId,
+          registrationId: regId,
+          orderId: session.orderId,
+          status: "CONFIRMED",
+          paymentStatus: "PAID",
+          paymentId: utr,
+          paidAt: session.completedAt || nowIso,
+          amountPaid: finalAmt,
+          verifiedBy: "Admin Session Recovery (PayHook Verified)",
+          verifiedAt: nowIso,
+          recoveredFromSession: true,
+          paymentDetails: {
+            ...(rd.paymentDetails || {}),
+            paymentStatus: "PAID",
+            utr,
+            amount: finalAmt,
+            verifiedAt: nowIso,
+            ...(isSynth ? { syntheticUtr: utr, gatewaySignalId: utr } : { bankUtr: utr }),
+          },
+        })
+      );
+      await setDoc(doc(db, "registrations", regId), cleanPayload, { merge: true });
+      await setDoc(doc(db, "active_checkout_sessions", session.orderId), { registrationId: regId }, { merge: true });
+      setCheckInNotice(`Recovered paid pass for ${cleanPayload.participantName || "Student"} (${regId}).`);
+      setTimeout(() => setCheckInNotice(null), 5000);
+    } catch (err: any) {
+      console.error("Failed to recover orphaned session:", err);
+      alert("Could not recover pass: " + (err?.message || "Unknown error"));
+    } finally {
+      setIsRecoveringSessionId(null);
+    }
+  };
 
   // Enriched registrations resolving exact micro-paisa gateway revenue
   const enrichedRegistrations = useMemo(() => {
@@ -781,6 +842,34 @@ export default function AdminRegistrationsPage() {
       ) || null
     );
   }, [selectedEventSlug, allKnownEvents]);
+
+  const orphanedCompletedSessions = useMemo(() => {
+    if (completedSessionsFull.length === 0) return [];
+    const existingOrderIds = new Set(registrations.map((r) => String(r.orderId || "").trim()).filter(Boolean));
+    const existingRegIds = new Set(registrations.flatMap((r) => [r.id, r.registrationId].filter(Boolean).map((x) => String(x).trim())));
+
+    return completedSessionsFull.filter((s) => {
+      if (existingOrderIds.has(s.orderId)) return false;
+      if (s.registrationId && existingRegIds.has(String(s.registrationId).trim())) return false;
+      if (selectedEventSlug && selectedEventSlug !== "all") {
+        const rd = s.registrationData || {};
+        const target = selectedEventSlug.toLowerCase();
+        const sSlug = String(rd.eventSlug || "").toLowerCase();
+        const sName = String(rd.eventName || s.eventName || "").toLowerCase();
+        const sId = String(rd.eventId || s.eventId || "").toLowerCase();
+        const matchesCurrent =
+          sSlug === target ||
+          sName === target ||
+          sId === target ||
+          (currentSelectedEventObj &&
+            (sSlug === currentSelectedEventObj.slug.toLowerCase() ||
+              sName === currentSelectedEventObj.name.toLowerCase() ||
+              sId === currentSelectedEventObj.id.toLowerCase()));
+        if (!matchesCurrent) return false;
+      }
+      return true;
+    });
+  }, [completedSessionsFull, registrations, selectedEventSlug, currentSelectedEventObj]);
 
   // Child events under currently selected umbrella festival
   const childEvents = useMemo(() => {
@@ -2277,6 +2366,52 @@ export default function AdminRegistrationsPage() {
       )}
 
       {/* GOOGLE FORMS STYLE 4-TAB NAVIGATION */}
+      {orphanedCompletedSessions.length > 0 && (
+        <div className="p-4 rounded-2xl bg-amber-50 border border-amber-300 shadow-xs space-y-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-amber-900 font-bold text-xs">
+              <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+              <span>
+                {orphanedCompletedSessions.length} Paid Checkout Session{orphanedCompletedSessions.length !== 1 ? "s" : ""} Missing Registration Pass
+              </span>
+            </div>
+            <span className="text-[10px] font-medium text-amber-700">
+              Student paid via UPI but closed browser before pass submission
+            </span>
+          </div>
+          <div className="space-y-1.5">
+            {orphanedCompletedSessions.map((sess) => {
+              const rd = sess.registrationData || {};
+              const sName = rd.participantName || sess.participantName || "Student";
+              const sEvent = rd.eventName || sess.eventName || "Event";
+              const sAmt = Number(sess.receivedAmount || sess.amount || rd.amountPaid || 0);
+              return (
+                <div
+                  key={sess.orderId}
+                  className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl bg-white border border-amber-200 text-xs"
+                >
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-bold text-slate-900">{sName}</span>
+                    {rd.btId && <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-600">{rd.btId}</span>}
+                    <span className="text-slate-500">• {sEvent}</span>
+                    <span className="font-mono font-bold text-emerald-700">₹{sAmt.toFixed(2)}</span>
+                    {sess.utr && <span className="font-mono text-[10px] text-slate-500">UTR: {sess.utr}</span>}
+                  </div>
+                  <Button
+                    size="sm"
+                    onClick={() => handleRecoverOrphanedSession(sess)}
+                    isLoading={isRecoveringSessionId === sess.orderId}
+                    className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[11px] px-3 py-1.5 h-auto"
+                  >
+                    Recover Paid Pass
+                  </Button>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
       <div className="flex border-b border-slate-200 bg-white rounded-2xl p-1.5 shadow-xs">
         {[
           { id: "summary", label: "Summary", icon: BarChart3, badge: !selectedEventSlug ? "—" : `${eventRegistrations.length}` },
