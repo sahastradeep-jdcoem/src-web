@@ -3,12 +3,25 @@
  * Uses `firebase-admin/firestore` (`getAdminDb()`) whenever FIREBASE_SERVICE_ACCOUNT_KEY
  * is configured, bypassing client-side Firestore rules safely on the server.
  * Falls back to `firebase/firestore` only when Admin SDK is unconfigured (e.g. local dev without key).
+ *
+ * IMPORTANT: Do NOT import `config.ts` or `firebase/auth` at the top level here.
+ * Those modules call getAuth(app) which registers browser-only dependencies and
+ * crashes in Node.js serverless runtime (Vercel). All client SDK imports are lazy.
  */
 import { getAdminDb } from "./admin";
-import { db as clientDb } from "./config";
 import * as ClientFS from "firebase/firestore";
 
-export const db = clientDb;
+/** Lazily import client db only when needed (avoids firebase/auth crash on server) */
+function getClientDb(): any {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  return require("./config").db;
+}
+
+export const db: any = new Proxy({} as any, {
+  get(_target, prop) {
+    return (getClientDb() as any)[prop];
+  },
+});
 
 export interface ServerDocSnapshot {
   id: string;
@@ -47,7 +60,7 @@ export function collection(_db: any, path: string, ...segments: string[]) {
   const fullPath = [path, ...segments].join("/");
   const adminDb = getAdminDb();
   if (adminDb) return adminDb.collection(fullPath);
-  return ClientFS.collection(clientDb as any, path, ...segments);
+  return ClientFS.collection(getClientDb() as any, path, ...segments);
 }
 
 export function doc(_dbOrCol: any, path: string, ...segments: string[]) {
@@ -60,7 +73,7 @@ export function doc(_dbOrCol: any, path: string, ...segments: string[]) {
     const fullPath = [path, ...segments].join("/");
     return adminDb.doc(fullPath);
   }
-  return ClientFS.doc(_dbOrCol || (clientDb as any), path, ...segments);
+  return ClientFS.doc(_dbOrCol || (getClientDb() as any), path, ...segments);
 }
 
 export function where(fieldPath: string, opStr: any, value: any) {
@@ -142,7 +155,7 @@ export async function deleteDoc(docRef: any) {
 export function writeBatch(_db?: any) {
   const adminDb = getAdminDb();
   if (adminDb) return adminDb.batch();
-  return ClientFS.writeBatch(_db || (clientDb as any));
+  return ClientFS.writeBatch(_db || (getClientDb() as any));
 }
 
 export async function runTransaction<T>(_db: any, updateFunction: (tx: any) => Promise<T>): Promise<T> {
@@ -168,5 +181,5 @@ export async function runTransaction<T>(_db: any, updateFunction: (tx: any) => P
       return updateFunction(wrappedTx);
     });
   }
-  return ClientFS.runTransaction(_db || (clientDb as any), updateFunction);
+  return ClientFS.runTransaction(_db || (getClientDb() as any), updateFunction);
 }

@@ -48,11 +48,15 @@ export function getAdminApp(): App | null {
   if (rawKey) {
     const parsed = parseServiceAccountKey(rawKey);
     if (parsed) {
-      cachedApp = initializeApp({
-        credential: cert(parsed as any),
-        projectId: parsed.project_id || projectId,
-      });
-      return cachedApp;
+      try {
+        cachedApp = initializeApp({
+          credential: cert(parsed as any),
+          projectId: parsed.project_id || projectId,
+        });
+        return cachedApp;
+      } catch (err) {
+        console.error("[FIREBASE_ADMIN] Failed to initializeApp with FIREBASE_SERVICE_ACCOUNT_KEY:", err);
+      }
     }
   }
 

@@ -8,8 +8,8 @@ import {
   logPaymentAuditEvent,
 } from "@/lib/payments";
 import { verifyCallerAuth, checkRateLimit } from "@/lib/firebase/authServer";
-import { db } from "@/lib/firebase/config";
 import {
+  db,
   collection,
   doc,
   getDoc,

@@ -3,8 +3,8 @@ export const dynamic = "force-dynamic";
 
 import { NextRequest, NextResponse } from "next/server";
 import { createHmac, timingSafeEqual } from "node:crypto";
-import { db } from "@/lib/firebase/config";
 import { 
+  db,
   collection, 
   doc, 
   getDoc,
