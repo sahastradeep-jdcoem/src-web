@@ -53,7 +53,7 @@ import {
   StudentRegistrationRecord
 } from "@/lib/firebase/firestore";
 import { db, auth } from "@/lib/firebase/config";
-import { doc, updateDoc, setDoc, runTransaction } from "firebase/firestore";
+import { doc, updateDoc, setDoc, runTransaction, collection, getDocs, query, where, limit } from "firebase/firestore";
 import { PaymentConfigModal } from "@/components/admin/registrations/PaymentConfigModal";
 import { SyncCashfreeModal } from "@/components/admin/payments/SyncCashfreeModal";
 import { 
@@ -389,6 +389,8 @@ export default function AdminPaymentsPage() {
   const [approveUtrInput, setApproveUtrInput] = useState<string>("");
   const [approveSourceInput, setApproveSourceInput] = useState<"Paytm" | "SMS">("Paytm");
   const [isApproving, setIsApproving] = useState(false);
+  const [isReconciling, setIsReconciling] = useState(false);
+  const autoReconciledRef = useRef(false);
 
   const [cancelTargetRecord, setCancelTargetRecord] = useState<RegistrationRecord | null>(null);
   const [cancelReasonInput, setCancelReasonInput] = useState<string>("Payment not received or cancelled by admin");
@@ -1375,6 +1377,29 @@ export default function AdminPaymentsPage() {
                 },
                 { merge: true }
               );
+
+              // Also reset stale MATCHED metadata in upi_webhook_logs so Signal Payload Details stays accurate
+              const logsSnap = await getDocs(
+                query(collection(db, "upi_webhook_logs"), where("utr", "==", utrToUnlock), limit(10))
+              );
+              for (const lDoc of logsSnap.docs) {
+                if (lDoc.data()?.status !== "MERGED") {
+                  await updateDoc(lDoc.ref, {
+                    status: "UNCLAIMED",
+                    matchedRegistrationId: null,
+                    matchedOrderId: null,
+                    matchedStudentName: null,
+                    matchedEventName: null,
+                  }).catch(() => {});
+                }
+              }
+
+              // Immediately re-scan in case another PENDING student (with exact 12-digit manual UTR) is waiting for this UTR
+              await fetch("/api/upi/reconcile", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ targetUtr: utrToUnlock }),
+              }).catch(() => {});
             }
           } catch (unlockErr) {
             console.warn("Notice: ledger unlock on revert warning:", unlockErr);
@@ -1556,6 +1581,43 @@ export default function AdminPaymentsPage() {
     const safeSlug = selectedEventSlug === "all" ? "All_Events" : selectedEventSlug.replace(/\s+/g, "_");
     XLSX.writeFile(wb, `SRC_Refunds_Ledger_${safeSlug}_${Date.now()}.xlsx`);
   };
+
+  // Instant Reconcile Unclaimed Signals Handler + Automatic Mount Check
+  const handleReconcileUnclaimed = useCallback(async (silent = false) => {
+    setIsReconciling(true);
+    try {
+      const res = await fetch("/api/upi/reconcile", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({}),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data?.reconciledCount > 0) {
+        const names = (data.matches || []).map((m: any) => `${m.studentName} (${m.utr})`).join(", ");
+        setFeedbackNotice(`Reconciled ${data.reconciledCount} unclaimed signal${data.reconciledCount > 1 ? "s" : ""}: ${names}`);
+        setTimeout(() => setFeedbackNotice(null), 6000);
+      } else if (!silent) {
+        setFeedbackNotice("Scan complete — no new unclaimed signal matches found.");
+        setTimeout(() => setFeedbackNotice(null), 4000);
+      }
+    } catch (err) {
+      if (!silent) {
+        setFeedbackNotice("Could not run reconciliation scan. Please retry.");
+        setTimeout(() => setFeedbackNotice(null), 4000);
+      }
+    } finally {
+      setIsReconciling(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (autoReconciledRef.current) return;
+    if (verifiedUpiMap.size === 0 || registrations.length === 0) return;
+    const hasPending = registrations.some((r) => r.paymentStatus === "PENDING" && r.status !== "CANCELLED");
+    if (!hasPending) return;
+    autoReconciledRef.current = true;
+    handleReconcileUnclaimed(true);
+  }, [verifiedUpiMap, registrations, handleReconcileUnclaimed]);
 
   // Approve Payment Action
   const handleApproveConfirm = async () => {
@@ -2135,6 +2197,17 @@ export default function AdminPaymentsPage() {
               </span>
             </button>
           )}
+
+          <button
+            type="button"
+            onClick={() => handleReconcileUnclaimed(false)}
+            disabled={isReconciling}
+            className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-amber-50 hover:bg-amber-100 disabled:opacity-50 text-amber-800 border border-amber-200/90 text-xs font-bold transition-all cursor-pointer"
+            title="Scan UNCLAIMED Bank/Paytm signals and match with PENDING registrations"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 text-amber-600 ${isReconciling ? "animate-spin" : ""}`} />
+            <span>{isReconciling ? "Scanning..." : "Reconcile Unclaimed"}</span>
+          </button>
 
           <button
             type="button"

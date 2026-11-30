@@ -1364,6 +1364,16 @@ export function RegistrationWizard({ event }: RegistrationWizardProps) {
           isManualUtr: true,
           submittedUtr: cleanedUtr,
         });
+        if (targetPaymentStatus === "PENDING" && /^\d{12}$/.test(cleanedUtr)) {
+          fetch("/api/upi/reconcile", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              targetUtr: cleanedUtr,
+              ...(targetRegId ? { targetRegistrationId: targetRegId } : {}),
+            }),
+          }).catch(() => {});
+        }
         setPaytmCheckoutData(null);
       } else {
         autoDetectCompletedRef.current = false;
