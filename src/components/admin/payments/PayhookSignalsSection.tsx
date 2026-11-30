@@ -737,9 +737,9 @@ export function PayhookSignalsSection({ onClose, userEmail, registrations = [] }
                   .map((log) => {
                   const isTestPing = log.status === "TEST_PING" || log.extractedUtr === "TEST_PING";
                   const matchedReg = isTestPing ? null : resolveMatchedReg(log);
-                  const isMatched = log.status === "MATCHED" || Boolean(matchedReg?.isPaid);
-                  const matchedEvent = isTestPing ? null : (log.matchedEventName || matchedReg?.eventName || null);
-                  const matchedStudent = isTestPing ? null : (log.matchedStudentName || matchedReg?.studentName || null);
+                  const isMatched = Boolean(matchedReg?.isPaid) || (log.status === "MATCHED" && !matchedReg);
+                  const matchedEvent = isTestPing ? null : (matchedReg?.eventName || log.matchedEventName || null);
+                  const matchedStudent = isTestPing ? null : (matchedReg?.studentName || log.matchedStudentName || null);
 
                   return (
                     <tr 
