@@ -7,7 +7,6 @@ import { usePathname } from "next/navigation";
 import { 
   Menu, 
   X, 
-  ArrowRight, 
   Calendar, 
   Users, 
   Sparkles, 
@@ -32,6 +31,7 @@ const NAV_LINKS = [
   { name: "Team", href: "/team" },
   { name: "About", href: "/about" },
   { name: "Gallery", href: "/gallery" },
+  { name: "Contact", href: "/contact" },
 ];
 
 export default function Navbar() {
@@ -268,15 +268,6 @@ export default function Navbar() {
                 <span>Sign In</span>
               </button>
             )}
-
-            {/* Explore Events CTA */}
-            <Link
-              href="/events"
-              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-[#E78023] hover:bg-[#D26E17] text-white text-xs font-semibold uppercase tracking-wider transition-all duration-200 shadow-md shadow-[#E78023]/25 group cursor-pointer font-sans"
-            >
-              <span>Explore Events</span>
-              <ArrowRight className="w-3.5 h-3.5 transition-transform duration-200 group-hover:translate-x-0.5" />
-            </Link>
           </div>
 
           {/* Mobile Menu Trigger */}
