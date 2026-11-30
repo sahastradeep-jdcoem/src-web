@@ -1423,12 +1423,11 @@ export default function AdminPaymentsPage() {
     );
     const totalGrossRevenue = allPaidRecords.reduce((acc, curr) => acc + (curr.amountPaid || 0), 0);
 
-    // Active paid passes (strictly excluding refunded, voided, and cancelled)
+    // Active paid passes (strictly excluding pending, refunded, voided, and cancelled)
     const activePaidList = filteredByEvent.filter(
       (r) =>
-        (r.paymentStatus === "PAID" || (r.amountPaid && r.amountPaid > 0)) &&
+        r.paymentStatus === "PAID" &&
         r.refundStatus !== "PROCESSED" &&
-        r.paymentStatus !== "REFUNDED" &&
         r.status !== "CANCELLED"
     );
 
