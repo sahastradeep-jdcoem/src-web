@@ -20,6 +20,8 @@ import {
   type PaymentCandidateSignal,
   type RegistrationForMatching,
 } from "@/lib/payments";
+import { atomicFinalizePayment } from "@/lib/payments/atomicFinalizer";
+import { verifyCallerAuth, checkRateLimit } from "@/lib/firebase/authServer";
 
 export const dynamic = "force-dynamic";
 
@@ -72,12 +74,38 @@ export async function POST(req: NextRequest) {
   }
   const firestoreDb = db;
 
+  const clientIp = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "unknown";
+  const rate = checkRateLimit(`reconcile:${clientIp}`, 30, 60_000);
+  if (!rate.allowed) {
+    return NextResponse.json({ error: "Too many reconcile requests. Please wait a minute." }, { status: 429 });
+  }
+
   try {
     const body = await req.json().catch(() => ({}));
     const rawTargetRegId = String(body?.targetRegistrationId || "").trim();
     const rawTargetUtr = String(body?.targetUtr || "").trim();
     const targetRegistrationId = rawTargetRegId && isValidFirestoreId(rawTargetRegId) ? rawTargetRegId : "";
     const targetUtr = rawTargetUtr && isValidFirestoreId(rawTargetUtr) ? rawTargetUtr : "";
+
+    // Enforce Authentication & Authorization:
+    // Allow either valid webhook secret OR authenticated Admin (full scan) OR authenticated Student (scoped to own registration)
+    const envSecret = process.env.UPI_WEBHOOK_SECRET;
+    const providedSecret =
+      req.headers.get("x-src-webhook-key") ||
+      req.nextUrl.searchParams.get("secret") ||
+      (typeof body?.secret === "string" ? body.secret : "");
+    const hasWebhookSecret = Boolean(envSecret && providedSecret === envSecret);
+
+    const caller = hasWebhookSecret ? { authenticated: true, isAdmin: true, email: "webhook" } : await verifyCallerAuth(req);
+    if (!caller.authenticated) {
+      return NextResponse.json({ error: caller.error || "Unauthorized" }, { status: 401 });
+    }
+    if (!caller.isAdmin && (!targetRegistrationId || !targetUtr)) {
+      return NextResponse.json(
+        { error: "Forbidden: Full reconciliation requires administrator privileges." },
+        { status: 403 }
+      );
+    }
 
     // 1. Fetch PENDING registrations (plus optional specific registration)
     const pendingSnap = await getDocs(
@@ -94,7 +122,10 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    const pendingRegs = Array.from(pendingRegsMap.values());
+    const pendingRegs = Array.from(pendingRegsMap.values()).filter((r) => {
+      if (caller.isAdmin) return true;
+      return String(r.email || "").toLowerCase().trim() === String(caller.email || "").toLowerCase().trim();
+    });
     if (pendingRegs.length === 0) {
       return NextResponse.json({ success: true, reconciledCount: 0, matches: [] });
     }
@@ -199,56 +230,19 @@ export async function POST(req: NextRequest) {
         ? "Auto-Reconciled (Student UTR • Paytm)"
         : "Auto-Reconciled (Student UTR • Bank SMS)";
 
-      const locked = await runTransaction(firestoreDb, async (tx) => {
-        const pRef = doc(firestoreDb, "verified_upi_payments", manualUtr);
-        const pSnap = await tx.get(pRef);
-        if (!pSnap.exists()) return false;
-        const pData = pSnap.data();
-        const existingOwner = String(pData?.claimedByRegistrationId || pData?.matchedRegistrationId || "").trim();
-        if (existingOwner && existingOwner !== reg.id && !pendingRegsMap.has(existingOwner)) {
-          // Verify stale owner wasn't already re-approved
-          const ownSnap = await tx.get(doc(firestoreDb, "registrations", existingOwner));
-          if (ownSnap.exists() && ownSnap.data()?.paymentStatus === "PAID" && ownSnap.data()?.status !== "CANCELLED") {
-            return false;
-          }
-        }
-        tx.set(
-          pRef,
-          {
-            status: "MATCHED",
-            claimedByRegistrationId: reg.id,
-            claimedByOrderId: orderId,
-            matchedRegistrationId: reg.id,
-            matchedOrderId: orderId,
-            matchedStudentName: studentName,
-            matchedEventName: eventName,
-            matchedAt: nowIso,
-          },
-          { merge: true }
-        );
-        return true;
-      }).catch(() => false);
+      const finalAmt = payAmt > 0 ? payAmt : expectedAmt;
+      const fin = await atomicFinalizePayment({
+        utr: manualUtr,
+        registrationId: reg.id,
+        orderId,
+        amount: finalAmt,
+        verifiedBy: verifiedByStr,
+        payerName: ledger.payerName || null,
+        isManualUtr: true,
+        sourceAppName: sourceStr || "SRC PayHook",
+      });
 
-      if (locked) {
-        await updateDoc(doc(db, "registrations", reg.id), {
-          paymentStatus: "PAID",
-          status: "CONFIRMED",
-          paymentId: manualUtr,
-          paidAt: nowIso,
-          amountPaid: payAmt > 0 ? payAmt : expectedAmt,
-          verifiedBy: verifiedByStr,
-          verifiedAt: nowIso,
-          payerName: ledger.payerName || null,
-          isManualUtr: true,
-          submittedUtr: manualUtr,
-          "paymentDetails.paymentStatus": "PAID",
-          "paymentDetails.utr": manualUtr,
-          "paymentDetails.bankUtr": manualUtr,
-          "paymentDetails.amount": payAmt > 0 ? payAmt : expectedAmt,
-          "paymentDetails.payerName": ledger.payerName || null,
-          "paymentDetails.verifiedAt": nowIso,
-        });
-
+      if (fin.ok) {
         await syncWebhookLogsForMatch(manualUtr, reg.id, orderId, studentName, eventName);
         claimedUtrsThisRun.add(manualUtr);
         reconciledRegIds.add(reg.id);
@@ -256,7 +250,7 @@ export async function POST(req: NextRequest) {
           registrationId: reg.id,
           studentName,
           utr: manualUtr,
-          amount: payAmt,
+          amount: finalAmt,
           mode: "EXACT_MANUAL_UTR",
         });
       }

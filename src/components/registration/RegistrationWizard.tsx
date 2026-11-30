@@ -1162,9 +1162,14 @@ export function RegistrationWizard({ event }: RegistrationWizardProps) {
       paymentConfig.gateway === "paytm_business"
     ) {
       try {
+        const { auth: fbAuth } = await import("@/lib/firebase/config");
+        const idToken = fbAuth?.currentUser ? await fbAuth.currentUser.getIdToken().catch(() => "") : "";
         const confirmRes = await fetch("/api/upi/confirm-pass", {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: {
+            "Content-Type": "application/json",
+            ...(idToken ? { Authorization: `Bearer ${idToken}` } : {}),
+          },
           body: JSON.stringify({
             registrationId: regId,
             orderId: paymentDetails.orderId,
@@ -1324,9 +1329,14 @@ export function RegistrationWizard({ event }: RegistrationWizardProps) {
     setIsVerifyingPaytm(true);
     autoDetectCompletedRef.current = true;
     try {
+      const { auth: fbAuth } = await import("@/lib/firebase/config");
+      const idToken = fbAuth?.currentUser ? await fbAuth.currentUser.getIdToken().catch(() => "") : "";
       const verifyRes = await fetch("/api/paytm/verify-transaction", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          ...(idToken ? { Authorization: `Bearer ${idToken}` } : {}),
+        },
         body: JSON.stringify({
           orderId: paytmCheckoutData.orderId,
           txnId: cleanedUtr,
@@ -1367,7 +1377,10 @@ export function RegistrationWizard({ event }: RegistrationWizardProps) {
         if (targetPaymentStatus === "PENDING" && /^\d{12}$/.test(cleanedUtr)) {
           fetch("/api/upi/reconcile", {
             method: "POST",
-            headers: { "Content-Type": "application/json" },
+            headers: {
+              "Content-Type": "application/json",
+              ...(idToken ? { Authorization: `Bearer ${idToken}` } : {}),
+            },
             body: JSON.stringify({
               targetUtr: cleanedUtr,
               ...(targetRegId ? { targetRegistrationId: targetRegId } : {}),
@@ -1554,9 +1567,14 @@ export function RegistrationWizard({ event }: RegistrationWizardProps) {
                 // Confirm via server-authoritative confirm-pass endpoint (never mutate PAID directly from client)
                 try {
                   if (regId) {
+                    const { auth: fbAuth } = await import("@/lib/firebase/config");
+                    const idToken = fbAuth?.currentUser ? await fbAuth.currentUser.getIdToken().catch(() => "") : "";
                     const confirmRes = await fetch("/api/upi/confirm-pass", {
                       method: "POST",
-                      headers: { "Content-Type": "application/json" },
+                      headers: {
+                        "Content-Type": "application/json",
+                        ...(idToken ? { Authorization: `Bearer ${idToken}` } : {}),
+                      },
                       body: JSON.stringify({
                         registrationId: regId,
                         orderId,

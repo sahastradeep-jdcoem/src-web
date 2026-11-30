@@ -4,6 +4,7 @@ import {
   isTerminalBlockedForPayment,
   logPaymentAuditEvent,
 } from "@/lib/payments";
+import { verifyCallerAuth, checkRateLimit } from "@/lib/firebase/authServer";
 import { db } from "@/lib/firebase/config";
 import {
   collection,
@@ -31,6 +32,17 @@ import {
  * 4. Locks ledger + session atomically via `runTransaction`, then activates `registrations/{regId}`.
  */
 export async function POST(req: NextRequest) {
+  const clientIp = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "unknown";
+  const rate = checkRateLimit(`confirm_pass:${clientIp}`, 25, 60_000);
+  if (!rate.allowed) {
+    return NextResponse.json({ confirmed: false, error: "Too many confirmation attempts." }, { status: 429 });
+  }
+
+  const caller = await verifyCallerAuth(req);
+  if (!caller.authenticated) {
+    return NextResponse.json({ confirmed: false, error: caller.error || "Unauthorized" }, { status: 401 });
+  }
+
   try {
     const body = await req.json();
     const {

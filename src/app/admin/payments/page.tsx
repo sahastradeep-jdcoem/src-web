@@ -1395,9 +1395,13 @@ export default function AdminPaymentsPage() {
               }
 
               // Immediately re-scan in case another PENDING student (with exact 12-digit manual UTR) is waiting for this UTR
+              const idToken = auth?.currentUser ? await auth.currentUser.getIdToken().catch(() => "") : "";
               await fetch("/api/upi/reconcile", {
                 method: "POST",
-                headers: { "Content-Type": "application/json" },
+                headers: {
+                  "Content-Type": "application/json",
+                  ...(idToken ? { Authorization: `Bearer ${idToken}` } : {}),
+                },
                 body: JSON.stringify({ targetUtr: utrToUnlock }),
               }).catch(() => {});
             }
@@ -1586,9 +1590,13 @@ export default function AdminPaymentsPage() {
   const handleReconcileUnclaimed = useCallback(async (silent = false) => {
     setIsReconciling(true);
     try {
+      const idToken = auth?.currentUser ? await auth.currentUser.getIdToken().catch(() => "") : "";
       const res = await fetch("/api/upi/reconcile", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          ...(idToken ? { Authorization: `Bearer ${idToken}` } : {}),
+        },
         body: JSON.stringify({}),
       });
       const data = await res.json().catch(() => ({}));

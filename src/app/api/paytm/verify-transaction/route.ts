@@ -1,6 +1,19 @@
 import { NextRequest, NextResponse } from "next/server";
+import { verifyCallerAuth, checkRateLimit } from "@/lib/firebase/authServer";
+import { isValidFirestoreId } from "@/lib/payments";
 
 export async function POST(req: NextRequest) {
+  const clientIp = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "unknown";
+  const rate = checkRateLimit(`verify_txn:${clientIp}`, 25, 60_000);
+  if (!rate.allowed) {
+    return NextResponse.json({ verified: false, error: "Too many verification attempts. Please wait." }, { status: 429 });
+  }
+
+  const caller = await verifyCallerAuth(req);
+  if (!caller.authenticated) {
+    return NextResponse.json({ verified: false, error: caller.error || "Unauthorized" }, { status: 401 });
+  }
+
   try {
     const body = await req.json();
     const { 
@@ -12,9 +25,9 @@ export async function POST(req: NextRequest) {
       paymentMethod = "UPI" 
     } = body;
 
-    if (!orderId) {
+    if (!orderId || !isValidFirestoreId(String(orderId))) {
       return NextResponse.json(
-        { verified: false, error: "Missing Order ID for transaction verification." },
+        { verified: false, error: "Missing or invalid Order ID for transaction verification." },
         { status: 400 }
       );
     }
