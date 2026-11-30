@@ -18,7 +18,8 @@ import {
   Trash2,
   Loader2,
   Mail,
-  Search
+  Search,
+  Unlink
 } from "lucide-react";
 import { db } from "@/lib/firebase/config";
 import { 
@@ -143,6 +144,8 @@ export function PayhookSignalsSection({ onClose, userEmail, registrations = [] }
   const [pingResult, setPingResult] = useState<{ ok: boolean; message: string; latency?: number } | null>(null);
   const [copiedUrl, setCopiedUrl] = useState(false);
   const [selectedLog, setSelectedLog] = useState<WebhookLogItem | null>(null);
+  const [isUnlinking, setIsUnlinking] = useState(false);
+  const [unlinkNotice, setUnlinkNotice] = useState<string | null>(null);
   const [isClearing, setIsClearing] = useState(false);
   const [showClearConfirm, setShowClearConfirm] = useState(false);
   const [isGuideModalOpen, setIsGuideModalOpen] = useState(false);
@@ -530,8 +533,67 @@ export function PayhookSignalsSection({ onClose, userEmail, registrations = [] }
     }
   };
 
+  const handleUnlinkSignal = async (log: WebhookLogItem) => {
+    const utr = String(log.extractedUtr || "").trim();
+    const studentLabel = log.matchedStudentName || "the linked student";
+    const ok = window.confirm(
+      `Unlink signal ${utr || log.id} from ${studentLabel}?\n\nThis will mark the signal as UNCLAIMED and revert the linked registration/transaction back to PENDING so you can click "Reconcile Unclaimed" to re-check it.`
+    );
+    if (!ok) return;
+
+    setIsUnlinking(true);
+    try {
+      const { auth } = await import("@/lib/firebase/config");
+      const idToken = auth?.currentUser ? await auth.currentUser.getIdToken().catch(() => "") : "";
+      const res = await fetch("/api/upi/unlink-signal", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...(idToken ? { Authorization: `Bearer ${idToken}` } : {}),
+        },
+        body: JSON.stringify({
+          utr,
+          logId: log.id,
+          registrationId: log.matchedRegistrationId || undefined,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data?.success) {
+        alert(data?.error || "Failed to unlink signal.");
+        return;
+      }
+
+      const revertedNames = Array.isArray(data.revertedNames) && data.revertedNames.length > 0
+        ? data.revertedNames.join(", ")
+        : null;
+      setSelectedLog(null);
+      setUnlinkNotice(
+        revertedNames
+          ? `Signal ${utr || log.id} unlinked — ${revertedNames} moved back to PENDING. Click "Reconcile Unclaimed" above to re-check signals.`
+          : `Signal ${utr || log.id} marked UNCLAIMED. Click "Reconcile Unclaimed" above to re-check signals.`
+      );
+      setTimeout(() => setUnlinkNotice(null), 8000);
+    } catch (err: any) {
+      alert("Error unlinking signal: " + (err?.message || "Unknown error"));
+    } finally {
+      setIsUnlinking(false);
+    }
+  };
+
   return (
     <div className="space-y-6">
+      {unlinkNotice && (
+        <div className="p-3.5 rounded-2xl bg-amber-50 border border-amber-300 text-amber-900 text-xs font-semibold flex items-center justify-between gap-2 shadow-xs">
+          <span>{unlinkNotice}</span>
+          <button
+            type="button"
+            onClick={() => setUnlinkNotice(null)}
+            className="text-amber-700 hover:text-amber-950 font-bold px-2 cursor-pointer"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
       {/* ── Header Card & Diagnostic Controls ── */}
       <div className="p-5 sm:p-6 rounded-3xl bg-white border border-slate-200/90 shadow-sm space-y-5">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -989,18 +1051,29 @@ export function PayhookSignalsSection({ onClose, userEmail, registrations = [] }
               </div>
             </div>
 
-            <div className="flex items-center gap-3 pt-2">
+            <div className="flex flex-wrap items-center gap-2.5 pt-2">
+              {(selectedLog.status === "MATCHED" || selectedLog.matchedRegistrationId || selectedLog.matchedStudentName || selectedLog.extractedUtr) && (
+                <button
+                  type="button"
+                  disabled={isUnlinking}
+                  onClick={() => handleUnlinkSignal(selectedLog)}
+                  className="flex-1 min-w-[140px] py-2.5 px-3 rounded-xl border border-amber-300 bg-amber-50 hover:bg-amber-100 disabled:opacity-50 text-amber-800 font-bold text-xs transition-colors cursor-pointer flex items-center justify-center gap-1.5"
+                >
+                  {isUnlinking ? <Loader2 className="w-3.5 h-3.5 animate-spin text-amber-600" /> : <Unlink className="w-3.5 h-3.5 text-amber-600" />}
+                  <span>{isUnlinking ? "Unlinking..." : "Unlink Signal"}</span>
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => handleDeleteSingleLog(selectedLog.id)}
-                className="flex-1 py-2.5 rounded-xl border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold text-xs transition-colors cursor-pointer flex items-center justify-center gap-1.5"
+                className="flex-1 min-w-[130px] py-2.5 px-3 rounded-xl border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold text-xs transition-colors cursor-pointer flex items-center justify-center gap-1.5"
               >
                 <Trash2 className="w-3.5 h-3.5 text-rose-600" />
                 <span>Delete Signal</span>
               </button>
               <button
                 onClick={() => setSelectedLog(null)}
-                className="flex-1 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-xs transition-colors cursor-pointer"
+                className="flex-1 min-w-[100px] py-2.5 px-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-xs transition-colors cursor-pointer"
               >
                 Close
               </button>
