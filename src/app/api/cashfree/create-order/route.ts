@@ -1,3 +1,6 @@
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
 import { NextRequest, NextResponse } from "next/server";
 import { createCashfreeOrder, getServerCashfreeCredentials } from "@/lib/cashfree";
 import { getEventFromFirestore } from "@/lib/firebase/firestore";

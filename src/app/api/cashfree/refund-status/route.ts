@@ -1,3 +1,6 @@
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
 import { NextRequest, NextResponse } from "next/server";
 import { getCashfreeOrderRefunds, getServerCashfreeCredentials } from "@/lib/cashfree";
 import { verifyAdminRequest } from "@/lib/serverAuth";

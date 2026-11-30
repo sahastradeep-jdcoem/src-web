@@ -1,3 +1,6 @@
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
 import { NextRequest, NextResponse } from "next/server";
 import { verifyCallerAuth, checkRateLimit } from "@/lib/firebase/authServer";
 import { isValidFirestoreId } from "@/lib/payments";

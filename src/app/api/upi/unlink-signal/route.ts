@@ -14,6 +14,7 @@ import {
 import { verifyCallerAuth } from "@/lib/firebase/authServer";
 import { isValidFirestoreId, logPaymentAuditEvent } from "@/lib/payments";
 
+export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 /**

@@ -1,3 +1,6 @@
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
 import { NextRequest, NextResponse } from "next/server";
 import { mockEvents } from "@/data/events";
 import { getEventFromFirestore, getSiteContentFromFirestore } from "@/lib/firebase/firestore";

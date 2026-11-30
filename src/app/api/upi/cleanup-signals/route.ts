@@ -10,6 +10,7 @@ import {
 import { verifyCallerAuth } from "@/lib/firebase/authServer";
 import { parseDateStringToTimestamp } from "@/lib/eventsStore";
 
+export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;

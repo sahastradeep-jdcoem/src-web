@@ -23,6 +23,7 @@ import {
 import { atomicFinalizePayment } from "@/lib/payments/atomicFinalizer";
 import { verifyCallerAuth, checkRateLimit } from "@/lib/firebase/authServer";
 
+export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 function extract12DigitManualUtr(reg: any): string {

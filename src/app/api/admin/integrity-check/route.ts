@@ -4,6 +4,7 @@ import { getAdminDb } from "@/lib/firebase/admin";
 import { db as clientDb } from "@/lib/firebase/config";
 import { collection, getDocs, limit, orderBy, query } from "firebase/firestore";
 
+export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 /**

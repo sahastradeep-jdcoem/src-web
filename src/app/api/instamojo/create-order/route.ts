@@ -1,3 +1,6 @@
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
 import { NextRequest, NextResponse } from "next/server";
 import { createInstamojoPaymentRequest, getServerInstamojoCredentials } from "@/lib/instamojo";
 import { getEventFromFirestore } from "@/lib/firebase/firestore";
