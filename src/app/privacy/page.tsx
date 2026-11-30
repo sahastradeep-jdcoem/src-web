@@ -116,7 +116,7 @@ export default function PrivacyPage() {
             <ul className="list-disc pl-5 space-y-1.5 text-slate-700 text-xs sm:text-sm">
               <li>We do <strong>NOT</strong> store Credit/Debit card numbers, CVVs, expiry dates, or Net Banking credentials.</li>
               <li>We do <strong>NOT</strong> have access to or store your UPI MPIN or personal banking security PINs.</li>
-              <li>All online payment transactions are processed through <strong>RBI-licensed Payment Aggregators</strong> (e.g. Cashfree Payments, Easebuzz, Paytm) via bank-grade <strong>256-bit SSL/TLS encrypted</strong> channels.</li>
+              <li>All online payment transactions are processed through <strong>RBI-licensed Payment Aggregators</strong> (e.g. Paytm) via bank-grade <strong>256-bit SSL/TLS encrypted</strong> channels.</li>
             </ul>
           </section>
 

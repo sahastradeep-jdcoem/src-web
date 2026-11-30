@@ -5,23 +5,13 @@ import {
 } from "./firebase/firestore";
 import { enqueueCloudWrite } from "./dataSyncEngine";
 
-export type PaymentGatewayType = "cashfree" | "instamojo" | "paytm_business";
+export type PaymentGatewayType = "paytm_business";
 
 export interface PublicPaymentConfig {
   gateway: PaymentGatewayType;
   isGatewayActive: boolean;
 
-  // Cashfree PG Settings (Handled securely via Vercel server environment)
-  cashfreeAppId?: string;
-  cashfreeEnvironment?: "TEST" | "PROD";
-
-  // Instamojo PG Settings
-  instamojoApiKey?: string;
-  instamojoAuthToken?: string;
-  instamojoSalt?: string;
-  instamojoEnvironment?: "TEST" | "PROD";
-
-  // Paytm for Business Credentials
+  // Paytm for Business / UPI Credentials
   paytmMid?: string;
   paytmUpiId?: string;
   paytmMerchantName?: string;
@@ -39,25 +29,18 @@ export const PAYMENT_CONFIG_STORAGE_KEY = "src_payment_config";
 export const PAYMENT_CONFIG_DOC_ID = "payment_config";
 export const PAYMENT_CONFIG_CHANGE_EVENT = "src_payment_config_changed";
 
-export function sanitizeGateway(gateway: any): PaymentGatewayType {
-  if (gateway === "instamojo") return "instamojo";
-  if (gateway === "paytm_business") return "paytm_business";
-  return "cashfree";
+export function sanitizeGateway(_gateway: any): PaymentGatewayType {
+  return "paytm_business";
 }
 
 export const DEFAULT_PAYMENT_CONFIG: PaymentConfig = {
-  gateway: "cashfree",
+  gateway: "paytm_business",
   isGatewayActive: true,
-  cashfreeEnvironment: "PROD",
-  instamojoApiKey: "23202cf45d3e1a695e8b003c7b4dada3",
-  instamojoAuthToken: "29fc0a17dad486ae928d63b2245d97fb",
-  instamojoSalt: "70488dd63d14427998b1cc7a65f371e0",
-  instamojoEnvironment: "PROD",
   paytmMid: "YICGYk78325672706387",
   paytmUpiId: "paytm.s3tuv70@pty",
   paytmMerchantName: "SRC JDCOEM",
   paytmQrImageUrl: "",
-  instructions: "Instant online checkout powered by Cashfree (UPI, Cards, Netbanking).",
+  instructions: "Instant online checkout powered by Paytm / UPI.",
   updatedAt: new Date().toISOString(),
   updatedBy: "System",
 };
@@ -81,10 +64,6 @@ export function getStoredPaymentConfig(): PaymentConfig {
           ...parsed,
           gateway: sanitizeGateway(parsed.gateway),
           isGatewayActive: parsed.isGatewayActive !== undefined ? parsed.isGatewayActive : true,
-          instamojoApiKey: parsed.instamojoApiKey || DEFAULT_PAYMENT_CONFIG.instamojoApiKey,
-          instamojoAuthToken: parsed.instamojoAuthToken || DEFAULT_PAYMENT_CONFIG.instamojoAuthToken,
-          instamojoSalt: parsed.instamojoSalt || DEFAULT_PAYMENT_CONFIG.instamojoSalt,
-          instamojoEnvironment: parsed.instamojoEnvironment || "PROD",
           paytmMid: parsed.paytmMid || "YICGYk78325672706387",
           paytmUpiId: parsed.paytmUpiId || "paytm.s3tuv70@pty",
           paytmMerchantName: parsed.paytmMerchantName || "SRC JDCOEM",
@@ -109,12 +88,6 @@ export function saveStoredPaymentConfig(config: PaymentConfig): void {
     const cleanConfig: PaymentConfig = {
       gateway: sanitizeGateway(config.gateway),
       isGatewayActive: config.isGatewayActive !== undefined ? config.isGatewayActive : true,
-      cashfreeAppId: config.cashfreeAppId,
-      cashfreeEnvironment: config.cashfreeEnvironment || "PROD",
-      instamojoApiKey: config.instamojoApiKey || DEFAULT_PAYMENT_CONFIG.instamojoApiKey,
-      instamojoAuthToken: config.instamojoAuthToken || DEFAULT_PAYMENT_CONFIG.instamojoAuthToken,
-      instamojoSalt: config.instamojoSalt || DEFAULT_PAYMENT_CONFIG.instamojoSalt,
-      instamojoEnvironment: config.instamojoEnvironment || "PROD",
       paytmMid: config.paytmMid || "YICGYk78325672706387",
       paytmUpiId: config.paytmUpiId || "paytm.s3tuv70@pty",
       paytmMerchantName: config.paytmMerchantName || "SRC JDCOEM",

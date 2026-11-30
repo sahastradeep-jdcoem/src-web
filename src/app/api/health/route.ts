@@ -3,9 +3,6 @@ import { NextResponse } from "next/server";
 export async function GET() {
   const isFirebaseConfigured = Boolean(process.env.NEXT_PUBLIC_FIREBASE_API_KEY);
   const storageBucket = process.env.NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET || "src-jdcoem.firebasestorage.app";
-  const isCashfreeConfigured = Boolean(
-    (process.env.CASHFREE_APP_ID || process.env.NEXT_PUBLIC_CASHFREE_APP_ID) && process.env.CASHFREE_SECRET_KEY
-  );
 
   return NextResponse.json(
     {
@@ -21,9 +18,9 @@ export async function GET() {
           bucket: storageBucket,
           cdn: "Google Cloud CDN enabled",
         },
-        cashfree: isCashfreeConfigured ? "configured" : "unconfigured",
+        upi: "active",
       },
-      version: "1.2.0-cashfree",
+      version: "1.3.0-upi",
     },
     {
       status: 200,

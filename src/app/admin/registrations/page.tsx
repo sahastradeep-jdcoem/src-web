@@ -82,7 +82,6 @@ import {
   isHubRecord
 } from "@/lib/firebase/firestore";
 import { PaymentConfigModal } from "@/components/admin/registrations/PaymentConfigModal";
-import { SyncCashfreeModal } from "@/components/admin/payments/SyncCashfreeModal";
 import { 
   getStoredPaymentConfig, 
   subscribeToPaymentConfig, 
@@ -191,7 +190,6 @@ export default function AdminRegistrationsPage() {
 
   // Payment Gateway & UPI Settings State
   const [isPaymentConfigOpen, setIsPaymentConfigOpen] = useState(false);
-  const [isSyncCashfreeOpen, setIsSyncCashfreeOpen] = useState(false);
   const [paymentConfig, setPaymentConfig] = useState<PaymentConfig>(getStoredPaymentConfig());
 
   useEffect(() => {
@@ -1564,87 +1562,9 @@ export default function AdminRegistrationsPage() {
       return;
     }
 
-    const refundAmount = record.amountPaid || 0;
-    const confirmMsg = `Initiate full 100% refund of ₹${refundAmount} for ${record.participantName} (${record.registrationId})?\n\nThis will credit the full registration fee back to the participant's original payment source via Cashfree.`;
-    if (!confirm(confirmMsg)) return;
+    alert("Automated Cashfree gateway refunds have been removed. Please process refunds manually via UPI/bank.");
+    return;
 
-    setRefundingId(record.id);
-    try {
-      const idToken = auth?.currentUser ? await auth.currentUser.getIdToken() : "";
-      const res = await fetch("/api/cashfree/refund", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          ...(idToken ? { Authorization: `Bearer ${idToken}` } : {}),
-        },
-        body: JSON.stringify({
-          orderId: record.orderId || record.paymentId,
-          registrationId: record.id,
-          refundAmount: refundAmount,
-          refundId: `ref_${Date.now()}`,
-          note: `Refund for ${record.participantName} (${record.eventName}) by ${auth?.currentUser?.email || "SRC Admin"}`,
-        }),
-      });
-
-      const data = await res.json();
-      if (res.ok && data.success) {
-        const nowIso = new Date().toISOString();
-        await updateRegistrationRefundInFirestore(record.id, {
-          refundId: data.refundId,
-          refundStatus: data.status,
-          refundAmount: data.amount || refundAmount,
-          refundedAt: nowIso,
-          refundArn: data.refundArn,
-          refundMode: data.refundMode,
-          refundNote: `Refund for ${record.participantName} (${record.eventName})`,
-          refundInitiatedBy: auth?.currentUser?.email || "SRC Admin",
-        });
-
-        setRegistrations((prev) =>
-          prev.map((r) =>
-            r.id === record.id || r.registrationId === record.registrationId
-              ? {
-                  ...r,
-                  refundId: data.refundId,
-                  refundStatus: data.status,
-                  refundAmount: data.amount || refundAmount,
-                  refundedAt: nowIso,
-                  refundArn: data.refundArn || r.refundArn,
-                  paymentStatus: "REFUNDED",
-                  status: "CANCELLED" as any,
-                }
-              : r
-          )
-        );
-
-        if (selectedRecord && (selectedRecord.id === record.id || selectedRecord.registrationId === record.registrationId)) {
-          setSelectedRecord((prev) =>
-            prev
-              ? {
-                  ...prev,
-                  refundId: data.refundId,
-                  refundStatus: data.status,
-                  refundAmount: data.amount || refundAmount,
-                  refundedAt: nowIso,
-                  refundArn: data.refundArn || prev.refundArn,
-                  paymentStatus: "REFUNDED",
-                  status: "CANCELLED" as any,
-                }
-              : null
-          );
-        }
-
-        setCheckInNotice(`Refund processed: ₹${data.amount || refundAmount} for ${record.participantName} (Refund ID: ${data.refundId})`);
-        setTimeout(() => setCheckInNotice(null), 5000);
-      } else {
-        alert(`Refund failed: ${data.error || "Unknown gateway error"}`);
-      }
-    } catch (err: any) {
-      console.error("Refund error:", err);
-      alert(`Refund request failed: ${err.message || "Network error"}`);
-    } finally {
-      setRefundingId(null);
-    }
   };
 
   const handleApprovePayment = async (record: RegistrationRecord) => {
@@ -1765,84 +1685,9 @@ export default function AdminRegistrationsPage() {
       return;
     }
 
-    const totalPayout = eligible.reduce((sum, r) => sum + (r.amountPaid || 0), 0);
-    const confirmMsg = `Are you sure you want to refund all ${eligible.length} paid delegate passes for "${currentSelectedEventObj?.name || selectedEventSlug}"?\n\nTotal refund payout: ₹${totalPayout.toLocaleString("en-IN")}\n\nThis will initiate direct refunds via Cashfree Payment Gateway back to delegates' original payment sources.`;
-    if (!confirm(confirmMsg)) return;
+    alert("Automated Cashfree gateway bulk refunds have been removed. Please process refunds manually via UPI/bank.");
+    return;
 
-    setBulkRefunding(true);
-    setBulkRefundProgress({ current: 0, total: eligible.length });
-
-    let successCount = 0;
-    let failedCount = 0;
-
-    const idToken = auth?.currentUser ? await auth.currentUser.getIdToken() : "";
-
-    for (let i = 0; i < eligible.length; i++) {
-      const record = eligible[i];
-      setBulkRefundProgress({ current: i + 1, total: eligible.length });
-
-      try {
-        const res = await fetch("/api/cashfree/refund", {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            ...(idToken ? { Authorization: `Bearer ${idToken}` } : {}),
-          },
-          body: JSON.stringify({
-            orderId: record.orderId || record.paymentId,
-            registrationId: record.id,
-            refundAmount: record.amountPaid || 0,
-            refundId: `ref_bulk_${Date.now()}_${i}`,
-            note: `Event refund by SRC: ${currentSelectedEventObj?.cancellationNotice || currentSelectedEventObj?.name || "Event delegate refund"}`,
-          }),
-        });
-
-        const data = await res.json();
-        if (res.ok && data.success) {
-          const nowIso = new Date().toISOString();
-          await updateRegistrationRefundInFirestore(record.id, {
-            refundId: data.refundId,
-            refundStatus: data.status,
-            refundAmount: data.amount || record.amountPaid || 0,
-            refundedAt: nowIso,
-            refundArn: data.refundArn,
-            refundMode: data.refundMode,
-            refundNote: `Bulk refund for event ${currentSelectedEventObj?.name || selectedEventSlug}`,
-            refundInitiatedBy: auth?.currentUser?.email || "SRC Admin / Treasurer",
-          });
-
-          setRegistrations((prev) =>
-            prev.map((r) =>
-              r.id === record.id || r.registrationId === record.registrationId
-                ? {
-                    ...r,
-                    refundId: data.refundId,
-                    refundStatus: data.status,
-                    refundAmount: data.amount || record.amountPaid || 0,
-                    refundedAt: nowIso,
-                    refundArn: data.refundArn || r.refundArn,
-                    paymentStatus: "REFUNDED",
-                    status: "CANCELLED" as any,
-                  }
-                : r
-            )
-          );
-          successCount++;
-        } else {
-          failedCount++;
-          console.warn(`Refund failed for ${record.id}:`, data.error);
-        }
-      } catch (err) {
-        failedCount++;
-        console.error(`Refund network error for ${record.id}:`, err);
-      }
-    }
-
-    setBulkRefunding(false);
-    setCheckInNotice(
-      `Bulk Refund Complete: ${successCount} successful${failedCount > 0 ? `, ${failedCount} failed` : ""}.`
-    );
-    setTimeout(() => setCheckInNotice(null), 6000);
   };
 
   const handleClearAll = () => {
@@ -2246,18 +2091,8 @@ export default function AdminRegistrationsPage() {
 
         </div>
 
-        {/* Right Corner: Export Excel & Sync Cashfree */}
+        {/* Right Corner: Export Excel */}
         <div className="pt-1 md:pt-0 flex flex-wrap items-end gap-2">
-          <button
-            type="button"
-            onClick={() => setIsSyncCashfreeOpen(true)}
-            className="h-9 px-3.5 sm:px-4 rounded-xl text-xs font-semibold tracking-normal transition-all duration-200 inline-flex items-center justify-center gap-2 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 shadow-2xs hover:shadow-xs active:scale-[0.98] cursor-pointer"
-            title="Recover or sync missing passes using Cashfree Order ID"
-          >
-            <RefreshCw className="w-3.5 h-3.5 text-[#17458F]" />
-            <span>Sync Cashfree Pass</span>
-          </button>
-
           <button
             onClick={handleExportExcel}
             disabled={isExportDisabled}
@@ -3842,19 +3677,6 @@ export default function AdminRegistrationsPage() {
       <PaymentConfigModal
         isOpen={isPaymentConfigOpen}
         onClose={() => setIsPaymentConfigOpen(false)}
-      />
-
-      {/* Sync Cashfree Pass Modal */}
-      <SyncCashfreeModal
-        isOpen={isSyncCashfreeOpen}
-        onClose={() => setIsSyncCashfreeOpen(false)}
-        onSuccess={(newReg) => {
-          setRegistrations((prev) => {
-            const formatted = formatRecords([newReg]);
-            return [formatted[0] || newReg, ...prev.filter((r) => r.id !== newReg.id)];
-          });
-          setCheckInNotice(`Successfully recovered and synced pass for ${newReg.participantName || "Student"}!`);
-        }}
       />
 
     </div>

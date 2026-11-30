@@ -74,7 +74,6 @@ import {
 import { getCurrentTenure, getStoredTenures } from "@/lib/tenureStore";
 import { getActiveTenure, resolveEventTenure } from "@/lib/tenureEngine";
 import { isRegistrationDeadlinePassed, isEventCompletedByDate, getEventEffectiveStatus, resolveTenureForEvent, formatCloseTimeTo12h } from "@/lib/eventsStore";
-import { loadCashfreeSDK } from "@/lib/cashfreeClient";
 import { PaytmCheckoutModal, PaytmCheckoutData } from "@/components/registration/PaytmCheckoutModal";
 import { PaymentInstructionsModal } from "@/components/registration/PaymentInstructionsModal";
 
@@ -453,62 +452,6 @@ export function RegistrationWizard({ event }: RegistrationWizardProps) {
       isMounted = false;
       unsub();
     };
-  }, []);
-
-  // Realtime detection of returnUrl order_id if user was redirected back after Cashfree / Instamojo payment
-  useEffect(() => {
-    if (typeof window === "undefined") return;
-    const urlParams = new URLSearchParams(window.location.search);
-    const returnOrderId = urlParams.get("order_id");
-    const gatewayParam = urlParams.get("gateway");
-    if (!returnOrderId || generatedTicket) return;
-
-    setIsSubmitting(true);
-    const verifyEndpoint = gatewayParam === "instamojo"
-      ? "/api/instamojo/verify-order"
-      : "/api/cashfree/verify-order";
-
-    fetch(verifyEndpoint, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ orderId: returnOrderId, paymentRequestId: returnOrderId }),
-    })
-      .then((res) => res.json())
-      .then((data) => {
-        setIsSubmitting(false);
-        if (data.isPaid) {
-          const reg = data.registration || {};
-          const regId = reg.id || reg.registrationId || returnOrderId;
-          const tkCode = reg.ticketCode || `${String(regId).slice(0, 7)}-TK`;
-          setGeneratedTicket({
-            id: regId,
-            registrationId: regId,
-            ticketCode: tkCode,
-            participantName: reg.participantName || reg.leaderName || "Delegate",
-            department: reg.department || "Student",
-            year: reg.year || "Student",
-            teamType: reg.teamType,
-            teamName: reg.teamName,
-            teamMembers: reg.teamMembers,
-            paymentStatus: "PAID",
-            paymentId: data.payment?.utr || data.payment?.paymentId || reg.paymentId || `${gatewayParam === "instamojo" ? "IM" : "CF"}_${returnOrderId}`,
-            orderId: returnOrderId,
-          });
-          setCurrentStep(STEP_PASS);
-          try {
-            confetti({ particleCount: 100, spread: 70, origin: { y: 0.6 } });
-          } catch {}
-
-          // Clean query params so refreshing doesn't re-trigger
-          if (typeof window !== "undefined" && window.history && window.history.replaceState) {
-            window.history.replaceState({}, document.title, window.location.pathname);
-          }
-        }
-      })
-      .catch((e) => {
-        setIsSubmitting(false);
-        console.warn("Order return check notice:", e);
-      });
   }, []);
 
   // Realtime subscription for instant auto-approval when phone webhook lands
@@ -1830,309 +1773,41 @@ export function RegistrationWizard({ event }: RegistrationWizardProps) {
       setIsSubmitting(false);
     };
 
-    // 2. Alternate Payment Gateway: Paytm for Business Dynamic UPI (with pre-QR 3-slot queue)
-    if (paymentConfig.gateway === "paytm_business") {
-      try {
-        const queueRes = await fetch("/api/paytm/queue", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            action: "enter",
-            eventId: event.id,
-            email: formData.email,
-            btId: formData.btId,
-          }),
-        });
-        const queueData = await queueRes.json().catch(() => ({}));
-        if (queueRes.ok && queueData.status === "QUEUED") {
-          activeQueueTicketIdRef.current = queueData.ticketId;
-          setCheckoutQueueState({
-            ticketId: queueData.ticketId,
-            position: Number(queueData.position || 1),
-            queueLength: Number(queueData.queueLength || 1),
-            activeSlotsUsed: Number(queueData.activeSlotsUsed || 3),
-            maxSlots: Number(queueData.maxSlots || 3),
-            estimatedWaitSeconds: Number(queueData.estimatedWaitSeconds || 45),
-          });
-          setIsSubmitting(false);
-          return;
-        }
-
-        await enterCheckoutQueueOrInitiate(queueData?.ticketId);
-      } catch (err: any) {
-        console.error("Paytm transaction error:", err);
-        alert(err?.message || "Failed to initiate Paytm payment. Please try again.");
-        setIsSubmitting(false);
-      }
-      return;
-    }
-
-    // 2.5. Instamojo Payment Gateway Flow (UPI, Cards, Netbanking, QR)
-    if (paymentConfig.gateway === "instamojo") {
-      try {
-        const orderRes = await fetch("/api/instamojo/create-order", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            amount: totalPayableAmount,
-            eventId: event.id,
-            eventName: event.name,
-            eventSlug: event.slug,
-            parentEventId: event.parentEventId,
-            parentEventName: event.parentEventName,
-            subEventBadge: event.subEventBadge,
-            tenureId: event.tenureId,
-            participantName: formData.fullName,
-            email: formData.email,
-            phone: formData.phone,
-            btId: formData.btId,
-            registrationId: draftRegId,
-            registrationDraft: draftPayload,
-          }),
-        });
-
-        if (!orderRes.ok) {
-          const errData = await orderRes.json().catch(() => ({}));
-          throw new Error(errData.error || "Failed to initialize Instamojo checkout order.");
-        }
-
-        const orderData = await orderRes.json();
-        if (!orderData.success || !orderData.longUrl) {
-          throw new Error(orderData.error || "Could not retrieve Instamojo payment link.");
-        }
-
-        // Active polling on verify-order so if user returns after paying, it auto-detects
-        let isPolledAndCompleted = false;
-        const pollInterval = setInterval(async () => {
-          if (isPolledAndCompleted) return;
-          try {
-            const verifyCheck = await fetch("/api/instamojo/verify-order", {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ orderId: orderData.orderId }),
-            });
-            const vData = await verifyCheck.json();
-            if (vData.isPaid) {
-              isPolledAndCompleted = true;
-              clearInterval(pollInterval);
-
-              const confirmedReg = vData.registration;
-              const finalRegId = confirmedReg?.id || draftRegId;
-              const finalTkCode = confirmedReg?.ticketCode || draftTkCode;
-
-              setGeneratedTicket({
-                id: finalRegId,
-                registrationId: finalRegId,
-                ticketCode: finalTkCode,
-                participantName: confirmedReg?.participantName || formData.fullName,
-                department: confirmedReg?.department || formData.department,
-                year: confirmedReg?.year || formData.year,
-                teamType: confirmedReg?.teamType || formData.teamType,
-                teamName: confirmedReg?.teamName || formData.teamName,
-                teamMembers: confirmedReg?.teamMembers || teamMembers,
-                paymentStatus: "PAID",
-                paymentId: vData.payment?.paymentId || confirmedReg?.paymentId || `IM_${orderData.orderId}`,
-                orderId: orderData.orderId,
-              });
-              setIsSubmitting(false);
-              setHasJoinedWhatsApp(false);
-              setCurrentStep(STEP_PASS);
-              try {
-                confetti({
-                  particleCount: 100,
-                  spread: 70,
-                  origin: { y: 0.6 },
-                  colors: ["#E78023", "#17458F", "#FFFFFF", "#3D406B"],
-                });
-              } catch {}
-            }
-          } catch (e) {}
-        }, 2500);
-
-        setTimeout(() => clearInterval(pollInterval), 300000);
-
-        // Redirect directly to Instamojo checkout
-        window.location.href = orderData.longUrl;
-      } catch (err: any) {
-        console.error("Instamojo transaction error:", err);
-        alert(err?.message || "Failed to initialize Instamojo payment. Please try again.");
-        setIsSubmitting(false);
-      }
-      return;
-    }
-
-    // 3. Cashfree Payment Gateway Flow (Instant Auto-Checkout Modal)
+    // 2. Payment Gateway: Paytm for Business Dynamic UPI (with pre-QR 3-slot queue)
     try {
-      const orderRes = await fetch("/api/cashfree/create-order", {
+      const queueRes = await fetch("/api/paytm/queue", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          amount: totalPayableAmount,
+          action: "enter",
           eventId: event.id,
-          eventName: event.name,
-          eventSlug: event.slug,
-          parentEventId: event.parentEventId,
-          parentEventName: event.parentEventName,
-          subEventBadge: event.subEventBadge,
-          tenureId: event.tenureId,
-          participantName: formData.fullName,
           email: formData.email,
-          phone: formData.phone,
           btId: formData.btId,
-          registrationId: draftRegId,
-          registrationDraft: draftPayload,
         }),
       });
-
-      if (!orderRes.ok) {
-        const errData = await orderRes.json().catch(() => ({}));
-        throw new Error(errData.error || "Failed to initialize Cashfree checkout order.");
-      }
-
-      const orderData = await orderRes.json();
-      if (!orderData.success || !orderData.paymentSessionId) {
-        throw new Error(orderData.error || "Could not retrieve Cashfree payment session.");
-      }
-
-      // Initialize Cashfree checkout SDK
-      const CashfreeSDK = await loadCashfreeSDK();
-      const cashfreeInstance = CashfreeSDK({
-        mode: orderData.environment === "PROD" ? "production" : "sandbox",
-      });
-
-      // Set up active polling so even if modal closes or user pays via UPI app, it auto-detects
-      let isPolledAndCompleted = false;
-      const pollInterval = setInterval(async () => {
-        if (isPolledAndCompleted) return;
-        try {
-          const verifyCheck = await fetch("/api/cashfree/verify-order", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ orderId: orderData.orderId }),
-          });
-          const vData = await verifyCheck.json();
-          if (vData.isPaid) {
-            isPolledAndCompleted = true;
-            clearInterval(pollInterval);
-
-            const confirmedReg = vData.registration;
-            const finalRegId = confirmedReg?.id || draftRegId;
-            const finalTkCode = confirmedReg?.ticketCode || draftTkCode;
-
-            setGeneratedTicket({
-              id: finalRegId,
-              registrationId: finalRegId,
-              ticketCode: finalTkCode,
-              participantName: confirmedReg?.participantName || formData.fullName,
-              department: confirmedReg?.department || formData.department,
-              year: confirmedReg?.year || formData.year,
-              teamType: confirmedReg?.teamType || formData.teamType,
-              teamName: confirmedReg?.teamName || formData.teamName,
-              teamMembers: confirmedReg?.teamMembers || teamMembers,
-              paymentStatus: "PAID",
-              paymentId: vData.payment?.utr || confirmedReg?.paymentId || `CF_${orderData.orderId}`,
-              orderId: orderData.orderId,
-            });
-            setIsSubmitting(false);
-            setHasJoinedWhatsApp(false);
-            setCurrentStep(STEP_PASS);
-            try {
-              confetti({
-                particleCount: 100,
-                spread: 70,
-                origin: { y: 0.6 },
-                colors: ["#E78023", "#17458F", "#FFFFFF", "#3D406B"],
-              });
-            } catch {}
-          }
-        } catch (e) {
-          // Ignore polling errors
-        }
-      }, 2500);
-
-      // Auto-clear polling after 5 minutes
-      setTimeout(() => clearInterval(pollInterval), 300000);
-
-      setIsSubmitting(false);
-
-      // Open official Cashfree checkout dropin modal
-      const checkoutResult = await cashfreeInstance.checkout({
-        paymentSessionId: orderData.paymentSessionId,
-        redirectTarget: "_modal",
-      });
-
-      // Handle Cashfree Web SDK v3 terminal states
-      if (checkoutResult?.error) {
-        // Modal dismissed or network error - allow user to retry without resetting form
-        console.warn("Cashfree checkout modal dismissed:", checkoutResult.error);
+      const queueData = await queueRes.json().catch(() => ({}));
+      if (queueRes.ok && queueData.status === "QUEUED") {
+        activeQueueTicketIdRef.current = queueData.ticketId;
+        setCheckoutQueueState({
+          ticketId: queueData.ticketId,
+          position: Number(queueData.position || 1),
+          queueLength: Number(queueData.queueLength || 1),
+          activeSlotsUsed: Number(queueData.activeSlotsUsed || 3),
+          maxSlots: Number(queueData.maxSlots || 3),
+          estimatedWaitSeconds: Number(queueData.estimatedWaitSeconds || 45),
+        });
         setIsSubmitting(false);
-      } else if (checkoutResult?.redirect) {
-        // Navigating away to 3DS / return_url
         return;
       }
 
-      // Check verification immediately after modal payment submission
-      const triggerFinalVerification = async () => {
-        if (isPolledAndCompleted) return;
-        try {
-          const finalCheck = await fetch("/api/cashfree/verify-order", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ orderId: orderData.orderId }),
-          });
-          const fData = await finalCheck.json();
-          if (fData.isPaid) {
-            isPolledAndCompleted = true;
-            clearInterval(pollInterval);
-
-            const confirmedReg = fData.registration;
-            const finalRegId = confirmedReg?.id || draftRegId;
-            const finalTkCode = confirmedReg?.ticketCode || draftTkCode;
-
-            setGeneratedTicket({
-              id: finalRegId,
-              registrationId: finalRegId,
-              ticketCode: finalTkCode,
-              participantName: confirmedReg?.participantName || formData.fullName,
-              department: confirmedReg?.department || formData.department,
-              year: confirmedReg?.year || formData.year,
-              teamType: confirmedReg?.teamType || formData.teamType,
-              teamName: confirmedReg?.teamName || formData.teamName,
-              teamMembers: confirmedReg?.teamMembers || teamMembers,
-              paymentStatus: "PAID",
-              paymentId: fData.payment?.utr || confirmedReg?.paymentId || `CF_${orderData.orderId}`,
-              orderId: orderData.orderId,
-            });
-            setIsSubmitting(false);
-            setHasJoinedWhatsApp(false);
-            setCurrentStep(STEP_PASS);
-            try {
-              confetti({
-                particleCount: 100,
-                spread: 70,
-                origin: { y: 0.6 },
-                colors: ["#E78023", "#17458F", "#FFFFFF", "#3D406B"],
-              });
-            } catch {}
-          }
-        } catch (e) {
-          console.warn("Post-modal verification notice:", e);
-        }
-      };
-
-      // If user submitted payment in modal, verify immediately, and also re-check after brief delay
-      if (checkoutResult?.paymentDetails) {
-        await triggerFinalVerification();
-      }
-      setTimeout(triggerFinalVerification, 1500);
-
-      return;
-    } catch (cfErr: any) {
-      console.error("Cashfree checkout error:", cfErr);
-      alert(cfErr.message || "Failed to launch Cashfree checkout. Please try again or contact support.");
+      await enterCheckoutQueueOrInitiate(queueData?.ticketId);
+    } catch (err: any) {
+      console.error("Paytm transaction error:", err);
+      alert(err?.message || "Failed to initiate Paytm payment. Please try again.");
       setIsSubmitting(false);
-      return;
     }
+    return;
+
   };
 
 

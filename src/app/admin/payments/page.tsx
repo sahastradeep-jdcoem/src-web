@@ -55,7 +55,6 @@ import {
 import { db, auth } from "@/lib/firebase/config";
 import { doc, updateDoc, setDoc, runTransaction, collection, getDocs, query, where, limit } from "firebase/firestore";
 import { PaymentConfigModal } from "@/components/admin/registrations/PaymentConfigModal";
-import { SyncCashfreeModal } from "@/components/admin/payments/SyncCashfreeModal";
 import { 
   getStoredPaymentConfig, 
   subscribeToPaymentConfig, 
@@ -422,7 +421,6 @@ export default function AdminPaymentsPage() {
 
   // Payment gateway config modal
   const [isPaymentConfigOpen, setIsPaymentConfigOpen] = useState(false);
-  const [isSyncCashfreeOpen, setIsSyncCashfreeOpen] = useState(false);
   const [paymentConfig, setPaymentConfig] = useState<PaymentConfig>(getStoredPaymentConfig());
 
   // Real-time verified UPI ledger map for instant reconciliation
@@ -1705,105 +1703,9 @@ export default function AdminPaymentsPage() {
     const regTicketId = refundTargetRecord.registrationId || refundTargetRecord.id;
     const amountNum = refundTargetRecord.amountPaid ?? 0;
 
-    if (amountNum <= 0) {
-      alert("No valid paid amount found to refund.");
-      return;
-    }
+    alert("Automated Cashfree gateway refunds have been removed. Please process refunds manually via UPI/bank.");
+    return;
 
-    setIsRefunding(true);
-    try {
-      const idToken = auth?.currentUser ? await auth.currentUser.getIdToken() : "";
-      const res = await fetch("/api/cashfree/refund", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          ...(idToken ? { Authorization: `Bearer ${idToken}` } : {}),
-        },
-        body: JSON.stringify({
-          orderId: refundTargetRecord.orderId || refundTargetRecord.paymentId,
-          registrationId: regDocId,
-          refundAmount: amountNum,
-          refundId: `ref_${Date.now()}`,
-          note: refundReasonInput || "Refund issued via SRC Admin Payments Studio",
-        }),
-      });
-
-      const data = await res.json();
-      if (res.ok && data.success) {
-        const nowIso = new Date().toISOString();
-        const reasonStr = `Refunded: ${refundReasonInput || "Event cancellation / Delegate refund"} (Refund ID: ${data.refundId})`;
-        const adminEmail = auth?.currentUser?.email || "SRC Admin / Treasurer";
-
-        await updateRegistrationRefundInFirestore(regDocId, {
-          refundId: data.refundId,
-          refundStatus: data.status || "PROCESSED",
-          refundAmount: amountNum,
-          refundArn: data.refundArn,
-          refundMode: data.refundMode,
-          refundNote: refundReasonInput || "Refund issued via SRC Admin Payments Studio",
-          refundInitiatedBy: adminEmail,
-          refundedAt: nowIso,
-          cancellationReason: reasonStr,
-          cancelledBy: adminEmail,
-        });
-
-        // If regTicketId !== regDocId, also attempt updating document with regTicketId
-        if (regTicketId !== regDocId && db && process.env.NEXT_PUBLIC_FIREBASE_API_KEY) {
-          try {
-            const docRef = doc(db, "registrations", regTicketId);
-            await updateDoc(docRef, {
-              status: "CANCELLED",
-              paymentStatus: "REFUNDED",
-              refundId: data.refundId,
-              refundStatus: data.status || "PROCESSED",
-              refundAmount: amountNum,
-              refundArn: data.refundArn || null,
-              refundMode: data.refundMode || null,
-              refundNote: refundReasonInput || "Refund issued via SRC Admin Payments Studio",
-              refundInitiatedBy: adminEmail,
-              refundedAt: nowIso,
-              cancellationReason: reasonStr,
-              cancelledAt: nowIso,
-              cancelledBy: adminEmail,
-            });
-          } catch {}
-        }
-
-        setRegistrations((prev) =>
-          prev.map((r) =>
-            r.id === regDocId || r.registrationId === regTicketId
-              ? {
-                  ...r,
-                  status: "CANCELLED",
-                  paymentStatus: "REFUNDED",
-                  refundId: data.refundId,
-                  refundStatus: data.status || "PROCESSED",
-                  refundAmount: amountNum,
-                  refundArn: data.refundArn || r.refundArn,
-                  refundMode: data.refundMode || r.refundMode,
-                  refundNote: refundReasonInput || "Refund issued via SRC Admin Payments Studio",
-                  refundInitiatedBy: adminEmail,
-                  refundedAt: nowIso,
-                  cancellationReason: reasonStr,
-                  cancelledAt: nowIso,
-                  cancelledBy: adminEmail,
-                }
-              : r
-          )
-        );
-
-        setFeedbackNotice(`Refund Processed: ₹${amountNum} for ${refundTargetRecord.participantName} (ID: ${data.refundId}${data.refundArn ? `, Bank ARN: ${data.refundArn}` : ""}).`);
-        setTimeout(() => setFeedbackNotice(null), 6000);
-        setRefundTargetRecord(null);
-      } else {
-        alert(data.error || "Could not process refund.");
-      }
-    } catch (err) {
-      console.error("Refund processing error:", err);
-      alert("Error processing refund. Please try again.");
-    } finally {
-      setIsRefunding(false);
-    }
   };
 
   // Cancel Event & Bulk Refund All Registrations
@@ -1864,81 +1766,8 @@ export default function AdminPaymentsPage() {
         const regDocId = reg.id;
         const regTicketId = reg.registrationId || reg.id;
 
-        try {
-          const res = await fetch("/api/cashfree/refund", {
-            method: "POST",
-            headers: {
-              "Content-Type": "application/json",
-              ...(idToken ? { Authorization: `Bearer ${idToken}` } : {}),
-            },
-            body: JSON.stringify({
-              orderId: reg.orderId || reg.paymentId,
-              registrationId: regDocId,
-              refundAmount,
-              refundId: `bulk_${(currentSelectedEventObj.slug || currentSelectedEventObj.id).slice(0, 10)}_${regDocId.slice(-6)}_${Date.now()}`,
-              note: noticeText,
-            }),
-          });
-
-          const data = await res.json();
-          if (res.ok && data.success) {
-            successCount++;
-            totalRefunded += refundAmount;
-
-            const refundPayload = {
-              refundId: data.refundId,
-              refundStatus: data.status || "PROCESSED",
-              refundAmount,
-              refundArn: data.refundArn || null,
-              refundMode: data.refundMode || null,
-              refundNote: noticeText,
-              refundInitiatedBy: adminEmail,
-              refundedAt: nowIso,
-              cancellationReason: `Event Cancelled: ${noticeText}`,
-              cancelledBy: adminEmail,
-            };
-
-            await updateRegistrationRefundInFirestore(regDocId, refundPayload);
-
-            if (regTicketId !== regDocId && db && process.env.NEXT_PUBLIC_FIREBASE_API_KEY) {
-              try {
-                const docRef = doc(db, "registrations", regTicketId);
-                await updateDoc(docRef, {
-                  status: "CANCELLED",
-                  paymentStatus: "REFUNDED",
-                  ...refundPayload,
-                  cancelledAt: nowIso,
-                });
-              } catch {}
-            }
-
-            // Optimistically update local state for this item
-            setRegistrations((prev) =>
-              prev.map((r) =>
-                r.id === regDocId || r.registrationId === regTicketId
-                  ? {
-                      ...r,
-                      status: "CANCELLED",
-                      paymentStatus: "REFUNDED",
-                      ...refundPayload,
-                      cancelledAt: nowIso,
-                    }
-                  : r
-              )
-            );
-          } else {
-            console.error(`Refund failed for registration ${regDocId}:`, data.error);
-            failedCount++;
-          }
-        } catch (refundErr) {
-          console.error(`Network error refunding registration ${regDocId}:`, refundErr);
-          failedCount++;
-        }
-
-        // Small pacing pause between refund API calls to avoid gateway rate limits
-        if (i < eligibleForBulkRefund.length - 1) {
-          await new Promise((resolve) => setTimeout(resolve, 200));
-        }
+        // Automated Cashfree gateway refunds have been removed; mark for manual UPI/bank refund.
+        failedCount++;
       }
 
       // Refresh cached local registrations
@@ -1982,61 +1811,8 @@ export default function AdminPaymentsPage() {
     }
   };
 
-  // Reconcile live status and bank ARN directly from Cashfree Gateway
-  const handleCheckRefundStatus = async (record: RegistrationRecord) => {
-    const orderId = record.orderId || record.paymentId;
-    if (!orderId) {
-      alert("No Order ID found to check status with Cashfree.");
-      return;
-    }
-    setCheckingStatusId(record.id);
-    try {
-      const idToken = auth?.currentUser ? await auth.currentUser.getIdToken() : "";
-      const res = await fetch(
-        `/api/cashfree/refund-status?orderId=${encodeURIComponent(orderId)}${record.refundId ? `&refundId=${encodeURIComponent(record.refundId)}` : ""}`,
-        {
-          headers: {
-            ...(idToken ? { Authorization: `Bearer ${idToken}` } : {}),
-          },
-        }
-      );
-      const data = await res.json();
-      if (res.ok && data.success && data.refund) {
-        const ref = data.refund;
-        await updateRegistrationRefundInFirestore(record.id, {
-          refundId: ref.refundId,
-          refundStatus: ref.status,
-          refundAmount: Number(ref.amount) || Number(record.refundAmount) || Number(record.amountPaid) || 0,
-          refundArn: ref.refundArn,
-          refundMode: ref.refundMode,
-          refundedAt: record.refundedAt || new Date().toISOString(),
-        });
-
-        setRegistrations((prev) =>
-          prev.map((r) =>
-            r.id === record.id || r.registrationId === record.registrationId
-              ? {
-                  ...r,
-                  refundId: ref.refundId,
-                  refundStatus: ref.status,
-                  refundArn: ref.refundArn || r.refundArn,
-                  refundMode: ref.refundMode || r.refundMode,
-                }
-              : r
-          )
-        );
-
-        setFeedbackNotice(`Cashfree Status Synced: ${ref.status}${ref.refundArn ? ` • Bank ARN: ${ref.refundArn}` : ""}`);
-        setTimeout(() => setFeedbackNotice(null), 5000);
-      } else {
-        alert(data.error || "No matching refund record found on Cashfree.");
-      }
-    } catch (err) {
-      console.error("Error querying refund status:", err);
-      alert("Network error checking refund status.");
-    } finally {
-      setCheckingStatusId(null);
-    }
+  const handleCheckRefundStatus = async (_record: RegistrationRecord) => {
+    alert("Automated Cashfree refund status sync has been removed.");
   };
 
   // Cancel Transaction Action
@@ -2139,18 +1915,8 @@ export default function AdminPaymentsPage() {
             >
               <Sliders className="w-3.5 h-3.5 text-[#17458F]" />
               <span>Gateway Settings</span>
-              <span className={`px-2 py-0.5 rounded-md text-[10px] font-extrabold tracking-wide ${
-                paymentConfig.gateway === "instamojo"
-                  ? "bg-purple-100 text-purple-900 border border-purple-200"
-                  : paymentConfig.gateway === "paytm_business"
-                  ? "bg-indigo-100 text-indigo-900 border border-indigo-200"
-                  : "bg-blue-100 text-blue-900 border border-blue-200"
-              }`}>
-                {paymentConfig.gateway === "instamojo"
-                  ? "Instamojo"
-                  : paymentConfig.gateway === "paytm_business"
-                  ? "Paytm UPI"
-                  : "Cashfree"}
+              <span className="px-2 py-0.5 rounded-md text-[10px] font-extrabold tracking-wide bg-indigo-100 text-indigo-900 border border-indigo-200">
+                Paytm UPI
               </span>
             </button>
           )}
@@ -3691,16 +3457,6 @@ export default function AdminPaymentsPage() {
       <PaymentConfigModal
         isOpen={isPaymentConfigOpen}
         onClose={() => setIsPaymentConfigOpen(false)}
-      />
-
-      {/* SYNC CASHFREE MODAL */}
-      <SyncCashfreeModal
-        isOpen={isSyncCashfreeOpen}
-        onClose={() => setIsSyncCashfreeOpen(false)}
-        onSuccess={(newReg) => {
-          setRegistrations((prev) => [newReg, ...prev.filter((r) => r.id !== newReg.id)]);
-          setFeedbackNotice(`Successfully recovered pass for ${newReg.participantName || "Student"}!`);
-        }}
       />
 
     </div>

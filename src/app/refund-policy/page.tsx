@@ -89,7 +89,7 @@ export default function RefundPolicyPage() {
               5 to 7 Working Days Refund Settlement
             </h3>
             <p className="text-slate-700 leading-relaxed text-xs sm:text-sm font-medium">
-              Upon approval of an eligible refund request or event cancellation, the full refund amount will be initiated through our authorized payment gateway (Cashfree / Easebuzz / Paytm) and credited back directly to the participant&apos;s <strong>original payment source (UPI VPA / Bank Account / Card)</strong> within <strong>5 to 7 business days</strong>.
+              Upon approval of an eligible refund request or event cancellation, the full refund amount will be initiated through our authorized payment gateway (Paytm / UPI) and credited back directly to the participant&apos;s <strong>original payment source (UPI VPA / Bank Account / Card)</strong> within <strong>5 to 7 business days</strong>.
             </p>
           </section>
 

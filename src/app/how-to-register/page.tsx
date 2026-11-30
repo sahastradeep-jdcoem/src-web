@@ -707,7 +707,7 @@ export default function HowToRegisterPage() {
                   Review &amp; Instant Pass Generation (or Fee Checkout)
                 </h3>
                 <p className="text-xs sm:text-sm text-slate-600 leading-relaxed font-medium">
-                  Review your summary. For <strong>Free Entry</strong> events, your pass generates instantly! For events with entry fees, complete the secure online payment (via Cashfree UPI, GPay, PhonePe, or Paytm) or Treasurer QR verification.
+                  Review your summary. For <strong>Free Entry</strong> events, your pass generates instantly! For events with entry fees, complete the secure online payment (via UPI, GPay, PhonePe, or Paytm) or Treasurer QR verification.
                 </p>
               </div>
             </div>

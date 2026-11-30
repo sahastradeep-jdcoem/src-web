@@ -2864,7 +2864,7 @@ export default function StudentDashboardPage() {
                                     </span>
                                   </div>
                                   <p className="text-[11px] text-purple-800 leading-relaxed">
-                                    Funds were refunded directly to your original payment source via Cashfree. {pass.refundArn ? `Bank ARN: ${pass.refundArn}` : "Bank settlement reference is updating."}
+                                    Funds were refunded directly to your original payment source. {pass.refundArn ? `Bank ARN: ${pass.refundArn}` : "Bank settlement reference is updating."}
                                   </p>
                                 </div>
                               )}
