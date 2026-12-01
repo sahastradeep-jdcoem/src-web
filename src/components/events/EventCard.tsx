@@ -252,14 +252,10 @@ export function EventCard({ event, featuredLayout = false }: EventCardProps) {
         
         {/* Floating Badges */}
         <div className="absolute top-3 left-3 flex flex-wrap gap-1.5">
-          {event.isParentFest ? (
+          {event.isParentFest && (
             <span className="text-[10px] font-sans font-extrabold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-indigo-600 text-white shadow-xs flex items-center gap-1">
               <Layers className="w-3 h-3" />
               <span>Umbrella Event</span>
-            </span>
-          ) : (
-            <span className="text-[10px] font-sans font-semibold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-[#E78023] text-white shadow-xs">
-              {event.category}
             </span>
           )}
           {isInterCollege && (
