@@ -183,11 +183,22 @@ export default function AdminRolesPage() {
     return map;
   }, [assignments]);
 
-  // Sorted assignments (newest granted/updated first)
+  // Sorted assignments (newest updated/granted first)
   const sortedAssignments = useMemo(() => {
+    const toMillis = (val: unknown): number => {
+      if (!val) return 0;
+      if (typeof val === "number") return Number.isFinite(val) ? val : 0;
+      if (typeof val === "string") return new Date(val).getTime() || 0;
+      if (typeof val === "object") {
+        const obj = val as { toDate?: () => Date; seconds?: number };
+        if (typeof obj.toDate === "function") return obj.toDate().getTime() || 0;
+        if (typeof obj.seconds === "number") return obj.seconds * 1000;
+      }
+      return 0;
+    };
     return [...assignments].sort((a, b) => {
-      const timeB = new Date(b.grantedAt || b.updatedAt || 0).getTime() || 0;
-      const timeA = new Date(a.grantedAt || a.updatedAt || 0).getTime() || 0;
+      const timeB = Math.max(toMillis(b.updatedAt), toMillis(b.grantedAt));
+      const timeA = Math.max(toMillis(a.updatedAt), toMillis(a.grantedAt));
       return timeB - timeA;
     });
   }, [assignments]);
