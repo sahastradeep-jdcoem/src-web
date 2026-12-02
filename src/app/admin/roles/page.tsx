@@ -394,7 +394,7 @@ export default function AdminRolesPage() {
           detectedBtId: detectedBt,
           currentBtId: btIdOverrides[slotKey] !== undefined ? btIdOverrides[slotKey] : detectedBt,
           role: "TREASURER",
-          surface: "Payments Surface Only",
+          surface: "Payments, Registrations & Inquiries",
           source: t.role || "Treasurer",
         });
       });
@@ -408,7 +408,7 @@ export default function AdminRolesPage() {
         detectedBtId: "",
         currentBtId: btIdOverrides[slotKey] || "",
         role: "TREASURER",
-        surface: "Payments Surface Only",
+        surface: "Payments, Registrations & Inquiries",
         source: "Council Office",
       });
     }
