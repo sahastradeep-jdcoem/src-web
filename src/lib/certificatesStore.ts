@@ -540,27 +540,28 @@ export async function saveCertificateToFirestore(cert: CertificateRecord): Promi
     }
   }
 
-  // Only fallback to individual partitioned document in site_content if primary collection write failed
+  // Only fallback to individual partitioned document & registry in site_content if primary collection write failed
   if (!directWriteSucceeded) {
     try {
       await saveSiteContentToFirestore(`cert_${cert.id}`, compactCert);
     } catch (partErr) {
       console.warn("Could not save partitioned cert document to site_content:", partErr);
     }
-  }
 
-  // Dual-write to site_content/certificates_registry with compacted entry
-  try {
-    const rawExisting = (await getSiteContentFromFirestore<CertificateRecord[]>(REGISTRY_DOC_ID)) || [];
-    const map = new Map<string, CertificateRecord>();
-    if (Array.isArray(rawExisting)) {
-      rawExisting.forEach((c) => map.set(c.id, compactCertificateForRegistry(c)));
+    try {
+      const rawExisting = (await getSiteContentFromFirestore<CertificateRecord[]>(REGISTRY_DOC_ID)) || [];
+      const map = new Map<string, CertificateRecord>();
+      if (Array.isArray(rawExisting)) {
+        rawExisting.forEach((c) => map.set(c.id, compactCertificateForRegistry(c)));
+      }
+      map.set(cert.id, compactCert);
+      const combined = Array.from(map.values())
+        .sort((a, b) => new Date(b.issuedAt || 0).getTime() - new Date(a.issuedAt || 0).getTime())
+        .slice(0, 150);
+      await saveSiteContentToFirestore(REGISTRY_DOC_ID, combined);
+    } catch (dualErr) {
+      console.warn("Dual-write certificate registry notice:", dualErr);
     }
-    map.set(cert.id, compactCertificateForRegistry(cleanCert));
-    const combined = Array.from(map.values()).slice(0, 150);
-    await saveSiteContentToFirestore(REGISTRY_DOC_ID, combined);
-  } catch (dualErr) {
-    console.warn("Dual-write certificate registry notice:", dualErr);
   }
 }
 
@@ -610,38 +611,8 @@ export async function batchSaveCertificatesToFirestore(
     individualWriteCount = fallbackResults.filter((r) => r.status === "fulfilled").length;
   }
 
-  // Helper for background secondary sync (registry compaction & club logo persistence)
-  const performSecondarySync = async () => {
-    // Dual-write to site_content/certificates_registry with COMPACTION
-    try {
-      let existing: CertificateRecord[] = [];
-      try {
-        const rawExisting = await getSiteContentFromFirestore<CertificateRecord[]>(REGISTRY_DOC_ID);
-        if (Array.isArray(rawExisting)) {
-          existing = rawExisting.map((c) => compactCertificateForRegistry(c));
-        }
-      } catch (fetchErr) {
-        console.warn("Could not fetch existing registry for compaction:", fetchErr);
-      }
-
-      const map = new Map<string, CertificateRecord>();
-      existing.forEach((c) => map.set(c.id, c));
-      compactCerts.forEach((c) => map.set(c.id, c));
-
-      let combined = Array.from(map.values());
-      combined.sort((a, b) => new Date(b.issuedAt || 0).getTime() - new Date(a.issuedAt || 0).getTime());
-
-      // Safe payload cap: keep latest 150 certificates in the registry document (< 100 KB)
-      if (combined.length > 150) {
-        combined = combined.slice(0, 150);
-      }
-
-      await saveSiteContentToFirestore(REGISTRY_DOC_ID, combined);
-    } catch (fallbackErr) {
-      console.error("Dual-write registry fallback notice:", fallbackErr);
-    }
-
-    // Persist event club logos ONCE per unique event in the batch (extracted from uncompacted cleanedCerts)
+  // Helper to persist event club logos ONCE per unique event in the batch
+  const persistEventLogos = async () => {
     const uniqueLogos = new Map<string, { slug?: string; id?: string; url: string }>();
     for (const cert of cleanedCerts) {
       if (cert.clubLogoUrl && cert.clubLogoUrl.trim()) {
@@ -669,11 +640,35 @@ export async function batchSaveCertificatesToFirestore(
   };
 
   if (directWriteSucceeded) {
-    // If primary authoritative batch write succeeded, run secondary backup sync in background
-    performSecondarySync().catch(console.warn);
+    // Primary /certificates write succeeded; only persist club logos in background.
+    // Do NOT overwrite site_content/certificates_registry (which has a 150-item cap and would evict older legacy certs).
+    persistEventLogos().catch(console.warn);
   } else {
-    // If direct write failed, wait for secondary backup so write isn't lost
-    await performSecondarySync();
+    // Fallback: write to site_content/certificates_registry ONLY if primary /certificates batch failed
+    try {
+      let existing: CertificateRecord[] = [];
+      try {
+        const rawExisting = await getSiteContentFromFirestore<CertificateRecord[]>(REGISTRY_DOC_ID);
+        if (Array.isArray(rawExisting)) {
+          existing = rawExisting.map((c) => compactCertificateForRegistry(c));
+        }
+      } catch {}
+
+      const map = new Map<string, CertificateRecord>();
+      existing.forEach((c) => map.set(c.id, c));
+      compactCerts.forEach((c) => map.set(c.id, c));
+
+      let combined = Array.from(map.values());
+      combined.sort((a, b) => new Date(b.issuedAt || 0).getTime() - new Date(a.issuedAt || 0).getTime());
+      if (combined.length > 150) {
+        combined = combined.slice(0, 150);
+      }
+
+      await saveSiteContentToFirestore(REGISTRY_DOC_ID, combined);
+    } catch (fallbackErr) {
+      console.error("Dual-write registry fallback notice:", fallbackErr);
+    }
+    await persistEventLogos();
     if (individualWriteCount === 0) {
       throw new Error("Failed to write certificates to cloud. Please check your permissions or internet connection.");
     }
