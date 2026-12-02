@@ -65,7 +65,11 @@ import {
   type BtIdValidationResult
 } from "@/lib/departmentsStore";
 import { FACULTY_DESIGNATIONS, FACULTY_TITLES } from "@/components/auth/ProfileSetupModal";
-import { mutateAccessControlViaApi } from "@/lib/rbac/accessControlStore";
+import {
+  getAllAccessControlDocs,
+  subscribeToAllAccessControlDocs,
+} from "@/lib/rbac/accessControlStore";
+import type { AccessControlDocument } from "@/types/rbac";
 const isOwnerUserRecord = (u?: Partial<RegisteredUserRecord> | null) =>
   Boolean(u && (u.role === "OWNER" || u.adminAccess?.role === "OWNER"));
 import { 
@@ -80,6 +84,7 @@ import {
 
 export default function AdminUsersPage() {
   const [users, setUsers] = useState<RegisteredUserRecord[]>([]);
+  const [accessControlMap, setAccessControlMap] = useState<Map<string, AccessControlDocument>>(() => new Map());
   const [departments, setDepartments] = useState<string[]>([]);
   const [searchQuery, setSearchQuery] = useState("");
   const [categoryFilter, setCategoryFilter] = useState<
@@ -102,6 +107,15 @@ export default function AdminUsersPage() {
     syncDepartmentsFromFirestore().then((remoteDepts) => {
       if (remoteDepts && remoteDepts.length > 0) {
         setDepartments(remoteDepts);
+      }
+    }).catch(() => {});
+    getAllAccessControlDocs().then((docs) => {
+      if (Array.isArray(docs)) {
+        const nextMap = new Map<string, AccessControlDocument>();
+        docs.forEach((d) => {
+          if (d?.uid) nextMap.set(d.uid, d);
+        });
+        setAccessControlMap(nextMap);
       }
     }).catch(() => {});
     try {
@@ -409,6 +423,16 @@ export default function AdminUsersPage() {
       }
     });
 
+    const unsubscribeAccessControl = subscribeToAllAccessControlDocs((docs) => {
+      if (Array.isArray(docs)) {
+        const nextMap = new Map<string, AccessControlDocument>();
+        docs.forEach((d) => {
+          if (d?.uid) nextMap.set(d.uid, d);
+        });
+        setAccessControlMap(nextMap);
+      }
+    });
+
     const handleUsersUpdate = (e: any) => {
       if (e?.detail && Array.isArray(e.detail)) {
         setUsers(e.detail);
@@ -438,6 +462,7 @@ export default function AdminUsersPage() {
 
     return () => {
       unsubscribeFirestore();
+      unsubscribeAccessControl();
       window.removeEventListener("src_users_updated", handleUsersUpdate);
       window.removeEventListener("src_departments_updated", handleDeptsUpdate);
       window.removeEventListener("src_council_team_updated", handleTeamUpdate);
@@ -446,46 +471,6 @@ export default function AdminUsersPage() {
       window.removeEventListener("storage", handleUsersUpdate);
     };
   }, []);
-
-  const handleRoleToggle = async (user: RegisteredUserRecord) => {
-    const isFaculty = user.role === "FACULTY" || user.userType === "FACULTY";
-    const isOwner = isOwnerUserRecord(user);
-    const isAdmin = user.role === "COUNCIL_ADMIN";
-
-    let newRole: "STUDENT" | "COUNCIL_ADMIN" | "FACULTY" | "OWNER";
-    let actionName: string;
-
-    if (isOwner) {
-      newRole = isFaculty ? "FACULTY" : "STUDENT";
-      actionName = isFaculty ? "Demoted from Owner to Faculty" : "Demoted from Owner to Student";
-    } else if (isAdmin) {
-      newRole = isFaculty ? "FACULTY" : "STUDENT";
-      actionName = isFaculty ? "Demoted from Admin to Faculty" : "Demoted to Student";
-    } else {
-      newRole = "COUNCIL_ADMIN";
-      actionName = isFaculty ? "Promoted Faculty to Admin" : "Promoted to Admin";
-    }
-
-    changeUserRole(user.uid, newRole);
-    try {
-      if (newRole === "COUNCIL_ADMIN") {
-        await mutateAccessControlViaApi({
-          operation: "GRANT_ASSIGNMENT",
-          targetIdentifier: user.uid,
-          role: "ADMIN",
-        });
-      } else {
-        await mutateAccessControlViaApi({
-          operation: "REVOKE_ASSIGNMENT",
-          targetIdentifier: user.uid,
-          role: isOwner ? "OWNER" : "ADMIN",
-        });
-      }
-      showNotice(`${actionName}: ${user.displayName || user.email}`);
-    } catch (err: any) {
-      showNotice(`Updated profile role, but /access_control sync failed: ${err?.message || "Unknown error"}`);
-    }
-  };
 
   const handleReactivateUser = (user: RegisteredUserRecord) => {
     reactivateUserAccount(user.uid);
@@ -537,9 +522,23 @@ export default function AdminUsersPage() {
     );
   }, [users]);
 
+  const isEffectiveOwner = (u: RegisteredUserRecord) => {
+    const ac = accessControlMap.get(u.uid);
+    if (ac?.active === true && ac.accessLevel === "OWNER") return true;
+    return isOwnerUserRecord(u);
+  };
+
+  const isEffectiveCouncilAdmin = (u: RegisteredUserRecord) => {
+    const ac = accessControlMap.get(u.uid);
+    if (ac?.active === true && ac.accessLevel === "ADMIN") return true;
+    return u.role === "COUNCIL_ADMIN";
+  };
+
   const adminUsers = useMemo(() => {
-    return users.filter((u) => !u.isDeleted && u.status !== "deleted" && (u.role === "COUNCIL_ADMIN" || isOwnerUserRecord(u)));
-  }, [users]);
+    return users.filter(
+      (u) => !u.isDeleted && u.status !== "deleted" && (isEffectiveOwner(u) || isEffectiveCouncilAdmin(u))
+    );
+  }, [users, accessControlMap]);
 
   const deletedUsers = useMemo(() => {
     return users.filter((u) => u.isDeleted || u.status === "deleted");
@@ -585,7 +584,7 @@ export default function AdminUsersPage() {
       } else if (categoryFilter === "EXTERNAL_STUDENTS") {
         matchesCategory = !u.isDeleted && u.status !== "deleted" && isExternalUser(u);
       } else if (categoryFilter === "COUNCIL_ADMIN") {
-        matchesCategory = !u.isDeleted && u.status !== "deleted" && (u.role === "COUNCIL_ADMIN" || isOwnerUserRecord(u));
+        matchesCategory = !u.isDeleted && u.status !== "deleted" && (isEffectiveOwner(u) || isEffectiveCouncilAdmin(u));
       } else if (categoryFilter === "FLAGGED_IDS") {
         matchesCategory = !u.isDeleted && u.status !== "deleted" && !isExternalUser(u) && u.role !== "FACULTY" && u.userType !== "FACULTY" && validateStudentBtId(u.btId, u.department).isFlagged;
       }
@@ -1174,9 +1173,9 @@ export default function AdminUsersPage() {
                           ) : (
                             <Badge
                               variant={
-                                isOwnerUserRecord(u)
+                                isEffectiveOwner(u)
                                   ? "purple"
-                                  : u.role === "COUNCIL_ADMIN"
+                                  : isEffectiveCouncilAdmin(u)
                                   ? "orange"
                                   : isFaculty
                                   ? "navy"
@@ -1186,9 +1185,9 @@ export default function AdminUsersPage() {
                               }
                               size="sm"
                             >
-                              {isOwnerUserRecord(u)
+                              {isEffectiveOwner(u)
                                 ? (isFaculty ? "Faculty (Owner)" : "Owner")
-                                : u.role === "COUNCIL_ADMIN"
+                                : isEffectiveCouncilAdmin(u)
                                 ? (isFaculty ? "Faculty (Admin)" : "Admin")
                                 : isFaculty
                                 ? "Faculty"
