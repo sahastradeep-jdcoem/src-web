@@ -132,15 +132,15 @@ export default function PassVerificationPage() {
     setCheckingIn(true);
     setErrorNotice(null);
     try {
-      // 1. Try server POST endpoint first (evaluates gatekeeper BT ID and event window)
+      // 1. Verified server POST endpoint (evaluates Firebase ID token, RBAC, and gatekeeper BT ID)
+      const { getCurrentIdToken } = await import("@/lib/firebase/auth");
+      const token = await getCurrentIdToken(false).catch(() => null);
       const res = await fetch(`/api/verify/${encodeURIComponent(record.id)}`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          userBtId: user?.btId,
-          userEmail: user?.email,
-          adminOverride: isAdmin,
-        }),
+        headers: {
+          "Content-Type": "application/json",
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
       });
 
       if (res.ok) {
@@ -154,13 +154,18 @@ export default function PassVerificationPage() {
           });
           return;
         }
-      } else if (res.status === 400 || res.status === 403 || res.status === 404) {
+      } else {
         const errJson = await res.json().catch(() => ({}));
         setErrorNotice(errJson.error || "Check-in denied for this delegate pass.");
         return;
       }
 
-      // 2. Direct client-side write fallback
+      if (!isAdmin) {
+        setErrorNotice("Failed to record gate attendance. Please refresh and try again.");
+        return;
+      }
+
+      // 2. Direct client-side write fallback (Admins only)
       const success = await checkInStudentPass(record.id);
       if (success) {
         setCheckInSuccess(true);

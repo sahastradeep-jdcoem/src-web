@@ -1,6 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getRegistrationById, checkInStudentPass, getEventFromFirestore } from "@/lib/firebase/firestore";
 import { hasEventGateCheckInAccess } from "@/lib/eventsStore";
+import { getAdminDb } from "@/lib/firebase/admin";
+import { verifyCallerSession } from "@/lib/rbac/authorization";
+import { isEntityOwnedByClub } from "@/lib/rbac/scopeValidation";
 
 export async function GET(
   req: NextRequest,
@@ -100,6 +103,15 @@ export async function POST(
   context: { params: Promise<{ id: string }> }
 ) {
   try {
+    const session = await verifyCallerSession(req);
+    if (!session.ok) {
+      return NextResponse.json(
+        { success: false, error: session.error || "Authentication required for gate check-in." },
+        { status: session.status }
+      );
+    }
+    const { caller } = session;
+
     const { id } = await context.params;
     const cleanId = decodeURIComponent(id || "").trim();
 
@@ -110,10 +122,23 @@ export async function POST(
       );
     }
 
-    const body = await req.json().catch(() => ({}));
-    const { userBtId, userEmail, adminOverride } = body || {};
+    const adminDb = getAdminDb();
 
-    const record = await getRegistrationById(cleanId);
+    // Fetch registration using Admin SDK when available (falls back to client reader)
+    let record: any = null;
+    if (adminDb) {
+      const snap = await adminDb.collection("registrations").doc(cleanId).get();
+      if (snap.exists) {
+        record = { id: snap.id, ...snap.data() };
+      } else {
+        const sSnap = await adminDb.collection("student_registrations").doc(cleanId).get();
+        if (sSnap.exists) record = { id: sSnap.id, ...sSnap.data() };
+      }
+    }
+    if (!record) {
+      record = await getRegistrationById(cleanId);
+    }
+
     if (!record) {
       return NextResponse.json(
         { success: false, error: "Delegate pass not found or invalid" },
@@ -148,31 +173,75 @@ export async function POST(
       );
     }
 
-    // Check authorization: Admin override OR Gatekeeper BT ID active access
-    let isAuthorized = Boolean(adminOverride);
+    // Resolve target event for scope & gatekeeper validation
+    const eventIdOrSlug = record.eventId || record.eventSlug || "";
+    let event: any = null;
+    if (adminDb && eventIdOrSlug) {
+      const evtSnap = await adminDb.collection("events").doc(eventIdOrSlug).get();
+      if (evtSnap.exists) {
+        event = { id: evtSnap.id, ...evtSnap.data() };
+      }
+    }
+    if (!event && eventIdOrSlug) {
+      event = await getEventFromFirestore(eventIdOrSlug);
+    }
+
+    // Resolve caller's verified BT ID from /users/{uid} (never trust client-supplied btId)
+    let verifiedBtId = "";
+    if (adminDb) {
+      const uSnap = await adminDb.collection("users").doc(caller.uid).get();
+      if (uSnap.exists) {
+        verifiedBtId = String(uSnap.data()?.btId || "").trim().toUpperCase();
+      }
+    }
+
+    let isAuthorized = caller.isAdmin;
+
+    // Scoped RBAC check (Club Owner / Event Coordinator / Treasurer)
+    if (!isAuthorized && caller.resolved.active) {
+      if (caller.resolved.capabilities.has("all")) {
+        isAuthorized = true;
+      } else if (
+        caller.resolved.capabilities.has("club_registrations") ||
+        caller.resolved.capabilities.has("events_manage")
+      ) {
+        if (caller.resolved.accessLevel !== "CLUB_OWNER") {
+          isAuthorized = true;
+        } else if (
+          event &&
+          isEntityOwnedByClub(event, {
+            uid: caller.uid,
+            clubs: caller.resolved.clubs,
+            clubIds: caller.resolved.clubIds,
+            clubSlugs: caller.resolved.clubSlugs,
+            clubNames: caller.resolved.clubNames,
+            assignments: caller.resolved.assignments,
+          })
+        ) {
+          isAuthorized = true;
+        }
+      }
+    }
+
+    // Gatekeeper check via /events/{eventId}.gateCheckInBtIds + 1-day auto-expiry
     if (!isAuthorized) {
-      if (!userBtId) {
+      if (!verifiedBtId) {
         return NextResponse.json(
-          { success: false, error: "Unauthorized: Missing BT ID for gatekeeper validation." },
+          { success: false, error: "Unauthorized: Verified BT ID on your profile is required for gatekeeper validation." },
           { status: 403 }
         );
       }
-
-      const eventIdOrSlug = record.eventId || record.eventSlug || "";
-      const event = eventIdOrSlug ? await getEventFromFirestore(eventIdOrSlug) : null;
       if (!event) {
         return NextResponse.json(
           { success: false, error: "Could not verify event configuration for gate access." },
           { status: 403 }
         );
       }
-
-      const hasAccess = hasEventGateCheckInAccess(event, userBtId, false);
-      if (!hasAccess) {
+      if (!hasEventGateCheckInAccess(event, verifiedBtId, false)) {
         return NextResponse.json(
           {
             success: false,
-            error: `Unauthorized: BT ID ${userBtId} is not assigned as gatekeeper for this event or temporary access ended 1 day after event completion.`,
+            error: `Unauthorized: BT ID ${verifiedBtId} is not assigned as gatekeeper for this event or temporary access ended 1 day after event completion.`,
           },
           { status: 403 }
         );
@@ -180,7 +249,33 @@ export async function POST(
       isAuthorized = true;
     }
 
-    const checkInDone = await checkInStudentPass(record.id);
+    const nowIso = new Date().toISOString();
+    let checkInDone = false;
+
+    if (adminDb) {
+      const updatePayload = {
+        status: "CHECKED_IN",
+        checkInTimestamp: nowIso,
+        checkedInByUid: caller.uid,
+        checkedInByEmail: caller.email || null,
+        checkedInByBtId: verifiedBtId || null,
+      };
+      const regRef = adminDb.collection("registrations").doc(record.id);
+      const regSnap = await regRef.get();
+      if (regSnap.exists) {
+        await regRef.update(updatePayload);
+        checkInDone = true;
+      }
+      const sRef = adminDb.collection("student_registrations").doc(record.id);
+      const sSnap = await sRef.get();
+      if (sSnap.exists) {
+        await sRef.update(updatePayload);
+        checkInDone = true;
+      }
+    } else {
+      checkInDone = await checkInStudentPass(record.id);
+    }
+
     if (!checkInDone) {
       return NextResponse.json(
         { success: false, error: "Failed to update attendance state in database." },
@@ -194,6 +289,7 @@ export async function POST(
       record: {
         ...record,
         status: "CHECKED_IN",
+        checkInTimestamp: nowIso,
       },
     });
   } catch (error: any) {
