@@ -122,9 +122,25 @@ async function resolveTargetIdentity(identifier: string): Promise<
   };
 }
 
+function stripUndefinedDeep<T>(value: T): T {
+  if (Array.isArray(value)) {
+    return value.map((item) => stripUndefinedDeep(item)) as unknown as T;
+  }
+  if (value && typeof value === "object") {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      if (v !== undefined) {
+        out[k] = stripUndefinedDeep(v);
+      }
+    }
+    return out as T;
+  }
+  return value;
+}
+
 function buildFlattenedFields(doc: AccessControlDocument): AccessControlDocument {
   const resolved = resolveEffectivePermissions(doc);
-  return {
+  return stripUndefinedDeep({
     ...doc,
     accessLevel: resolved.active && resolved.accessLevel ? resolved.accessLevel : deriveAccessLevel(doc.assignments),
     permissions: resolved.active ? Array.from(resolved.capabilities) : [],
@@ -132,7 +148,7 @@ function buildFlattenedFields(doc: AccessControlDocument): AccessControlDocument
     clubSlugs: resolved.clubSlugs,
     clubNames: resolved.clubNames,
     eventIds: resolved.eventIds,
-  };
+  });
 }
 
 export async function GET(req: NextRequest) {
@@ -223,6 +239,7 @@ export async function POST(req: NextRequest) {
           if (!existsClub) {
             prevClubs.push({ id: club.id, slug: club.slug, name: club.name });
           }
+          const resolvedTitle = title || (idx >= 0 ? assignments[idx].title : undefined);
           const newEntry: AccessControlAssignment = {
             role: "CLUB_OWNER",
             active: true,
@@ -231,7 +248,7 @@ export async function POST(req: NextRequest) {
             clubIds: prevClubs.map((c) => c.id).filter(Boolean),
             clubSlugs: prevClubs.map((c) => c.slug).filter(Boolean),
             clubNames: prevClubs.map((c) => c.name).filter(Boolean),
-            title: title || (idx >= 0 ? assignments[idx].title : undefined),
+            ...(resolvedTitle ? { title: resolvedTitle } : {}),
             grantedBy: caller.uid,
             grantedAt: idx >= 0 ? assignments[idx].grantedAt : now,
           };
