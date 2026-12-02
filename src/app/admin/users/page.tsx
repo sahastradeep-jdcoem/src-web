@@ -71,7 +71,7 @@ import {
 } from "@/lib/rbac/accessControlStore";
 import type { AccessControlDocument } from "@/types/rbac";
 const isOwnerUserRecord = (u?: Partial<RegisteredUserRecord> | null) =>
-  Boolean(u && (u.role === "OWNER" || u.adminAccess?.role === "OWNER"));
+  Boolean(u && u.role === "OWNER");
 import { 
   School, 
   MapPin, 
