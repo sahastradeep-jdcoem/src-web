@@ -18,7 +18,12 @@ import {
   AlertCircle,
   Image as ImageIcon,
   Trash2,
-  Users
+  Users,
+  History,
+  UserPlus,
+  RotateCcw,
+  Link2,
+  Clock,
 } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
 import { Button } from "@/components/ui/Button";
@@ -34,7 +39,7 @@ import {
   mutateAccessControlViaApi,
   getRecentAuditLogs,
 } from "@/lib/rbac/accessControlStore";
-import { toAdminAccessAssignment, type AdminAuditLogEntry } from "@/types/rbac";
+import { toAdminAccessAssignment, type AccessControlDocument, type AdminAuditLogEntry } from "@/types/rbac";
 import { 
   getStoredClubs, 
   getClubLeaders, 
@@ -97,6 +102,36 @@ export default function AdminRolesPage() {
   const [manualRole, setManualRole] = useState<AdminAccessRole>("CLUB_OWNER");
   const [manualClubId, setManualClubId] = useState("");
 
+  // Tabbed workspace & filters
+  const [activeTab, setActiveTab] = useState<"directory" | "officers" | "clubs" | "audit">("directory");
+  const [directoryFilter, setDirectoryFilter] = useState<"ALL" | "ADMIN_OWNER" | "CLUB_OWNER" | "POSITION" | "REVOKED">("ALL");
+  const [auditFilter, setAuditFilter] = useState<"ALL" | "GRANTS" | "REVOKES" | "TENURE">("ALL");
+
+  const projectAccessDoc = useCallback((d: AccessControlDocument): AdminAccessAssignment | null => {
+    const activeProjected = toAdminAccessAssignment(d);
+    if (activeProjected) return activeProjected;
+    if (!d || !Array.isArray(d.assignments) || d.assignments.length === 0) return null;
+    const first = d.assignments[0];
+    return {
+      uid: d.uid,
+      btId: d.btId || "",
+      role: first.role,
+      accessLevel: d.accessLevel,
+      assignments: d.assignments,
+      permissions: d.permissions || [],
+      name: d.name,
+      email: d.email,
+      clubIds: d.clubIds || [],
+      clubSlugs: d.clubSlugs || [],
+      clubNames: d.clubNames || [],
+      clubName: (d.clubNames || []).join(", "),
+      active: false,
+      grantedBy: d.updatedBy || first.grantedBy || "system",
+      grantedAt: first.grantedAt || d.createdAt,
+      updatedAt: d.updatedAt,
+    };
+  }, []);
+
   // Load latest data from Firestore and stores
   const loadData = useCallback(async () => {
     try {
@@ -121,7 +156,7 @@ export default function AdminRolesPage() {
       setOfficers(combinedOfficers);
       if (remoteAssignments && remoteAssignments.length > 0) {
         const projected = remoteAssignments
-          .map((d) => toAdminAccessAssignment(d))
+          .map(projectAccessDoc)
           .filter((a): a is AdminAccessAssignment => Boolean(a));
         setAssignments(projected);
       }
@@ -130,7 +165,7 @@ export default function AdminRolesPage() {
     } catch {
       setNotice({ message: "Notice: Synchronizing latest administrative datasets from Firestore.", type: "info" });
     }
-  }, []);
+  }, [projectAccessDoc]);
 
   const isAuthorizedAdmin = Boolean(isOwner || hasAdminCapability(user?.adminAccess, "all"));
 
@@ -139,13 +174,13 @@ export default function AdminRolesPage() {
     const unsubscribe = subscribeToAllAccessControlDocs((remote) => {
       if (Array.isArray(remote)) {
         const projected = remote
-          .map((d) => toAdminAccessAssignment(d))
+          .map(projectAccessDoc)
           .filter((a): a is AdminAccessAssignment => Boolean(a));
         setAssignments(projected);
       }
     });
     return () => unsubscribe();
-  }, [loadData]);
+  }, [loadData, projectAccessDoc]);
 
   // Map of active assignments keyed by normalized BT ID
   const activeAssignmentsByBtId = useMemo(() => {
@@ -566,6 +601,25 @@ export default function AdminRolesPage() {
     }
   };
 
+  // Reactivate deactivated administrative access via server-side API
+  const reactivateAccess = async (cleanBt: string, uid?: string, email?: string) => {
+    const targetIdentifier = uid || cleanBt || email || "";
+    const currentBusyKey = targetIdentifier || "reactivate";
+    setBusyKey(currentBusyKey);
+    try {
+      const res = await mutateAccessControlViaApi({
+        operation: "REACTIVATE_USER",
+        targetIdentifier,
+      });
+      setNotice({ message: res.message || "Administrative access reactivated.", type: "success" });
+      await loadData();
+    } catch (err: any) {
+      setNotice({ message: err?.message || "Failed to reactivate administrative access.", type: "error" });
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
   // Deactivate / revoke administrative access via server-side API
   const deleteAccess = async (cleanBt: string, uid?: string, email?: string) => {
     if (!window.confirm("Revoke all administrative assignments for this user?")) {
@@ -683,33 +737,98 @@ export default function AdminRolesPage() {
     );
   }, [clubCandidateGroups, searchQuery]);
 
+  // Filtered assignments for Directory tab
+  const filteredDirectoryAssignments = useMemo(() => {
+    const q = searchQuery.toLowerCase().trim();
+    return sortedAssignments.filter((assignment) => {
+      if (directoryFilter === "REVOKED") {
+        if (assignment.active !== false) return false;
+      } else {
+        if (assignment.active === false) return false;
+        if (directoryFilter === "ADMIN_OWNER" && assignment.role !== "OWNER" && assignment.role !== "ADMIN") return false;
+        if (directoryFilter === "CLUB_OWNER" && assignment.role !== "CLUB_OWNER") return false;
+        if (directoryFilter === "POSITION" && (assignment.role === "OWNER" || assignment.role === "ADMIN" || assignment.role === "CLUB_OWNER")) return false;
+      }
+
+      if (!q) return true;
+      const cleanBt = normalizeBtId(assignment.btId);
+      const resolvedName =
+        assignment.name ||
+        (cleanBt && nameLookupMap.get(cleanBt)) ||
+        (cleanBt && asyncNames[cleanBt]) ||
+        (assignment.uid && nameLookupMap.get(assignment.uid)) ||
+        "";
+      return (
+        resolvedName.toLowerCase().includes(q) ||
+        (assignment.btId && assignment.btId.toLowerCase().includes(q)) ||
+        (assignment.email && assignment.email.toLowerCase().includes(q)) ||
+        (assignment.uid && assignment.uid.toLowerCase().includes(q)) ||
+        (assignment.clubName && assignment.clubName.toLowerCase().includes(q)) ||
+        (assignment.role && assignment.role.toLowerCase().includes(q))
+      );
+    });
+  }, [sortedAssignments, directoryFilter, searchQuery, nameLookupMap, asyncNames]);
+
+  const filteredAuditLogs = useMemo(() => {
+    const q = searchQuery.toLowerCase().trim();
+    return auditLogs.filter((log) => {
+      if (auditFilter === "GRANTS" && !log.action.includes("GRANTED") && !log.action.includes("ADDED") && !log.action.includes("PROMOTED") && !log.action.includes("REACTIVATED")) {
+        return false;
+      }
+      if (auditFilter === "REVOKES" && !log.action.includes("REVOKED") && !log.action.includes("REMOVED") && !log.action.includes("DEMOTED") && !log.action.includes("DEACTIVATED")) {
+        return false;
+      }
+      if (auditFilter === "TENURE" && log.action !== "TENURE_SWITCHED") {
+        return false;
+      }
+      if (!q) return true;
+      return (
+        (log.targetEmail && log.targetEmail.toLowerCase().includes(q)) ||
+        (log.actorEmail && log.actorEmail.toLowerCase().includes(q)) ||
+        log.action.toLowerCase().includes(q) ||
+        String((log.metadata as any)?.role || "").toLowerCase().includes(q)
+      );
+    });
+  }, [auditLogs, auditFilter, searchQuery]);
+
+  const activeCount = useMemo(() => assignments.filter((a) => a.active !== false).length, [assignments]);
+  const ownerAdminCount = useMemo(
+    () => assignments.filter((a) => a.active !== false && (a.role === "OWNER" || a.role === "ADMIN")).length,
+    [assignments]
+  );
+  const clubOwnerCount = useMemo(
+    () => assignments.filter((a) => a.active !== false && a.role === "CLUB_OWNER").length,
+    [assignments]
+  );
+
   return (
-    <div className="space-y-8">
-      {/* Page Header */}
+    <div className="space-y-6 pb-12">
+      {/* Top Control Plane Header */}
       <div className="flex flex-wrap items-start justify-between gap-4 border-b border-slate-200 pb-5">
-        <div>
-          <div className="flex items-center gap-2">
-            <span className="text-[10px] font-bold uppercase tracking-[0.2em] text-[#E78023]">
-              Owner Control Plane
+        <div className="space-y-1">
+          <div className="flex items-center gap-2.5">
+            <span className="text-[11px] font-bold uppercase tracking-[0.18em] text-[#E78023]">
+              Access Governance
             </span>
-            <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[9px] font-bold uppercase tracking-wider text-emerald-700 border border-emerald-200">
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-emerald-700 border border-emerald-200">
+              <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
               Live Firestore Sync
             </span>
           </div>
-          <h1 className="font-heading text-3xl font-extrabold text-[#17458F]">
+          <h1 className="font-heading text-2xl sm:text-3xl font-extrabold text-[#17458F] tracking-tight">
             Roles &amp; Access Control
           </h1>
-          <p className="mt-1 max-w-3xl text-xs text-slate-500 font-medium">
-            Manage institutional access across JDCOEM student leadership. All roles are strictly controlled by the owner via official student BT IDs.
+          <p className="max-w-2xl text-xs text-slate-500 font-medium leading-relaxed">
+            Centralized RBAC console backed by <code className="font-mono text-[11px] text-slate-700 bg-slate-100 px-1.5 py-0.5 rounded">/access_control/&#123;uid&#125;</code> with server-enforced permissions and immutable audit logging.
           </p>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-2.5">
           <Button
             onClick={loadData}
             variant="outline"
             size="sm"
-            className="gap-1.5"
+            className="gap-1.5 cursor-pointer"
             title="Refresh from cloud"
           >
             <RefreshCw className="h-3.5 w-3.5" />
@@ -721,11 +840,51 @@ export default function AdminRolesPage() {
             disabled={busyKey === "bulk_tenure"}
             variant="primary"
             size="sm"
-            className="gap-2 shadow-xs cursor-pointer font-bold"
+            className="gap-2 shadow-xs cursor-pointer font-bold bg-[#17458F] hover:bg-[#123670]"
           >
-            <KeyRound className="h-4 w-4" />
-            <span>{busyKey === "bulk_tenure" ? "Syncing Tenure…" : "Grant Detected Tenure Access (1-Click)"}</span>
+            <KeyRound className="h-3.5 w-3.5" />
+            <span>{busyKey === "bulk_tenure" ? "Syncing Tenure…" : "Sync Tenure Roles"}</span>
           </Button>
+        </div>
+      </div>
+
+      {/* Compact Segmented Summary Strip */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 lg:divide-x divide-slate-200 rounded-2xl border border-slate-200 bg-white shadow-2xs overflow-hidden">
+        <div className="px-5 py-3.5 flex items-center justify-between">
+          <div>
+            <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Active Access</p>
+            <p className="font-heading text-2xl font-extrabold text-slate-900 tabular-nums mt-0.5">{activeCount}</p>
+          </div>
+          <div className="h-9 w-9 rounded-xl bg-emerald-50 border border-emerald-100 text-emerald-600 flex items-center justify-center">
+            <ShieldCheck className="h-4 w-4" />
+          </div>
+        </div>
+        <div className="px-5 py-3.5 flex items-center justify-between">
+          <div>
+            <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Owners &amp; Admins</p>
+            <p className="font-heading text-2xl font-extrabold text-[#17458F] tabular-nums mt-0.5">{ownerAdminCount}</p>
+          </div>
+          <div className="h-9 w-9 rounded-xl bg-blue-50 border border-blue-100 text-[#17458F] flex items-center justify-center">
+            <KeyRound className="h-4 w-4" />
+          </div>
+        </div>
+        <div className="px-5 py-3.5 flex items-center justify-between">
+          <div>
+            <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Club Owners</p>
+            <p className="font-heading text-2xl font-extrabold text-[#E78023] tabular-nums mt-0.5">{clubOwnerCount}</p>
+          </div>
+          <div className="h-9 w-9 rounded-xl bg-amber-50 border border-amber-100 text-[#E78023] flex items-center justify-center">
+            <Building2 className="h-4 w-4" />
+          </div>
+        </div>
+        <div className="px-5 py-3.5 flex items-center justify-between">
+          <div>
+            <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Audit Events</p>
+            <p className="font-heading text-2xl font-extrabold text-slate-800 tabular-nums mt-0.5">{auditLogs.length}</p>
+          </div>
+          <div className="h-9 w-9 rounded-xl bg-slate-100 border border-slate-200 text-slate-600 flex items-center justify-center">
+            <History className="h-4 w-4" />
+          </div>
         </div>
       </div>
 
@@ -748,172 +907,522 @@ export default function AdminRolesPage() {
             )}
             <span>{notice.message}</span>
           </div>
-          <button onClick={() => setNotice(null)} aria-label="Dismiss">
+          <button onClick={() => setNotice(null)} aria-label="Dismiss notification" className="cursor-pointer p-1 rounded-lg hover:bg-black/5">
             <X className="h-4 w-4" />
           </button>
         </div>
       )}
 
-      {/* SECTION 1: TREASURER, PROTOCOL, CHIEF EDITOR & PUBLIC RELATIONS OFFICER ACCESS */}
-      <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-xs space-y-5">
-        <div className="flex flex-wrap items-center justify-between gap-3">
+      {/* Navigation Tabs + Global Search */}
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-2 shadow-2xs">
+        <div className="flex flex-wrap items-center gap-1">
+          {[
+            { id: "directory", label: "Access Directory", count: activeCount, icon: ShieldCheck },
+            { id: "officers", label: "Council Officers", count: officerCandidates.length, icon: Users },
+            { id: "clubs", label: "Club Owners", count: clubCandidateGroups.length, icon: Building2 },
+            { id: "audit", label: "Audit History", count: auditLogs.length, icon: History },
+          ].map((tab) => {
+            const Icon = tab.icon;
+            const isActive = activeTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setActiveTab(tab.id as any)}
+                className={`inline-flex items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-bold transition-all duration-150 cursor-pointer ${
+                  isActive
+                    ? "bg-[#17458F] text-white shadow-xs"
+                    : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+                }`}
+              >
+                <Icon className="h-3.5 w-3.5" />
+                <span>{tab.label}</span>
+                <span
+                  className={`rounded-full px-1.5 py-0.5 text-[10px] tabular-nums ${
+                    isActive ? "bg-white/20 text-white" : "bg-slate-100 text-slate-600"
+                  }`}
+                >
+                  {tab.count}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="relative w-full sm:w-72">
+          <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-400 pointer-events-none" />
+          <input
+            type="text"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Search name, BT ID, email, or club…"
+            className="w-full rounded-xl border border-slate-200 bg-slate-50 pl-9 pr-8 py-1.5 text-xs font-medium text-slate-800 placeholder:text-slate-400 focus:bg-white focus:border-[#17458F] focus:outline-hidden"
+          />
+          {searchQuery && (
+            <button
+              type="button"
+              onClick={() => setSearchQuery("")}
+              aria-label="Clear search"
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* TAB 1: ACCESS DIRECTORY & QUICK GRANT */}
+      {activeTab === "directory" && (
+        <div className="space-y-6">
+          {/* Quick Grant Panel */}
+          <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs space-y-4">
+            <div className="flex items-center gap-2.5">
+              <div className="h-8 w-8 rounded-xl bg-blue-50 border border-blue-100 text-[#17458F] flex items-center justify-center">
+                <UserPlus className="h-4 w-4" />
+              </div>
+              <div>
+                <h2 className="font-heading text-base font-extrabold text-slate-900">
+                  Grant Administrative Access
+                </h2>
+                <p className="text-xs text-slate-500">
+                  Assign a role or add a club to any registered user by BT ID, Staff ID, or college email.
+                </p>
+              </div>
+            </div>
+
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4 items-end">
+              <div className="space-y-1">
+                <label htmlFor="manual-bt-input" className="text-[11px] font-bold text-slate-700 uppercase tracking-wider">
+                  BT ID / Staff ID / Email
+                </label>
+                <input
+                  id="manual-bt-input"
+                  type="text"
+                  value={manualBtId}
+                  onChange={(e) => setManualBtId(e.target.value)}
+                  placeholder="e.g. BT240028IT or name@jdcoem.ac.in"
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2 font-mono text-xs font-bold text-slate-800 focus:border-[#17458F] focus:outline-hidden"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label htmlFor="manual-role-select" className="text-[11px] font-bold text-slate-700 uppercase tracking-wider">
+                  Console Role
+                </label>
+                <select
+                  id="manual-role-select"
+                  value={manualRole}
+                  onChange={(e) => setManualRole(e.target.value as AdminAccessRole)}
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-800 focus:border-[#17458F] focus:outline-hidden cursor-pointer"
+                >
+                  <option value="CLUB_OWNER">Club Owner</option>
+                  <option value="TREASURER">Treasurer</option>
+                  <option value="PROTOCOL_OFFICER">Protocol Officer</option>
+                  <option value="CHIEF_EDITOR">Chief Editor</option>
+                  <option value="PUBLIC_RELATIONS_OFFICER">Public Relations Officer</option>
+                  <option value="ADMIN">Council Admin (Full Operational)</option>
+                  <option value="OWNER">Owner (Full Governance)</option>
+                </select>
+              </div>
+
+              <div className="space-y-1">
+                <label htmlFor="manual-club-select" className="text-[11px] font-bold text-slate-700 uppercase tracking-wider">
+                  Club Scope
+                </label>
+                <select
+                  id="manual-club-select"
+                  value={manualClubId}
+                  onChange={(e) => setManualClubId(e.target.value)}
+                  disabled={manualRole !== "CLUB_OWNER"}
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-800 disabled:opacity-50 focus:border-[#17458F] focus:outline-hidden cursor-pointer"
+                >
+                  <option value="">Select Club…</option>
+                  {clubs.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <Button
+                onClick={() => {
+                  const matchedClub = clubs.find((c) => c.id === manualClubId);
+                  const clean = manualBtId.includes("@") ? manualBtId.toLowerCase().trim() : normalizeBtId(manualBtId);
+                  grantAccess(
+                    manualBtId,
+                    manualRole,
+                    matchedClub ? { id: matchedClub.id, slug: matchedClub.slug, name: matchedClub.name } : undefined,
+                    undefined,
+                    nameLookupMap.get(clean)
+                  );
+                  setManualBtId("");
+                }}
+                disabled={!manualBtId.trim() || (manualRole === "CLUB_OWNER" && !manualClubId) || busyKey !== null}
+                variant="primary"
+                className="w-full font-bold cursor-pointer bg-[#17458F] hover:bg-[#123670]"
+              >
+                {busyKey ? "Processing…" : "Grant Access"}
+              </Button>
+
+              {manualRole === "CLUB_OWNER" && manualBtId.trim() && (() => {
+                const clean = manualBtId.includes("@") ? manualBtId.toLowerCase().trim() : normalizeBtId(manualBtId);
+                const existing = activeAssignmentsByBtId.get(clean);
+                if (existing && existing.role === "CLUB_OWNER" && (existing.clubs?.length || existing.clubName)) {
+                  const names = existing.clubs && existing.clubs.length > 0
+                    ? existing.clubs.map((c) => c.name).join(", ")
+                    : existing.clubName;
+                  return (
+                    <div className="sm:col-span-2 lg:col-span-4 rounded-xl bg-blue-50 border border-blue-200/80 p-2.5 text-xs text-[#17458F] flex items-center gap-2">
+                      <Sparkles className="h-4 w-4 shrink-0 text-[#E78023]" />
+                      <span>
+                        <strong>Multi-Club Notice:</strong> This student currently owns <strong>{names}</strong>. Granting another club will add it without removing existing clubs.
+                      </span>
+                    </div>
+                  );
+                }
+                return null;
+              })()}
+            </div>
+          </section>
+
+          {/* Directory Ledger */}
+          <section className="rounded-2xl border border-slate-200 bg-white shadow-2xs overflow-hidden">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-5 py-4">
+              <div>
+                <h2 className="font-heading text-base font-extrabold text-slate-900">
+                  Administrative Directory
+                </h2>
+                <p className="text-xs text-slate-500">
+                  Revoking access immediately terminates the administrator&apos;s permissions across Firestore and APIs.
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-1.5">
+                {[
+                  { id: "ALL", label: "All Active" },
+                  { id: "ADMIN_OWNER", label: "Owners & Admins" },
+                  { id: "CLUB_OWNER", label: "Club Owners" },
+                  { id: "POSITION", label: "Officers" },
+                  { id: "REVOKED", label: "Revoked" },
+                ].map((pill) => (
+                  <button
+                    key={pill.id}
+                    type="button"
+                    onClick={() => setDirectoryFilter(pill.id as any)}
+                    className={`rounded-lg px-2.5 py-1 text-[11px] font-bold transition-colors cursor-pointer ${
+                      directoryFilter === pill.id
+                        ? "bg-slate-900 text-white"
+                        : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+                    }`}
+                  >
+                    {pill.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="divide-y divide-slate-100">
+              {filteredDirectoryAssignments.map((assignment) => {
+                const cleanBt = normalizeBtId(assignment.btId);
+                const isBusy = busyKey === cleanBt || busyKey === assignment.uid;
+                const isSelfOwner = assignment.uid === user?.uid && assignment.role === "OWNER";
+                const resolvedName =
+                  assignment.name ||
+                  (cleanBt && nameLookupMap.get(cleanBt)) ||
+                  (cleanBt && asyncNames[cleanBt]) ||
+                  (assignment.uid && nameLookupMap.get(assignment.uid)) ||
+                  assignment.email ||
+                  "";
+
+                const roleList = Array.isArray(assignment.assignments) && assignment.assignments.length > 0
+                  ? assignment.assignments.filter((a) => assignment.active === false || a.active !== false)
+                  : [{ role: assignment.role, active: assignment.active }];
+
+                return (
+                  <div
+                    key={`${assignment.uid}-${assignment.btId}`}
+                    className="flex flex-wrap items-center justify-between gap-4 px-5 py-4 hover:bg-slate-50/70 transition-colors"
+                  >
+                    <div className="space-y-1.5 min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        {resolvedName && (
+                          <span className="text-sm font-extrabold text-slate-900 tracking-tight">
+                            {resolvedName}
+                          </span>
+                        )}
+
+                        {assignment.btId && (
+                          <span className="font-mono text-[11px] font-bold text-slate-700 bg-slate-100 border border-slate-200 px-2 py-0.5 rounded-md">
+                            {assignment.btId}
+                          </span>
+                        )}
+
+                        {roleList.map((r, idx) => (
+                          <Badge
+                            key={`${r.role}-${idx}`}
+                            variant={
+                              r.role === "OWNER"
+                                ? "orange"
+                                : r.role === "ADMIN"
+                                ? "navy"
+                                : r.role === "TREASURER"
+                                ? "success"
+                                : r.role === "CHIEF_EDITOR"
+                                ? "purple"
+                                : "slate"
+                            }
+                            size="sm"
+                          >
+                            {ADMIN_ROLE_LABELS[r.role]}
+                          </Badge>
+                        ))}
+
+                        {assignment.role === "CLUB_OWNER" && (
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            {(assignment.clubs && assignment.clubs.length > 0
+                              ? assignment.clubs
+                              : assignment.clubName
+                              ? [{ id: assignment.clubId || "", slug: assignment.clubSlug || "", name: assignment.clubName }]
+                              : []
+                            ).map((c) => (
+                              <span
+                                key={c.id || c.slug}
+                                className="inline-flex items-center gap-1 rounded-lg bg-blue-50 border border-blue-200/80 px-2 py-0.5 text-[11px] font-bold text-[#17458F]"
+                              >
+                                <span>{c.name}</span>
+                                {assignment.active !== false && (assignment.clubs?.length || 1) > 1 && (
+                                  <button
+                                    type="button"
+                                    title={`Remove ${c.name} access`}
+                                    aria-label={`Remove ${c.name} access`}
+                                    disabled={isBusy}
+                                    onClick={() => revokeAccess(cleanBt, assignment.uid, undefined, c.id || c.slug)}
+                                    className="hover:text-rose-600 transition-colors ml-0.5 cursor-pointer"
+                                  >
+                                    <X className="h-3 w-3" />
+                                  </button>
+                                )}
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-3 text-[11px] text-slate-500">
+                        {assignment.email && <span>{assignment.email}</span>}
+                        <span>Granted {new Date(assignment.grantedAt).toLocaleDateString()}</span>
+                        {assignment.uid && assignment.uid !== assignment.btId ? (
+                          <span className="inline-flex items-center gap-1 font-semibold text-emerald-600">
+                            <Link2 className="h-3 w-3" />
+                            UID Verified
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 font-semibold text-amber-600">
+                            <Clock className="h-3 w-3" />
+                            Pending Link
+                          </span>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-2.5 shrink-0">
+                      <span
+                        className={`text-[10px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full border ${
+                          assignment.active !== false
+                            ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                            : "bg-rose-50 text-rose-700 border-rose-200"
+                        }`}
+                      >
+                        {assignment.active !== false ? "Active" : "Revoked"}
+                      </span>
+
+                      {assignment.active !== false ? (
+                        !isSelfOwner && (
+                          <Button
+                            onClick={() => revokeAccess(cleanBt, assignment.uid)}
+                            disabled={isBusy}
+                            size="sm"
+                            variant="danger"
+                            className="cursor-pointer text-xs"
+                          >
+                            {isBusy ? "Revoking…" : "Revoke"}
+                          </Button>
+                        )
+                      ) : (
+                        <Button
+                          onClick={() => reactivateAccess(cleanBt, assignment.uid, assignment.email)}
+                          disabled={isBusy}
+                          size="sm"
+                          variant="outline"
+                          className="cursor-pointer text-xs gap-1.5"
+                        >
+                          <RotateCcw className="h-3 w-3" />
+                          <span>{isBusy ? "Restoring…" : "Reactivate"}</span>
+                        </Button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+
+              {filteredDirectoryAssignments.length === 0 && (
+                <div className="p-10 text-center text-xs text-slate-500">
+                  No assignments match the current filter.
+                </div>
+              )}
+            </div>
+          </section>
+        </div>
+      )}
+
+      {/* TAB 2: CORE COUNCIL OFFICERS */}
+      {activeTab === "officers" && (
+        <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-2xs space-y-5">
           <div>
             <div className="flex items-center gap-2">
               <ShieldCheck className="h-5 w-5 text-[#17458F]" />
               <h2 className="font-heading text-lg font-extrabold text-slate-900">
-                Treasurer, Protocol, Chief Editor &amp; Public Relations Officer Access
+                Position-Specific Council Officers
               </h2>
             </div>
             <p className="text-xs text-slate-500 mt-0.5">
-              Auto-detected from active Council, Hosting, and Spokespersons rosters. BT IDs can be edited manually before granting.
+              Auto-detected from active Council, Hosting, and Spokespersons rosters. Edit BT IDs if needed before granting.
             </p>
           </div>
-        </div>
 
-        <div className="grid gap-4 md:grid-cols-2">
-          {officerCandidates.map((officer) => {
-            const cleanBt = normalizeBtId(officer.currentBtId);
-            const activeGrant = cleanBt ? activeAssignmentsByBtId.get(cleanBt) : null;
-            const isGrantActive = activeGrant && activeGrant.role === officer.role;
-            const isBusy = busyKey === officer.key || busyKey === cleanBt;
+          <div className="grid gap-4 md:grid-cols-2">
+            {officerCandidates.map((officer) => {
+              const cleanBt = normalizeBtId(officer.currentBtId);
+              const activeGrant = cleanBt ? activeAssignmentsByBtId.get(cleanBt) : null;
+              const isGrantActive = activeGrant && activeGrant.role === officer.role;
+              const isBusy = busyKey === officer.key || busyKey === cleanBt;
 
-            return (
-              <div
-                key={officer.key}
-                className="flex flex-col justify-between rounded-2xl border border-slate-200 bg-slate-50 p-5 space-y-4"
-              >
-                <div className="space-y-3">
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="flex items-center gap-2.5">
-                      <div className="p-2 rounded-xl bg-white border border-slate-200 shadow-2xs">
-                        {officer.role === "TREASURER" ? (
-                          <CreditCard className="h-5 w-5 text-emerald-600" />
-                        ) : officer.role === "PROTOCOL_OFFICER" ? (
-                          <BellRing className="h-5 w-5 text-indigo-600" />
-                        ) : officer.role === "CHIEF_EDITOR" ? (
-                          <ImageIcon className="h-5 w-5 text-purple-600" />
-                        ) : (
-                          <Users className="h-5 w-5 text-[#17458F]" />
+              return (
+                <div
+                  key={officer.key}
+                  className="flex flex-col justify-between rounded-2xl border border-slate-200 bg-slate-50/70 p-5 space-y-4"
+                >
+                  <div className="space-y-3">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex items-center gap-2.5">
+                        <div className="p-2 rounded-xl bg-white border border-slate-200 shadow-2xs">
+                          {officer.role === "TREASURER" ? (
+                            <CreditCard className="h-5 w-5 text-emerald-600" />
+                          ) : officer.role === "PROTOCOL_OFFICER" ? (
+                            <BellRing className="h-5 w-5 text-indigo-600" />
+                          ) : officer.role === "CHIEF_EDITOR" ? (
+                            <ImageIcon className="h-5 w-5 text-purple-600" />
+                          ) : (
+                            <Users className="h-5 w-5 text-[#17458F]" />
+                          )}
+                        </div>
+                        <div>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <h3 className="font-bold text-sm text-slate-900">{officer.title}</h3>
+                            <Badge variant="navy" size="sm">
+                              {officer.surface}
+                            </Badge>
+                          </div>
+                          <p className="text-xs text-slate-500 font-medium">{officer.name}</p>
+                        </div>
+                      </div>
+
+                      <span
+                        className={`text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full border ${
+                          isGrantActive
+                            ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                            : "bg-slate-200 text-slate-600 border-slate-300"
+                        }`}
+                      >
+                        {isGrantActive ? "Active" : "Not Granted"}
+                      </span>
+                    </div>
+
+                    <div className="space-y-1.5 pt-1">
+                      <label className="text-[11px] font-bold text-slate-700 uppercase tracking-wider">
+                        Student BT ID
+                      </label>
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="text"
+                          value={officer.currentBtId}
+                          onChange={(e) => {
+                            const val = e.target.value.toUpperCase();
+                            setBtIdOverrides((prev) => ({ ...prev, [officer.key]: val }));
+                          }}
+                          placeholder="e.g. BT210115DS"
+                          className="flex-1 rounded-xl border border-slate-200 bg-white px-3 py-2 font-mono text-xs font-bold text-slate-800 uppercase focus:border-[#17458F] focus:outline-hidden"
+                        />
+                        {officer.detectedBtId && officer.currentBtId !== officer.detectedBtId && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setBtIdOverrides((prev) => ({ ...prev, [officer.key]: officer.detectedBtId }));
+                            }}
+                            className="text-[10px] font-bold text-[#17458F] hover:underline whitespace-nowrap cursor-pointer"
+                          >
+                            Reset
+                          </button>
                         )}
                       </div>
-                      <div>
-                        <div className="flex items-center gap-2">
-                          <h3 className="font-bold text-sm text-slate-900">{officer.title}</h3>
-                          <Badge
-                            variant={
-                              officer.role === "TREASURER"
-                                ? "success"
-                                : officer.role === "PROTOCOL_OFFICER"
-                                ? "navy"
-                                : officer.role === "CHIEF_EDITOR"
-                                ? "purple"
-                                : "navy"
-                            }
-                            size="sm"
-                          >
-                            {officer.surface}
-                          </Badge>
-                        </div>
-                        <p className="text-xs text-slate-500 font-medium">{officer.name}</p>
-                      </div>
-                    </div>
-
-                    <span
-                      className={`text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full border ${
-                        isGrantActive
-                          ? "bg-emerald-50 text-emerald-700 border-emerald-200"
-                          : "bg-slate-200 text-slate-600 border-slate-300"
-                      }`}
-                    >
-                      {isGrantActive ? "Active Access" : "Not Granted"}
-                    </span>
-                  </div>
-
-                  {/* BT ID Input & Controls */}
-                  <div className="space-y-1.5 pt-1">
-                    <label className="text-[11px] font-bold text-slate-700 uppercase tracking-wider">
-                      Student BT ID
-                    </label>
-                    <div className="flex items-center gap-2">
-                      <input
-                        type="text"
-                        value={officer.currentBtId}
-                        onChange={(e) => {
-                          const val = e.target.value.toUpperCase();
-                          setBtIdOverrides((prev) => ({ ...prev, [officer.key]: val }));
-                        }}
-                        placeholder="e.g. BT210115DS"
-                        className="flex-1 rounded-xl border border-slate-200 bg-white px-3 py-2 font-mono text-xs font-bold text-slate-800 uppercase focus:border-[#17458F] focus:outline-hidden"
-                      />
-                      {officer.detectedBtId && officer.currentBtId !== officer.detectedBtId && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setBtIdOverrides((prev) => ({ ...prev, [officer.key]: officer.detectedBtId }));
-                          }}
-                          className="text-[10px] font-bold text-[#17458F] hover:underline whitespace-nowrap"
-                        >
-                          Reset
-                        </button>
+                      {officer.detectedBtId ? (
+                        <p className="text-[10px] text-slate-400">
+                          Roster BT ID: <span className="font-mono font-bold text-[#E78023]">{officer.detectedBtId}</span>
+                        </p>
+                      ) : (
+                        <p className="text-[10px] text-amber-600 font-medium">
+                          BT ID missing in roster; enter manually.
+                        </p>
                       )}
                     </div>
-                    {officer.detectedBtId ? (
-                      <p className="text-[10px] text-slate-400">
-                        Roster detected BT ID: <span className="font-mono font-bold text-[#E78023]">{officer.detectedBtId}</span>
-                      </p>
-                    ) : (
-                      <p className="text-[10px] text-amber-600 font-medium">
-                        * BT ID missing in roster; please type manually.
-                      </p>
-                    )}
                   </div>
-                </div>
 
-                {/* Card Actions */}
-                <div className="pt-2 border-t border-slate-200 flex items-center justify-between gap-2">
-                  <span className="text-[10px] text-slate-400">
-                    Source: {officer.source}
-                  </span>
+                  <div className="pt-3 border-t border-slate-200 flex items-center justify-between gap-2">
+                    <span className="text-[10px] text-slate-400">
+                      Source: {officer.source}
+                    </span>
 
-                  <div className="flex items-center gap-2">
-                    {isGrantActive && (
+                    <div className="flex items-center gap-2">
+                      {isGrantActive && (
+                        <Button
+                          onClick={() => revokeAccess(cleanBt, activeGrant?.uid, officer.key)}
+                          disabled={isBusy}
+                          size="sm"
+                          variant="danger"
+                          className="cursor-pointer"
+                        >
+                          Revoke
+                        </Button>
+                      )}
+
                       <Button
-                        onClick={() => revokeAccess(cleanBt, activeGrant?.uid, officer.key)}
-                        disabled={isBusy}
+                        onClick={() => grantAccess(officer.currentBtId, officer.role, undefined, officer.key, officer.name)}
+                        disabled={isBusy || !cleanBt}
                         size="sm"
-                        variant="danger"
-                        className="cursor-pointer"
+                        variant={isGrantActive ? "outline" : "primary"}
+                        className="cursor-pointer font-bold gap-1.5"
                       >
-                        Revoke
+                        <Check className="h-3.5 w-3.5" />
+                        <span>{isBusy ? "Updating…" : isGrantActive ? "Update" : "Grant Access"}</span>
                       </Button>
-                    )}
-
-                    <Button
-                      onClick={() => grantAccess(officer.currentBtId, officer.role, undefined, officer.key, officer.name)}
-                      disabled={isBusy || !cleanBt}
-                      size="sm"
-                      variant={isGrantActive ? "outline" : "primary"}
-                      className="cursor-pointer font-bold gap-1.5"
-                    >
-                      <Check className="h-3.5 w-3.5" />
-                      <span>{isBusy ? "Updating…" : isGrantActive ? "Update BT ID" : "Grant Access"}</span>
-                    </Button>
+                    </div>
                   </div>
                 </div>
-              </div>
-            );
-          })}
-        </div>
-      </section>
+              );
+            })}
+          </div>
+        </section>
+      )}
 
-      {/* SECTION 2: CLUB OWNERS SECTION */}
-      <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-xs space-y-6">
-        <div className="flex flex-wrap items-center justify-between gap-4">
+      {/* TAB 3: CLUB OWNERS */}
+      {activeTab === "clubs" && (
+        <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-2xs space-y-5">
           <div>
             <div className="flex items-center gap-2">
               <Sparkles className="h-5 w-5 text-[#E78023]" />
               <h2 className="font-heading text-lg font-extrabold text-slate-900">
-                Club Owners Access (Club-Wise Heads &amp; Co-Heads)
+                Club Owners (Heads &amp; Co-Heads)
               </h2>
             </div>
             <p className="text-xs text-slate-500 mt-0.5">
@@ -921,491 +1430,224 @@ export default function AdminRolesPage() {
             </p>
           </div>
 
-          <div className="relative w-full sm:w-64">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-400" />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search club or leader…"
-              className="w-full rounded-xl border border-slate-200 bg-slate-50 pl-9 pr-3 py-1.5 text-xs font-medium text-slate-800 placeholder:text-slate-400 focus:bg-white focus:border-[#17458F] focus:outline-hidden"
-            />
-          </div>
-        </div>
+          <div className="grid gap-5 lg:grid-cols-2">
+            {filteredClubGroups.map((group) => {
+              const validLeaderBts = group.leaders
+                .map((l) => normalizeBtId(l.currentBtId))
+                .filter(Boolean);
 
-        <div className="grid gap-5 lg:grid-cols-2">
-          {filteredClubGroups.map((group) => {
-            const validLeaderBts = group.leaders
-              .map((l) => normalizeBtId(l.currentBtId))
-              .filter(Boolean);
+              const isClubBusy = busyKey === `club:${group.club.id}:all`;
 
-            const isClubBusy = busyKey === `club:${group.club.id}:all`;
-
-            // 1-Click Grant for this entire club (all detected/assigned leaders)
-            const handleGrantWholeClub = async () => {
-              setBusyKey(`club:${group.club.id}:all`);
-              try {
-                for (const leader of group.leaders) {
-                  const cleanBt = normalizeBtId(leader.currentBtId);
-                  if (cleanBt) {
-                    await grantAccess(cleanBt, "CLUB_OWNER", group.club, leader.slotKey);
-                  }
-                }
-              } finally {
-                setBusyKey(null);
-              }
-            };
-
-            return (
-              <div
-                key={group.club.id}
-                className="flex flex-col justify-between rounded-2xl border border-slate-200 bg-slate-50 p-5 space-y-4"
-              >
-                {/* Club Header */}
-                <div className="flex items-center justify-between gap-3 border-b border-slate-200/80 pb-3">
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <div className="p-2 rounded-xl bg-white border border-slate-200 text-[#17458F] shrink-0">
-                      <Building2 className="h-4 w-4" />
-                    </div>
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-2">
-                        <h3 className="font-bold text-sm text-slate-900 truncate">{group.club.name}</h3>
-                        <span className="text-[10px] font-semibold text-slate-400">
-                          ({group.leaders.length} {group.leaders.length === 1 ? "leader" : "leaders"})
-                        </span>
-                      </div>
-                      <p className="text-[10px] text-slate-500 font-medium">{group.club.category}</p>
-                    </div>
-                  </div>
-
-                  <Button
-                    onClick={handleGrantWholeClub}
-                    disabled={isClubBusy || validLeaderBts.length === 0}
-                    size="sm"
-                    variant="outline"
-                    className="text-xs font-bold text-[#17458F] border-[#17458F]/30 hover:bg-blue-50 cursor-pointer"
-                  >
-                    {isClubBusy ? "Granting…" : "Grant Club Access"}
-                  </Button>
-                </div>
-
-                {/* Leaders Section - dynamically renders 1, 2, 3+ leaders */}
-                <div className="space-y-3">
-                  {group.leaders.map((leader, lIdx) => {
+              const handleGrantWholeClub = async () => {
+                setBusyKey(`club:${group.club.id}:all`);
+                try {
+                  for (const leader of group.leaders) {
                     const cleanBt = normalizeBtId(leader.currentBtId);
-                    const activeGrant = cleanBt ? activeAssignmentsByBtId.get(cleanBt) : null;
-                    const isActive = Boolean(
-                      activeGrant && 
-                      activeGrant.role === "CLUB_OWNER" && 
-                      activeGrant.active !== false &&
-                      isEntityOwnedByClub(group.club, activeGrant)
-                    );
-                    const isLeaderBusy = busyKey === leader.slotKey;
-
-                    return (
-                      <div 
-                        key={leader.id || leader.slotKey} 
-                        className="rounded-xl bg-white p-3.5 border border-slate-200/70 space-y-2"
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <div className="flex items-center gap-1.5 min-w-0">
-                            <UserRound className={`h-3.5 w-3.5 shrink-0 ${lIdx === 0 ? "text-[#17458F]" : "text-[#E78023]"}`} />
-                            <span className="text-xs font-bold text-slate-800 truncate">
-                              {leader.name}
-                            </span>
-                            <span className="text-[10px] text-slate-400 font-medium shrink-0">
-                              ({leader.role})
-                            </span>
-                          </div>
-
-                          <span
-                            className={`text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded-full border shrink-0 ${
-                              isActive
-                                ? "bg-emerald-50 text-emerald-700 border-emerald-200"
-                                : "bg-slate-100 text-slate-500 border-slate-200"
-                            }`}
-                          >
-                            {isActive ? "Active" : "Unassigned"}
-                          </span>
-                        </div>
-
-                        <div className="flex items-center gap-2 pt-1">
-                          <input
-                            type="text"
-                            value={leader.currentBtId}
-                            onChange={(e) => {
-                              const val = e.target.value.toUpperCase();
-                              setBtIdOverrides((prev) => ({ ...prev, [leader.slotKey]: val }));
-                            }}
-                            placeholder="BT ID (e.g. BT210115DS)"
-                            className="flex-1 rounded-lg border border-slate-200 px-2.5 py-1.5 font-mono text-xs font-bold uppercase text-slate-800 focus:border-[#17458F] focus:outline-hidden"
-                          />
-
-                          {isActive ? (
-                            <Button
-                              onClick={() => revokeAccess(cleanBt, activeGrant?.uid, leader.slotKey, group.club.id)}
-                              disabled={isLeaderBusy}
-                              size="sm"
-                              variant="danger"
-                              className="h-8 px-2.5 text-xs cursor-pointer"
-                            >
-                              Revoke
-                            </Button>
-                          ) : (
-                            <Button
-                              onClick={() => grantAccess(cleanBt, "CLUB_OWNER", group.club, leader.slotKey, leader.name)}
-                              disabled={isLeaderBusy || !cleanBt}
-                              size="sm"
-                              variant="primary"
-                              className="h-8 px-2.5 text-xs font-bold cursor-pointer"
-                            >
-                              {isLeaderBusy ? "Saving…" : "Grant"}
-                            </Button>
-                          )}
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      </section>
-
-      {/* SECTION 3: MANUAL CUSTOM ROLE GRANT */}
-      <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-xs space-y-4">
-        <div>
-          <h2 className="font-heading text-lg font-extrabold text-slate-900">
-            Manual Administrative Clearance Grant
-          </h2>
-          <p className="text-xs text-slate-500 mt-0.5">
-            Manually grant console access to any student BT ID, faculty employee ID, or authenticated college email.
-          </p>
-        </div>
-
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4 items-end">
-          <div className="space-y-1">
-            <label className="text-[11px] font-bold text-slate-700 uppercase">Student BT ID / Staff ID / Email</label>
-            <input
-              type="text"
-              value={manualBtId}
-              onChange={(e) => setManualBtId(e.target.value)}
-              placeholder="e.g. BT210115DS or takhan@jdcoem.ac.in"
-              className="w-full rounded-xl border border-slate-200 px-3 py-2 font-mono text-xs font-bold text-slate-800 focus:border-[#17458F] focus:outline-hidden"
-            />
-          </div>
-
-          <div className="space-y-1">
-            <label className="text-[11px] font-bold text-slate-700 uppercase">Console Role</label>
-            <select
-              value={manualRole}
-              onChange={(e) => setManualRole(e.target.value as AdminAccessRole)}
-              className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-800 focus:border-[#17458F] focus:outline-hidden"
-            >
-              <option value="CLUB_OWNER">Club Owner</option>
-              <option value="TREASURER">Treasurer</option>
-              <option value="PROTOCOL_OFFICER">Protocol Officer</option>
-              <option value="CHIEF_EDITOR">Chief Editor</option>
-              <option value="PUBLIC_RELATIONS_OFFICER">Public Relations Officer</option>
-              <option value="ADMIN">Council Admin (Operational)</option>
-              <option value="OWNER">Owner (Full Governance)</option>
-            </select>
-          </div>
-
-          <div className="space-y-1">
-            <label className="text-[11px] font-bold text-slate-700 uppercase">Club Scope</label>
-            <select
-              value={manualClubId}
-              onChange={(e) => setManualClubId(e.target.value)}
-              disabled={manualRole !== "CLUB_OWNER"}
-              className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-800 disabled:opacity-50 focus:border-[#17458F] focus:outline-hidden"
-            >
-              <option value="">Select Club…</option>
-              {clubs.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <Button
-            onClick={() => {
-              const matchedClub = clubs.find((c) => c.id === manualClubId);
-              const clean = manualBtId.includes("@") ? manualBtId.toLowerCase().trim() : normalizeBtId(manualBtId);
-              grantAccess(
-                manualBtId,
-                manualRole,
-                matchedClub ? { id: matchedClub.id, slug: matchedClub.slug, name: matchedClub.name } : undefined,
-                undefined,
-                nameLookupMap.get(clean)
-              );
-              setManualBtId("");
-            }}
-            disabled={!manualBtId.trim() || (manualRole === "CLUB_OWNER" && !manualClubId)}
-            variant="primary"
-            className="w-full font-bold cursor-pointer"
-          >
-            Grant Access
-          </Button>
-
-          {manualRole === "CLUB_OWNER" && manualBtId.trim() && (() => {
-            const clean = manualBtId.includes("@") ? manualBtId.toLowerCase().trim() : normalizeBtId(manualBtId);
-            const existing = activeAssignmentsByBtId.get(clean);
-            if (existing && existing.role === "CLUB_OWNER" && (existing.clubs?.length || existing.clubName)) {
-              const names = existing.clubs && existing.clubs.length > 0
-                ? existing.clubs.map((c) => c.name).join(", ")
-                : existing.clubName;
-              return (
-                <div className="sm:col-span-2 lg:col-span-4 rounded-xl bg-blue-50 border border-blue-200/80 p-2.5 text-xs text-[#17458F] flex items-center gap-2">
-                  <Sparkles className="h-4 w-4 shrink-0 text-[#E78023]" />
-                  <span>
-                    <strong>Multi-Club Notice:</strong> This student currently owns <strong>{names}</strong>. Selecting another club will add it to their ownership portfolio without removing existing clubs.
-                  </span>
-                </div>
-              );
-            }
-            return null;
-          })()}
-        </div>
-      </section>
-
-      {/* SECTION 4: ACTIVE ROLE ASSIGNMENTS AUDIT LEDGER */}
-      <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-xs space-y-4">
-        <div className="flex items-center justify-between">
-          <div>
-            <h2 className="font-heading text-lg font-extrabold text-slate-900">
-              Active Administrative Assignments
-            </h2>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Live Firestore ledger. Revoking an assignment terminates the administrator session in real-time.
-            </p>
-          </div>
-
-          <span className="rounded-full bg-emerald-50 px-3 py-1 text-xs font-bold text-emerald-700 border border-emerald-200">
-            {assignments.filter((a) => a.active !== false).length} Active Assignments
-          </span>
-        </div>
-
-        <div className="divide-y divide-slate-100 overflow-hidden rounded-2xl border border-slate-200 bg-slate-50">
-          {sortedAssignments
-            .filter((assignment) => {
-              if (!searchQuery.trim()) return true;
-              const q = searchQuery.toLowerCase().trim();
-              const cleanBt = normalizeBtId(assignment.btId);
-              const resolvedName =
-                assignment.name ||
-                (cleanBt && nameLookupMap.get(cleanBt)) ||
-                (cleanBt && asyncNames[cleanBt]) ||
-                (assignment.uid && nameLookupMap.get(assignment.uid)) ||
-                "";
-              return (
-                resolvedName.toLowerCase().includes(q) ||
-                (assignment.btId && assignment.btId.toLowerCase().includes(q)) ||
-                (assignment.uid && assignment.uid.toLowerCase().includes(q)) ||
-                (assignment.clubName && assignment.clubName.toLowerCase().includes(q)) ||
-                (assignment.role && assignment.role.toLowerCase().includes(q))
-              );
-            })
-            .map((assignment) => {
-              const cleanBt = normalizeBtId(assignment.btId);
-              const isBusy = busyKey === cleanBt;
-              const isOwnerAssignment = assignment.role === "OWNER";
-              const resolvedName =
-                assignment.name ||
-                (cleanBt && nameLookupMap.get(cleanBt)) ||
-                (cleanBt && asyncNames[cleanBt]) ||
-                (assignment.uid && nameLookupMap.get(assignment.uid)) ||
-                "";
+                    if (cleanBt) {
+                      await grantAccess(cleanBt, "CLUB_OWNER", group.club, leader.slotKey);
+                    }
+                  }
+                } finally {
+                  setBusyKey(null);
+                }
+              };
 
               return (
                 <div
-                  key={`${assignment.btId}-${assignment.uid}`}
-                  className="flex flex-wrap items-center justify-between gap-4 p-4 bg-white hover:bg-slate-50 transition-colors"
+                  key={group.club.id}
+                  className="flex flex-col justify-between rounded-2xl border border-slate-200 bg-slate-50/70 p-5 space-y-4"
                 >
-                  <div className="space-y-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      {resolvedName ? (
-                        <span className="text-sm font-extrabold text-slate-900 tracking-tight">
-                          {resolvedName}
-                        </span>
-                      ) : null}
-
-                      <span className="font-mono text-xs font-bold text-slate-700 bg-slate-100 border border-slate-200 px-2 py-0.5 rounded-md">
-                        {assignment.btId || assignment.uid}
-                      </span>
-
-                      <Badge
-                        variant={
-                          assignment.role === "OWNER"
-                            ? "orange"
-                            : assignment.role === "TREASURER"
-                            ? "success"
-                            : assignment.role === "PROTOCOL_OFFICER"
-                            ? "navy"
-                            : assignment.role === "CHIEF_EDITOR"
-                            ? "purple"
-                            : assignment.role === "PUBLIC_RELATIONS_OFFICER"
-                            ? "navy"
-                            : "slate"
-                        }
-                        size="sm"
-                      >
-                        {ADMIN_ROLE_LABELS[assignment.role]}
-                      </Badge>
-                      {assignment.role === "CLUB_OWNER" && (
-                        <div className="flex flex-wrap items-center gap-1.5 ml-1">
-                          {(assignment.clubs && assignment.clubs.length > 0
-                            ? assignment.clubs
-                            : assignment.clubName
-                            ? [{ id: assignment.clubId || "", slug: assignment.clubSlug || "", name: assignment.clubName }]
-                            : []
-                          ).map((c) => (
-                            <span
-                              key={c.id || c.slug}
-                              className="inline-flex items-center gap-1 rounded-lg bg-blue-50 border border-blue-200/80 px-2 py-0.5 text-[11px] font-bold text-[#17458F]"
-                            >
-                              <span>{c.name}</span>
-                              {assignment.active !== false && (assignment.clubs?.length || 1) > 1 && (
-                                <button
-                                  type="button"
-                                  title={`Remove ${c.name} access`}
-                                  disabled={isBusy}
-                                  onClick={() => revokeAccess(cleanBt, assignment.uid, undefined, c.id || c.slug)}
-                                  className="hover:text-rose-600 transition-colors ml-0.5 cursor-pointer"
-                                >
-                                  <X className="h-3 w-3" />
-                                </button>
-                              )}
-                            </span>
-                          ))}
+                  <div className="flex items-center justify-between gap-3 border-b border-slate-200/80 pb-3">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <div className="p-2 rounded-xl bg-white border border-slate-200 text-[#17458F] shrink-0">
+                        <Building2 className="h-4 w-4" />
+                      </div>
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2">
+                          <h3 className="font-bold text-sm text-slate-900 truncate">{group.club.name}</h3>
+                          <span className="text-[10px] font-semibold text-slate-400">
+                            ({group.leaders.length})
+                          </span>
                         </div>
-                      )}
-                      {assignment.role !== "CLUB_OWNER" && assignment.clubName && (
-                        <span className="text-xs font-semibold text-slate-500">
-                          • {assignment.clubName}
-                        </span>
-                      )}
+                        <p className="text-[10px] text-slate-500 font-medium">{group.club.category}</p>
+                      </div>
                     </div>
 
-                    <p className="text-[10px] text-slate-400">
-                      Granted by {assignment.grantedBy} on {new Date(assignment.grantedAt).toLocaleDateString()}
-                      {assignment.uid && assignment.uid !== assignment.btId ? (
-                        <span className="ml-2 font-medium text-emerald-600">✓ Linked Account</span>
-                      ) : (
-                        <span className="ml-2 font-medium text-amber-600">⏳ Awaiting First Login</span>
-                      )}
-                    </p>
+                    <Button
+                      onClick={handleGrantWholeClub}
+                      disabled={isClubBusy || validLeaderBts.length === 0}
+                      size="sm"
+                      variant="outline"
+                      className="text-xs font-bold text-[#17458F] border-[#17458F]/30 hover:bg-blue-50 cursor-pointer shrink-0"
+                    >
+                      {isClubBusy ? "Granting…" : "Grant All"}
+                    </Button>
                   </div>
 
-                  <div className="flex items-center gap-3">
-                    <span
-                      className={`text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full border ${
-                        assignment.active !== false
-                          ? "bg-emerald-50 text-emerald-700 border-emerald-200"
-                          : "bg-rose-50 text-rose-700 border-rose-200"
-                      }`}
-                    >
-                      {assignment.active !== false ? "Active" : "Revoked"}
-                    </span>
+                  <div className="space-y-2.5">
+                    {group.leaders.map((leader, lIdx) => {
+                      const cleanBt = normalizeBtId(leader.currentBtId);
+                      const activeGrant = cleanBt ? activeAssignmentsByBtId.get(cleanBt) : null;
+                      const isActive = Boolean(
+                        activeGrant &&
+                        activeGrant.role === "CLUB_OWNER" &&
+                        activeGrant.active !== false &&
+                        isEntityOwnedByClub(group.club, activeGrant)
+                      );
+                      const isLeaderBusy = busyKey === leader.slotKey;
 
-                    {assignment.active !== false && !isOwnerAssignment ? (
-                      <Button
-                        onClick={() => revokeAccess(cleanBt, assignment.uid)}
-                        disabled={isBusy}
-                        size="sm"
-                        variant="danger"
-                        className="cursor-pointer text-xs"
-                      >
-                        {isBusy ? "Revoking…" : "Revoke Access"}
-                      </Button>
-                    ) : (
-                      !isOwnerAssignment && (
-                        <button
-                          type="button"
-                          onClick={() => deleteAccess(cleanBt, assignment.uid, assignment.email)}
-                          disabled={busyKey === (cleanBt || assignment.uid || assignment.email || "delete")}
-                          title="Delete Record Permanently"
-                          aria-label="Delete Record Permanently"
-                          className="p-1.5 rounded-lg border border-rose-200 bg-rose-50 text-rose-600 hover:bg-rose-600 hover:text-white hover:border-rose-600 transition-all cursor-pointer shadow-2xs disabled:opacity-50 flex items-center justify-center"
+                      return (
+                        <div
+                          key={leader.id || leader.slotKey}
+                          className="rounded-xl bg-white p-3.5 border border-slate-200/70 space-y-2"
                         >
-                          <Trash2 className="h-4 w-4" />
-                        </button>
-                      )
-                    )}
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-1.5 min-w-0">
+                              <UserRound className={`h-3.5 w-3.5 shrink-0 ${lIdx === 0 ? "text-[#17458F]" : "text-[#E78023]"}`} />
+                              <span className="text-xs font-bold text-slate-800 truncate">
+                                {leader.name}
+                              </span>
+                              <span className="text-[10px] text-slate-400 font-medium shrink-0">
+                                ({leader.role})
+                              </span>
+                            </div>
+
+                            <span
+                              className={`text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded-full border shrink-0 ${
+                                isActive
+                                  ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                                  : "bg-slate-100 text-slate-500 border-slate-200"
+                              }`}
+                            >
+                              {isActive ? "Active" : "Unassigned"}
+                            </span>
+                          </div>
+
+                          <div className="flex items-center gap-2 pt-1">
+                            <input
+                              type="text"
+                              value={leader.currentBtId}
+                              onChange={(e) => {
+                                const val = e.target.value.toUpperCase();
+                                setBtIdOverrides((prev) => ({ ...prev, [leader.slotKey]: val }));
+                              }}
+                              placeholder="BT ID (e.g. BT210115DS)"
+                              className="flex-1 rounded-lg border border-slate-200 px-2.5 py-1.5 font-mono text-xs font-bold uppercase text-slate-800 focus:border-[#17458F] focus:outline-hidden"
+                            />
+
+                            {isActive ? (
+                              <Button
+                                onClick={() => revokeAccess(cleanBt, activeGrant?.uid, leader.slotKey, group.club.id)}
+                                disabled={isLeaderBusy}
+                                size="sm"
+                                variant="danger"
+                                className="h-8 px-2.5 text-xs cursor-pointer"
+                              >
+                                Revoke
+                              </Button>
+                            ) : (
+                              <Button
+                                onClick={() => grantAccess(cleanBt, "CLUB_OWNER", group.club, leader.slotKey, leader.name)}
+                                disabled={isLeaderBusy || !cleanBt}
+                                size="sm"
+                                variant="primary"
+                                className="h-8 px-2.5 text-xs font-bold cursor-pointer"
+                              >
+                                {isLeaderBusy ? "Saving…" : "Grant"}
+                              </Button>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
                   </div>
                 </div>
               );
             })}
-
-          {assignments.length === 0 && (
-            <div className="p-8 text-center text-xs text-slate-500">
-              No active assignments recorded. Use &ldquo;Grant Detected Tenure Access&rdquo; to provision appointees.
-            </div>
-          )}
-        </div>
-      </section>
-
-      {/* SECTION 5: IMMUTABLE ADMINISTRATIVE AUDIT LOGS */}
-      <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-xs space-y-4">
-        <div className="flex items-center justify-between">
-          <div>
-            <h2 className="font-heading text-lg font-extrabold text-slate-900">
-              Administrative Audit History
-            </h2>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Append-only server-recorded ledger of role grants, revocations, club changes, and tenure switches.
-            </p>
           </div>
-          <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-bold text-slate-700 border border-slate-200">
-            {auditLogs.length} Recent Events
-          </span>
-        </div>
+        </section>
+      )}
 
-        <div className="divide-y divide-slate-100 overflow-hidden rounded-2xl border border-slate-200 bg-slate-50">
-          {auditLogs.map((log, idx) => (
-            <div key={log.id || `${log.timestamp}-${idx}`} className="flex flex-wrap items-center justify-between gap-3 bg-white p-4">
-              <div className="space-y-0.5">
-                <div className="flex flex-wrap items-center gap-2">
-                  <Badge
-                    variant={
-                      log.action.includes("REVOKED") || log.action.includes("REMOVED") || log.action.includes("DEMOTED") || log.action.includes("DEACTIVATED")
-                        ? "rose"
-                        : "success"
-                    }
-                    size="sm"
-                  >
-                    {log.action}
-                  </Badge>
-                  <span className="text-xs font-bold text-slate-800">
-                    {log.targetEmail || log.targetUid}
-                  </span>
-                  {Boolean((log.metadata as any)?.role) && (
-                    <Badge variant="navy" size="sm">
-                      {String((log.metadata as any).role)}
+      {/* TAB 4: IMMUTABLE ADMINISTRATIVE AUDIT LOGS */}
+      {activeTab === "audit" && (
+        <section className="rounded-2xl border border-slate-200 bg-white shadow-2xs overflow-hidden">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-5 py-4">
+            <div>
+              <h2 className="font-heading text-base font-extrabold text-slate-900">
+                Administrative Audit History
+              </h2>
+              <p className="text-xs text-slate-500">
+                Append-only server-recorded ledger of role grants, revocations, club changes, and tenure switches.
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1.5">
+              {[
+                { id: "ALL", label: "All Events" },
+                { id: "GRANTS", label: "Grants" },
+                { id: "REVOKES", label: "Revocations" },
+                { id: "TENURE", label: "Tenure" },
+              ].map((pill) => (
+                <button
+                  key={pill.id}
+                  type="button"
+                  onClick={() => setAuditFilter(pill.id as any)}
+                  className={`rounded-lg px-2.5 py-1 text-[11px] font-bold transition-colors cursor-pointer ${
+                    auditFilter === pill.id
+                      ? "bg-slate-900 text-white"
+                      : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+                  }`}
+                >
+                  {pill.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="divide-y divide-slate-100">
+            {filteredAuditLogs.map((log, idx) => (
+              <div key={log.id || `${log.timestamp}-${idx}`} className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 hover:bg-slate-50/70 transition-colors">
+                <div className="space-y-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Badge
+                      variant={
+                        log.action.includes("REVOKED") || log.action.includes("REMOVED") || log.action.includes("DEMOTED") || log.action.includes("DEACTIVATED")
+                          ? "rose"
+                          : "success"
+                      }
+                      size="sm"
+                    >
+                      {log.action}
                     </Badge>
-                  )}
+                    <span className="text-xs font-bold text-slate-800">
+                      {log.targetEmail || log.targetUid}
+                    </span>
+                    {Boolean((log.metadata as any)?.role) && (
+                      <Badge variant="navy" size="sm">
+                        {String((log.metadata as any).role)}
+                      </Badge>
+                    )}
+                  </div>
+                  <p className="text-[11px] text-slate-500">
+                    By <span className="font-semibold text-slate-700">{log.actorEmail || log.actorUid}</span>
+                    {" • "}
+                    {new Date(log.timestamp).toLocaleString()}
+                  </p>
                 </div>
-                <p className="text-[11px] text-slate-500">
-                  By <span className="font-semibold text-slate-700">{log.actorEmail || log.actorUid}</span>
-                  {" • "}
-                  {new Date(log.timestamp).toLocaleString()}
-                </p>
+                <span className="font-mono text-[10px] text-slate-400">
+                  {log.requestSource}
+                </span>
               </div>
-              <span className="font-mono text-[10px] text-slate-400">
-                {log.requestSource}
-              </span>
-            </div>
-          ))}
+            ))}
 
-          {auditLogs.length === 0 && (
-            <div className="p-8 text-center text-xs text-slate-500">
-              No audit log entries recorded yet. Future role grants, revocations, and tenure switches will appear here automatically.
-            </div>
-          )}
-        </div>
-      </section>
+            {filteredAuditLogs.length === 0 && (
+              <div className="p-10 text-center text-xs text-slate-500">
+                No audit log entries match the current filter.
+              </div>
+            )}
+          </div>
+        </section>
+      )}
     </div>
   );
 }
