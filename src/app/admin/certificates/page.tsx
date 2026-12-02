@@ -87,6 +87,8 @@ import {
   getDefaultCitationForType,
   compactCertificateForRegistry,
   isCentralizedCertificate,
+  getPartitionedCertBackupsCount,
+  migratePartitionedCertsToCollection,
 } from "@/lib/certificatesStore";
 import {
   extractPosterColorPalette,
@@ -265,6 +267,8 @@ function AdminCertificatesContent() {
   const [revokingCert, setRevokingCert] = useState<CertificateRecord | null>(null);
   const [revokeReason, setRevokeReason] = useState("");
   const [isRevoking, setIsRevoking] = useState(false);
+  const [legacyBackupCount, setLegacyBackupCount] = useState(0);
+  const [isMigratingLegacy, setIsMigratingLegacy] = useState(false);
 
   // Issued certificates filter
   const [issuedSearch, setIssuedSearch] = useState("");
@@ -324,6 +328,10 @@ function AdminCertificatesContent() {
         setPersistedSignatoriesJson(normalizeSignatoriesForComparison(settings.defaultSignatories));
       }
     });
+
+    getPartitionedCertBackupsCount().then((cnt) => {
+      if (isMounted) setLegacyBackupCount(cnt);
+    }).catch(() => {});
 
     const unsubEvents = subscribeToEvents((remoteEvts) => {
       if (isMounted && remoteEvts) setEvents(remoteEvts);
@@ -1749,6 +1757,46 @@ function AdminCertificatesContent() {
           </Button>
         </div>
       </div>
+
+      {/* ------------------------------------------------------------- */}
+      {/* 1.5 LEGACY BACKUP MIGRATION BANNER (OWNER ONLY) */}
+      {/* ------------------------------------------------------------- */}
+      {isOwner && legacyBackupCount > 0 && (
+        <div className="p-4 rounded-2xl bg-amber-50 border border-amber-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-2xs">
+          <div className="flex items-start sm:items-center gap-3">
+            <AlertCircle className="w-5 h-5 text-amber-600 shrink-0 mt-0.5 sm:mt-0" />
+            <div>
+              <p className="text-xs font-bold text-amber-950">
+                {legacyBackupCount} Legacy Backup Certificate{legacyBackupCount === 1 ? "" : "s"} Pending Standardization
+              </p>
+              <p className="text-[11px] text-amber-800 mt-0.5">
+                Migrate these {legacyBackupCount} certificates from <code className="font-mono">site_content/cert_*</code> into the canonical <code className="font-mono">/certificates</code> collection so they are stored identically to all new certificates.
+              </p>
+            </div>
+          </div>
+          <Button
+            type="button"
+            size="sm"
+            variant="primary"
+            disabled={isMigratingLegacy}
+            onClick={async () => {
+              setIsMigratingLegacy(true);
+              try {
+                const res = await migratePartitionedCertsToCollection();
+                setLegacyBackupCount(0);
+                alert(`Successfully standardized and saved ${res.migratedCount} certificates to /certificates!`);
+              } catch (err: any) {
+                alert(`Migration failed: ${err?.message || "Please check network and retry."}`);
+              } finally {
+                setIsMigratingLegacy(false);
+              }
+            }}
+            className="text-xs bg-amber-600 hover:bg-amber-700 text-white font-bold shrink-0 cursor-pointer"
+          >
+            {isMigratingLegacy ? "Migrating..." : `Migrate ${legacyBackupCount} Certificates`}
+          </Button>
+        </div>
+      )}
 
       {/* ------------------------------------------------------------- */}
       {/* 2. FILTER MENU BAR: TENURE PERIOD & EVENT FILTER */}

@@ -160,6 +160,68 @@ async function getPartitionedCertBackupsFromSiteContent(): Promise<CertificateRe
 }
 
 /**
+ * Count how many legacy partitioned cert_* docs still exist in site_content
+ */
+export async function getPartitionedCertBackupsCount(): Promise<number> {
+  const list = await getPartitionedCertBackupsFromSiteContent();
+  return list.length;
+}
+
+/**
+ * Migrate all legacy site_content/cert_* backup certificates into the canonical
+ * /certificates/{cert.id} collection (compacted to ~1.2 KB each) and clean up old backup docs.
+ */
+export async function migratePartitionedCertsToCollection(): Promise<{ migratedCount: number }> {
+  if (!db) throw new Error("Database connection not established");
+  const colRef = collection(db, "site_content");
+  const q = query(colRef, where(documentId(), ">=", "cert_"), where(documentId(), "<", "cert_\uf8ff"));
+  const snap = await getDocs(q);
+
+  const certsToMigrate: CertificateRecord[] = [];
+  const oldDocIds: string[] = [];
+
+  snap.forEach((docSnap) => {
+    if (docSnap.id.startsWith("cert_logo_")) return;
+    const payload = docSnap.data()?.payload as CertificateRecord | undefined;
+    if (payload && payload.id && payload.id !== "preview-cert" && payload.certificateNumber) {
+      certsToMigrate.push(compactCertificateForRegistry(cleanUndefined(payload)));
+      oldDocIds.push(docSnap.id);
+    }
+  });
+
+  if (certsToMigrate.length === 0) return { migratedCount: 0 };
+
+  // 1. Write all compacted certificates into canonical /certificates/{cert.id}
+  const chunkSize = 400;
+  const writePromises: Promise<void>[] = [];
+  for (let i = 0; i < certsToMigrate.length; i += chunkSize) {
+    const chunk = certsToMigrate.slice(i, i + chunkSize);
+    const batch = writeBatch(db);
+    chunk.forEach((cert) => {
+      batch.set(doc(db!, CERTIFICATES_COLLECTION, cert.id), cert, { merge: true });
+    });
+    writePromises.push(batch.commit());
+  }
+  await Promise.all(writePromises);
+
+  // 2. Clean up migrated site_content/cert_* backup docs
+  const deletePromises: Promise<void>[] = [];
+  for (let i = 0; i < oldDocIds.length; i += chunkSize) {
+    const chunk = oldDocIds.slice(i, i + chunkSize);
+    const batch = writeBatch(db);
+    chunk.forEach((id) => {
+      batch.delete(doc(db!, "site_content", id));
+    });
+    deletePromises.push(batch.commit());
+  }
+  await Promise.all(deletePromises).catch((err) => {
+    console.warn("Cleanup of migrated site_content/cert_* docs notice:", err);
+  });
+
+  return { migratedCount: certsToMigrate.length };
+}
+
+/**
  * Fetch all issued certificates from Firestore (with dual-store & local fallback)
  */
 export async function getAllCertificatesFromFirestore(): Promise<CertificateRecord[]> {
@@ -249,9 +311,9 @@ export async function getStudentCertificatesFromFirestore(
   const normEmail = (email || "").trim().toLowerCase();
   const normBtId = (btId || "").trim().toUpperCase();
 
-  // Always check both /certificates collection AND site_content/certificates_registry
+  // Always check /certificates collection, site_content/certificates_registry, AND site_content/cert_* backups
   // so legacy/fallback certificates are never hidden from the student dashboard.
-  const [emailSnapRes, btIdSnapRes, registryRes] = await Promise.allSettled([
+  const [emailSnapRes, btIdSnapRes, registryRes, partEmailSnapRes, partBtIdSnapRes] = await Promise.allSettled([
     db && normEmail
       ? getDocs(query(collection(db, CERTIFICATES_COLLECTION), where("recipientEmail", "==", normEmail), limit(50)))
       : Promise.resolve(null),
@@ -259,7 +321,27 @@ export async function getStudentCertificatesFromFirestore(
       ? getDocs(query(collection(db, CERTIFICATES_COLLECTION), where("recipientBtId", "==", normBtId), limit(50)))
       : Promise.resolve(null),
     getSiteContentFromFirestore<CertificateRecord[]>(REGISTRY_DOC_ID),
+    db && normEmail
+      ? getDocs(query(collection(db, "site_content"), where("payload.recipientEmail", "==", normEmail), limit(50)))
+      : Promise.resolve(null),
+    db && normBtId
+      ? getDocs(query(collection(db, "site_content"), where("payload.recipientBtId", "==", normBtId), limit(50)))
+      : Promise.resolve(null),
   ]);
+
+  const addPartitionedSnap = (snap: any) => {
+    if (!snap) return;
+    snap.forEach((d: any) => {
+      if (d.id.startsWith("cert_logo_")) return;
+      const cert = d.data()?.payload as CertificateRecord | undefined;
+      if (cert && cert.id && cert.id !== "preview-cert" && cert.status === "PUBLISHED") {
+        resultsMap.set(cert.id, cert);
+      }
+    });
+  };
+
+  if (partEmailSnapRes.status === "fulfilled") addPartitionedSnap(partEmailSnapRes.value);
+  if (partBtIdSnapRes.status === "fulfilled") addPartitionedSnap(partBtIdSnapRes.value);
 
   if (registryRes.status === "fulfilled" && Array.isArray(registryRes.value)) {
     registryRes.value.forEach((cert) => {
@@ -330,20 +412,41 @@ export function subscribeToStudentCertificates(
     callback(list);
   };
 
-  // Load legacy/backup registry once and merge with live /certificates listeners
-  getSiteContentFromFirestore<CertificateRecord[]>(REGISTRY_DOC_ID)
-    .then((registry) => {
-      if (Array.isArray(registry)) {
-        registryMap.clear();
-        registry.forEach((cert) => {
+  // Load legacy/backup registry AND partitioned site_content/cert_* docs, and merge with live /certificates listeners
+  Promise.allSettled([
+    getSiteContentFromFirestore<CertificateRecord[]>(REGISTRY_DOC_ID),
+    db && normEmail
+      ? getDocs(query(collection(db, "site_content"), where("payload.recipientEmail", "==", normEmail), limit(50)))
+      : Promise.resolve(null),
+    db && normBtId
+      ? getDocs(query(collection(db, "site_content"), where("payload.recipientBtId", "==", normBtId), limit(50)))
+      : Promise.resolve(null),
+  ])
+    .then(([regRes, partEmailRes, partBtIdRes]) => {
+      registryMap.clear();
+      const addPartSnap = (snap: any) => {
+        if (!snap) return;
+        snap.forEach((d: any) => {
+          if (d.id.startsWith("cert_logo_")) return;
+          const cert = d.data()?.payload as CertificateRecord | undefined;
+          if (cert && cert.id && cert.id !== "preview-cert" && cert.status === "PUBLISHED") {
+            registryMap.set(cert.id, cert);
+          }
+        });
+      };
+      if (partEmailRes.status === "fulfilled") addPartSnap(partEmailRes.value);
+      if (partBtIdRes.status === "fulfilled") addPartSnap(partBtIdRes.value);
+
+      if (regRes.status === "fulfilled" && Array.isArray(regRes.value)) {
+        regRes.value.forEach((cert) => {
           const matchEmail = normEmail && cert.recipientEmail?.trim().toLowerCase() === normEmail;
           const matchBtId = normBtId && cert.recipientBtId?.trim().toUpperCase() === normBtId;
           if ((matchEmail || matchBtId) && cert.id !== "preview-cert" && cert.status === "PUBLISHED") {
             registryMap.set(cert.id, cert);
           }
         });
-        mergeAndNotify();
       }
+      mergeAndNotify();
     })
     .catch(() => {});
 
