@@ -186,14 +186,6 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ success: false, error: `Invalid role '${role}'.` }, { status: 400 });
   }
 
-  // Only OWNER may grant or revoke OWNER clearance
-  if (role === "OWNER" && !caller.isOwner) {
-    return NextResponse.json(
-      { success: false, error: "Forbidden: Only an existing OWNER can grant or revoke OWNER access." },
-      { status: 403 }
-    );
-  }
-
   const target = await resolveTargetIdentity(targetIdentifier);
   if (!target.ok) {
     return NextResponse.json({ success: false, error: target.error }, { status: target.status });
@@ -211,11 +203,6 @@ export async function POST(req: NextRequest) {
       const snap = await tx.get(targetRef);
       const existing = snap.exists ? (snap.data() as AccessControlDocument) : null;
       previousDoc = existing ? JSON.parse(JSON.stringify(existing)) : null;
-
-      // ADMIN cannot modify an existing OWNER's access_control document
-      if (existing && existing.accessLevel === "OWNER" && !caller.isOwner) {
-        throw new Error("FORBIDDEN_OWNER_MODIFICATION");
-      }
 
       const assignments: AccessControlAssignment[] = Array.isArray(existing?.assignments)
         ? [...existing!.assignments]

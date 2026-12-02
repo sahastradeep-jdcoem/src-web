@@ -46,7 +46,7 @@ import {
   syncSpokespersonsFromFirestore 
 } from "@/lib/councilStore";
 import { findRegisteredUserByBtId, lookupUserByBtId } from "@/lib/usersStore";
-import { AdminAccessAssignment, AdminAccessClubScope, AdminAccessRole, ADMIN_ROLE_LABELS, normalizeBtId, isEntityOwnedByClub } from "@/types/rbac";
+import { AdminAccessAssignment, AdminAccessClubScope, AdminAccessRole, ADMIN_ROLE_LABELS, hasAdminCapability, normalizeBtId, isEntityOwnedByClub } from "@/types/rbac";
 import { ClubItem, TeamMember } from "@/types";
 import { UserProfile } from "@/types/auth";
 
@@ -128,7 +128,7 @@ export default function AdminRolesPage() {
     }
   }, []);
 
-  const isAuthorizedAdmin = Boolean(isOwner);
+  const isAuthorizedAdmin = Boolean(isOwner || hasAdminCapability(user?.adminAccess, "all"));
 
   useEffect(() => {
     loadData();

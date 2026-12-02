@@ -93,8 +93,8 @@ export function AdminSidebar() {
         <nav className="space-y-1">
           {ADMIN_NAV.filter((item) => {
             if (isOwner) return true;
-            if (item.ownerOnly) return false;
             if (!adminAccess || adminAccess.active === false) return false;
+            if (item.ownerOnly) return hasAdminCapability(adminAccess, "all");
             return adminRouteCapabilities(item.href).some((capability) => hasAdminCapability(adminAccess, capability));
           }).map((item) => {
             const isActive = pathname === item.href || (item.href !== "/admin" && pathname.startsWith(item.href + "/"));
