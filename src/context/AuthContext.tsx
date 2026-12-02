@@ -224,8 +224,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           checkBreakGlassOwnerDoc(fbUser.email),
         ]);
         const projectedAccess = toAdminAccessAssignment(accessControlDoc);
-        const adminAccess: AdminAccessAssignment | null = projectedAccess || (isBreakGlassOwner
+        const isProjectedOwner = Boolean(projectedAccess?.active && (projectedAccess.role === "OWNER" || projectedAccess.accessLevel === "OWNER"));
+        const adminAccess: AdminAccessAssignment | null = (isBreakGlassOwner && !isProjectedOwner)
           ? {
+              ...(projectedAccess || {}),
               uid: fbUser.uid,
               btId: cleanBt,
               email: fbUser.email || undefined,
@@ -234,10 +236,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
               active: true,
               isBreakGlassOwner: true,
               grantedBy: "breakglass",
-              grantedAt: new Date(0).toISOString(),
+              grantedAt: projectedAccess?.grantedAt || new Date(0).toISOString(),
               updatedAt: new Date().toISOString(),
             }
-          : null);
+          : projectedAccess;
 
         // Dynamic council/club roster resolution is authoritative for display badges only (never grants auth).
         const targetName = storedProfile?.displayName || storedProfile?.name || localProfile?.displayName || localProfile?.name || registeredUser?.name || fbUser.displayName || fbUser.email;
@@ -415,8 +417,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
       setUser((current) => {
         if (!current) return current;
-        const effectiveAccess: AdminAccessAssignment | undefined = projected || (isBreakGlass
+        const isProjectedOwner = Boolean(projected?.active && (projected.role === "OWNER" || projected.accessLevel === "OWNER"));
+        const effectiveAccess: AdminAccessAssignment | undefined = (isBreakGlass && !isProjectedOwner)
           ? {
+              ...(projected || {}),
               uid: current.uid,
               btId: current.btId || "",
               email: current.email || undefined,
@@ -425,10 +429,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
               active: true,
               isBreakGlassOwner: true,
               grantedBy: "breakglass",
-              grantedAt: new Date(0).toISOString(),
+              grantedAt: projected?.grantedAt || new Date(0).toISOString(),
               updatedAt: new Date().toISOString(),
             }
-          : undefined);
+          : (projected || undefined);
 
         const nextRole: AuthUser["role"] =
           effectiveAccess?.active && (effectiveAccess.role === "OWNER" || effectiveAccess.accessLevel === "OWNER")
@@ -549,8 +553,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           checkBreakGlassOwnerDoc(fbUser.email),
         ]);
         const projectedAccess = toAdminAccessAssignment(accessControlDoc);
-        const adminAccess: AdminAccessAssignment | null = projectedAccess || (isBreakGlassOwner
+        const isProjectedOwner = Boolean(projectedAccess?.active && (projectedAccess.role === "OWNER" || projectedAccess.accessLevel === "OWNER"));
+        const adminAccess: AdminAccessAssignment | null = (isBreakGlassOwner && !isProjectedOwner)
           ? {
+              ...(projectedAccess || {}),
               uid: fbUser.uid,
               btId: cleanBt,
               email: fbUser.email || undefined,
@@ -559,10 +565,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
               active: true,
               isBreakGlassOwner: true,
               grantedBy: "breakglass",
-              grantedAt: new Date(0).toISOString(),
+              grantedAt: projectedAccess?.grantedAt || new Date(0).toISOString(),
               updatedAt: new Date().toISOString(),
             }
-          : null);
+          : projectedAccess;
         
         // Dynamic council/club roster resolution is authoritative for display badges only.
         const targetName = storedProfile?.displayName || storedProfile?.name || localProfile?.displayName || localProfile?.name || registeredUser?.name || fbUser.displayName || fbUser.email;
