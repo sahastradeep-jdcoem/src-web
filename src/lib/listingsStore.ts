@@ -8,7 +8,8 @@ import {
   cleanUndefined
 } from "./firebase/firestore";
 import { enqueueCloudWrite } from "./dataSyncEngine";
-import { db } from "./firebase/config";
+import { db, auth } from "./firebase/config";
+import { onAuthStateChanged } from "firebase/auth";
 import { 
   doc, 
   setDoc, 
@@ -871,8 +872,19 @@ export function subscribeToListingResponses(
 
   // 2. Listen to real-time registrations collection snapshots specifically for hub_poll_* and hub_sub_*
   let unsubRegistrations: (() => void) | null = null;
+  let isDisposed = false;
+  let retryTimer: ReturnType<typeof setTimeout> | null = null;
+  let retryAttempt = 0;
+  let authUnsub: (() => void) | null = null;
+
   const firestoreDb = db;
-  if (firestoreDb && process.env.NEXT_PUBLIC_FIREBASE_API_KEY) {
+  const attachHubRegistrations = () => {
+    if (isDisposed || unsubRegistrations || !firestoreDb || !process.env.NEXT_PUBLIC_FIREBASE_API_KEY) return;
+    if (auth && !auth.currentUser) return;
+    if (retryTimer) {
+      clearTimeout(retryTimer);
+      retryTimer = null;
+    }
     try {
       const hubRegsQuery = query(
         collection(firestoreDb, "registrations"),
@@ -882,6 +894,7 @@ export function subscribeToListingResponses(
       unsubRegistrations = onSnapshot(
         hubRegsQuery,
         (snap) => {
+          retryAttempt = 0;
           const fromRegs: ListingResponseRecord[] = [];
           snap.docs.forEach((d) => {
             const parsed = parseRegistrationToResponseRecord(d.id, d.data());
@@ -901,12 +914,35 @@ export function subscribeToListingResponses(
           }
         },
         (err) => {
-          console.warn("Notice: registrations snapshot subscription notice:", err);
+          console.warn("Notice: registrations snapshot subscription notice (will auto-recover):", err);
+          unsubRegistrations = null;
+          if (!isDisposed && !retryTimer) {
+            const delay = Math.min(30000, 2000 * Math.pow(2, retryAttempt));
+            retryAttempt = Math.min(retryAttempt + 1, 5);
+            retryTimer = setTimeout(() => {
+              retryTimer = null;
+              attachHubRegistrations();
+            }, delay);
+          }
         }
       );
     } catch (e) {
       console.warn("Failed to attach registrations real-time subscription:", e);
+      unsubRegistrations = null;
     }
+  };
+
+  attachHubRegistrations();
+  if (auth) {
+    authUnsub = onAuthStateChanged(auth, (fbUser) => {
+      if (isDisposed) return;
+      if (fbUser) {
+        attachHubRegistrations();
+      } else if (unsubRegistrations) {
+        unsubRegistrations();
+        unsubRegistrations = null;
+      }
+    });
   }
 
   // 3. Listen to local window events across tabs
@@ -916,17 +952,28 @@ export function subscribeToListingResponses(
     }
   };
 
+  const handleRecovery = () => {
+    if (!isDisposed) attachHubRegistrations();
+  };
+
   if (typeof window !== "undefined") {
     window.addEventListener("src_listing_responses_updated", handleLocalEvent);
+    window.addEventListener("online", handleRecovery);
+    window.addEventListener("src_session_recovered", handleRecovery);
   }
 
   return () => {
+    isDisposed = true;
     unsubFirestore();
+    if (retryTimer) clearTimeout(retryTimer);
+    if (authUnsub) authUnsub();
     if (unsubRegistrations) {
       unsubRegistrations();
     }
     if (typeof window !== "undefined") {
       window.removeEventListener("src_listing_responses_updated", handleLocalEvent);
+      window.removeEventListener("online", handleRecovery);
+      window.removeEventListener("src_session_recovered", handleRecovery);
     }
   };
 }

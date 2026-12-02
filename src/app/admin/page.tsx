@@ -54,6 +54,8 @@ import { getStoredGalleryPhotos, saveStoredGalleryPhotos } from "@/lib/gallerySt
 import { getStoredHeroSettings, saveStoredHeroSettings } from "@/lib/heroStore";
 import { db } from "@/lib/firebase/config";
 import { collection, getCountFromServer } from "firebase/firestore";
+import { subscribeToRegistrationsFromFirestore, subscribeToUsersFromFirestore } from "@/lib/firebase/firestore";
+import { useAuth } from "@/context/AuthContext";
 import { 
   scanFirestoreImageStorage, 
   migrateAllLegacyImages, 
@@ -63,11 +65,14 @@ import {
 import { toast } from "@/lib/toastStore";
 
 export default function AdminOverviewPage() {
+  const { user, isAuthReady, isFirebaseAuthenticated } = useAuth();
   const [councilCount, setCouncilCount] = useState(0);
   const [clubsCount, setClubsCount] = useState(0);
   const [eventsCount, setEventsCount] = useState(0);
   const [registrationsCount, setRegistrationsCount] = useState(0);
   const [usersCount, setUsersCount] = useState(0);
+  const hasServerUsersRef = useRef(false);
+  const hasServerRegsRef = useRef(false);
   const [isExporting, setIsExporting] = useState(false);
   const [isRestoring, setIsRestoring] = useState(false);
   const [isStorageModalOpen, setIsStorageModalOpen] = useState(false);
@@ -84,40 +89,24 @@ export default function AdminOverviewPage() {
     setCouncilCount(getStoredCouncilMembers().length);
     setClubsCount(getStoredClubs().length);
     setEventsCount(getStoredEvents().length);
-    setUsersCount(getStoredUsers().length);
-    try {
-      const local = JSON.parse(localStorage.getItem("src_local_registrations") || "[]");
-      const eventRegs = Array.isArray(local) 
-        ? local.filter((r: any) => !r.id?.startsWith("hub_") && !r.customAnswers?.isHubBallot && !r.customAnswers?.isHubSubmission && !r.eventTitle?.startsWith("[HUB]")) 
-        : [];
-      setRegistrationsCount(eventRegs.length);
-    } catch {
-      setRegistrationsCount(0);
+    if (!hasServerUsersRef.current) {
+      setUsersCount(getStoredUsers().length);
+    }
+    if (!hasServerRegsRef.current) {
+      try {
+        const local = JSON.parse(localStorage.getItem("src_local_registrations") || "[]");
+        const eventRegs = Array.isArray(local) 
+          ? local.filter((r: any) => !r.id?.startsWith("hub_") && !r.customAnswers?.isHubBallot && !r.customAnswers?.isHubSubmission && !r.eventTitle?.startsWith("[HUB]")) 
+          : [];
+        setRegistrationsCount(eventRegs.length);
+      } catch {
+        setRegistrationsCount(0);
+      }
     }
   };
 
   useEffect(() => {
     refreshCounts();
-
-    // Query aggregate counts directly from Firestore (<1 read per 1,000 documents)
-    // instead of downloading the entire database collection onto the device.
-    if (db && process.env.NEXT_PUBLIC_FIREBASE_API_KEY) {
-      try {
-        const usersRef = collection(db, "users");
-        getCountFromServer(usersRef).then((snap) => {
-          const count = snap.data().count;
-          if (typeof count === "number" && count > 0) setUsersCount(count);
-        }).catch(() => {});
-      } catch {}
-
-      try {
-        const regsRef = collection(db, "registrations");
-        getCountFromServer(regsRef).then((snap) => {
-          const count = snap.data().count;
-          if (typeof count === "number" && count > 0) setRegistrationsCount(count);
-        }).catch(() => {});
-      } catch {}
-    }
 
     window.addEventListener("src_council_team_updated", refreshCounts);
     window.addEventListener("src_clubs_updated", refreshCounts);
@@ -135,6 +124,47 @@ export default function AdminOverviewPage() {
       window.removeEventListener("storage", refreshCounts);
     };
   }, []);
+
+  // Auth-gated live server counts & real-time subscriptions
+  useEffect(() => {
+    if (!isAuthReady || !isFirebaseAuthenticated || !user?.uid) return;
+    if (!db || !process.env.NEXT_PUBLIC_FIREBASE_API_KEY) return;
+
+    const fetchServerCounts = () => {
+      if (!db) return;
+      try {
+        getCountFromServer(collection(db, "users")).then((snap) => {
+          const count = snap.data().count;
+          if (typeof count === "number") {
+            hasServerUsersRef.current = true;
+            setUsersCount(count);
+          }
+        }).catch(() => {});
+      } catch {}
+    };
+
+    fetchServerCounts();
+
+    const unsubUsers = subscribeToUsersFromFirestore((remoteUsers) => {
+      hasServerUsersRef.current = true;
+      setUsersCount(remoteUsers.length);
+    });
+
+    const unsubRegs = subscribeToRegistrationsFromFirestore((remoteRegs) => {
+      hasServerRegsRef.current = true;
+      setRegistrationsCount(remoteRegs.length);
+    });
+
+    window.addEventListener("online", fetchServerCounts);
+    window.addEventListener("src_session_recovered", fetchServerCounts);
+
+    return () => {
+      unsubUsers();
+      unsubRegs();
+      window.removeEventListener("online", fetchServerCounts);
+      window.removeEventListener("src_session_recovered", fetchServerCounts);
+    };
+  }, [isAuthReady, isFirebaseAuthenticated, user?.uid]);
 
   // 1-Click Disaster Recovery Full JSON Export
   const handleExportBackup = () => {

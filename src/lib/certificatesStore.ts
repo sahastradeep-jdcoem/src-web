@@ -454,8 +454,28 @@ export function subscribeToStudentCertificates(
   const unsubs: (() => void)[] = [];
   let isDisposed = false;
   let attachUnsub: (() => void) | null = null;
+  let retryTimer: ReturnType<typeof setTimeout> | null = null;
+  let retryAttempt = 0;
+
+  const scheduleRetry = () => {
+    if (isDisposed || retryTimer) return;
+    const delay = Math.min(30000, 2000 * Math.pow(2, retryAttempt));
+    retryAttempt = Math.min(retryAttempt + 1, 5);
+    retryTimer = setTimeout(() => {
+      retryTimer = null;
+      if (!isDisposed && (!auth || auth.currentUser)) {
+        attachFirestoreListeners();
+      }
+    }, delay);
+  };
 
   const attachFirestoreListeners = () => {
+    if (isDisposed) return;
+    if (auth && !auth.currentUser) return;
+    if (retryTimer) {
+      clearTimeout(retryTimer);
+      retryTimer = null;
+    }
     if (attachUnsub) {
       attachUnsub();
       attachUnsub = null;
@@ -468,6 +488,7 @@ export function subscribeToStudentCertificates(
         onSnapshot(
           qEmail,
           (snapshot) => {
+            retryAttempt = 0;
             emailMap.clear();
             snapshot.forEach((docSnap) => {
               const cert = docSnap.data() as CertificateRecord;
@@ -478,8 +499,9 @@ export function subscribeToStudentCertificates(
             mergeAndNotify();
           },
           (error) => {
-            console.warn("Certificates email subscription warning:", error);
-            getStudentCertificatesFromFirestore(normEmail, normBtId).then(callback);
+            console.warn("Certificates email subscription warning (will auto-recover):", error);
+            getStudentCertificatesFromFirestore(normEmail, normBtId).then(callback).catch(() => {});
+            scheduleRetry();
           }
         )
       );
@@ -491,6 +513,7 @@ export function subscribeToStudentCertificates(
         onSnapshot(
           qBtId,
           (snapshot) => {
+            retryAttempt = 0;
             btIdMap.clear();
             snapshot.forEach((docSnap) => {
               const cert = docSnap.data() as CertificateRecord;
@@ -501,8 +524,9 @@ export function subscribeToStudentCertificates(
             mergeAndNotify();
           },
           (error) => {
-            console.warn("Certificates BT ID subscription warning:", error);
-            getStudentCertificatesFromFirestore(normEmail, normBtId).then(callback);
+            console.warn("Certificates BT ID subscription warning (will auto-recover):", error);
+            getStudentCertificatesFromFirestore(normEmail, normBtId).then(callback).catch(() => {});
+            scheduleRetry();
           }
         )
       );
@@ -511,12 +535,25 @@ export function subscribeToStudentCertificates(
     attachUnsub = () => localUnsubs.forEach((u) => u());
   };
 
+  const handleRecovery = () => {
+    if (!isDisposed && (!auth || auth.currentUser)) {
+      attachFirestoreListeners();
+    }
+  };
+  if (typeof window !== "undefined") {
+    window.addEventListener("online", handleRecovery);
+    window.addEventListener("src_session_recovered", handleRecovery);
+  }
+
   if (auth) {
     unsubs.push(
       onAuthStateChanged(auth, (fbUser) => {
         if (isDisposed) return;
         if (fbUser) {
           attachFirestoreListeners();
+        } else if (attachUnsub) {
+          attachUnsub();
+          attachUnsub = null;
         }
       })
     );
@@ -526,6 +563,11 @@ export function subscribeToStudentCertificates(
 
   return () => {
     isDisposed = true;
+    if (retryTimer) clearTimeout(retryTimer);
+    if (typeof window !== "undefined") {
+      window.removeEventListener("online", handleRecovery);
+      window.removeEventListener("src_session_recovered", handleRecovery);
+    }
     if (attachUnsub) attachUnsub();
     unsubs.forEach((u) => u());
   };
@@ -1014,8 +1056,28 @@ export function subscribeToCertificates(
 
   let isDisposed = false;
   let snapshotUnsub: (() => void) | null = null;
+  let retryTimer: ReturnType<typeof setTimeout> | null = null;
+  let retryAttempt = 0;
+
+  const scheduleRetry = () => {
+    if (isDisposed || retryTimer) return;
+    const delay = Math.min(30000, 2000 * Math.pow(2, retryAttempt));
+    retryAttempt = Math.min(retryAttempt + 1, 5);
+    retryTimer = setTimeout(() => {
+      retryTimer = null;
+      if (!isDisposed && (!auth || auth.currentUser)) {
+        attachSnapshot();
+      }
+    }, delay);
+  };
 
   const attachSnapshot = () => {
+    if (isDisposed) return;
+    if (auth && !auth.currentUser) return;
+    if (retryTimer) {
+      clearTimeout(retryTimer);
+      retryTimer = null;
+    }
     if (snapshotUnsub) {
       snapshotUnsub();
       snapshotUnsub = null;
@@ -1023,6 +1085,7 @@ export function subscribeToCertificates(
     snapshotUnsub = onSnapshot(
       q,
       (snapshot) => {
+        retryAttempt = 0;
         const list: CertificateRecord[] = [];
         snapshot.forEach((docSnap) => {
           const data = docSnap.data() as CertificateRecord;
@@ -1034,27 +1097,47 @@ export function subscribeToCertificates(
         emitMerged(!snapshot.metadata.fromCache);
       },
       (error) => {
-        console.warn("Certificates stream error, falling back to site_content registry:", error);
+        console.warn("Certificates stream error (will auto-recover), falling back to site_content registry:", error);
+        snapshotUnsub = null;
         getSiteContentFromFirestore<CertificateRecord[]>(REGISTRY_DOC_ID).then((remote) => {
           hasRegistryLoaded = true;
           if (remote && Array.isArray(remote)) {
             latestRegistryList = remote.filter((c) => c && c.id !== "preview-cert");
             emitMerged(false);
           }
-        });
+        }).catch(() => {});
+        scheduleRetry();
       }
     );
   };
+
+  const handleRecovery = () => {
+    if (!isDisposed && !snapshotUnsub && (!auth || auth.currentUser)) {
+      attachSnapshot();
+    }
+  };
+  if (typeof window !== "undefined") {
+    window.addEventListener("online", handleRecovery);
+    window.addEventListener("src_session_recovered", handleRecovery);
+  }
 
   if (auth) {
     const authUnsub = onAuthStateChanged(auth, (fbUser) => {
       if (isDisposed) return;
       if (fbUser) {
         attachSnapshot();
+      } else if (snapshotUnsub) {
+        snapshotUnsub();
+        snapshotUnsub = null;
       }
     });
     return () => {
       isDisposed = true;
+      if (retryTimer) clearTimeout(retryTimer);
+      if (typeof window !== "undefined") {
+        window.removeEventListener("online", handleRecovery);
+        window.removeEventListener("src_session_recovered", handleRecovery);
+      }
       authUnsub();
       if (snapshotUnsub) snapshotUnsub();
     };
@@ -1063,6 +1146,11 @@ export function subscribeToCertificates(
   attachSnapshot();
   return () => {
     isDisposed = true;
+    if (retryTimer) clearTimeout(retryTimer);
+    if (typeof window !== "undefined") {
+      window.removeEventListener("online", handleRecovery);
+      window.removeEventListener("src_session_recovered", handleRecovery);
+    }
     if (snapshotUnsub) snapshotUnsub();
   };
 }
@@ -1150,8 +1238,28 @@ export function subscribeToEventCertificates(
 
   let isDisposed = false;
   let attachUnsub: (() => void) | null = null;
+  let retryTimer: ReturnType<typeof setTimeout> | null = null;
+  let retryAttempt = 0;
+
+  const scheduleRetry = () => {
+    if (isDisposed || retryTimer) return;
+    const delay = Math.min(30000, 2000 * Math.pow(2, retryAttempt));
+    retryAttempt = Math.min(retryAttempt + 1, 5);
+    retryTimer = setTimeout(() => {
+      retryTimer = null;
+      if (!isDisposed && (!auth || auth.currentUser)) {
+        attachEventListeners();
+      }
+    }, delay);
+  };
 
   const attachEventListeners = () => {
+    if (isDisposed) return;
+    if (auth && !auth.currentUser) return;
+    if (retryTimer) {
+      clearTimeout(retryTimer);
+      retryTimer = null;
+    }
     if (attachUnsub) {
       attachUnsub();
       attachUnsub = null;
@@ -1164,6 +1272,7 @@ export function subscribeToEventCertificates(
         onSnapshot(
           qId,
           (snapshot) => {
+            retryAttempt = 0;
             idMap.clear();
             snapshot.forEach((docSnap) => {
               const data = docSnap.data() as CertificateRecord;
@@ -1174,7 +1283,8 @@ export function subscribeToEventCertificates(
             emitMerged();
           },
           (err) => {
-            console.warn("Event certificates (eventId) stream notice:", err);
+            console.warn("Event certificates (eventId) stream notice (will auto-recover):", err);
+            scheduleRetry();
           }
         )
       );
@@ -1186,6 +1296,7 @@ export function subscribeToEventCertificates(
         onSnapshot(
           qSlug,
           (snapshot) => {
+            retryAttempt = 0;
             slugMap.clear();
             snapshot.forEach((docSnap) => {
               const data = docSnap.data() as CertificateRecord;
@@ -1196,7 +1307,8 @@ export function subscribeToEventCertificates(
             emitMerged();
           },
           (err) => {
-            console.warn("Event certificates (eventSlug) stream notice:", err);
+            console.warn("Event certificates (eventSlug) stream notice (will auto-recover):", err);
+            scheduleRetry();
           }
         )
       );
@@ -1205,15 +1317,33 @@ export function subscribeToEventCertificates(
     attachUnsub = () => localUnsubs.forEach((u) => u());
   };
 
+  const handleRecovery = () => {
+    if (!isDisposed && (!auth || auth.currentUser)) {
+      attachEventListeners();
+    }
+  };
+  if (typeof window !== "undefined") {
+    window.addEventListener("online", handleRecovery);
+    window.addEventListener("src_session_recovered", handleRecovery);
+  }
+
   if (auth) {
     const authUnsub = onAuthStateChanged(auth, (fbUser) => {
       if (isDisposed) return;
       if (fbUser) {
         attachEventListeners();
+      } else if (attachUnsub) {
+        attachUnsub();
+        attachUnsub = null;
       }
     });
     return () => {
       isDisposed = true;
+      if (retryTimer) clearTimeout(retryTimer);
+      if (typeof window !== "undefined") {
+        window.removeEventListener("online", handleRecovery);
+        window.removeEventListener("src_session_recovered", handleRecovery);
+      }
       authUnsub();
       if (attachUnsub) attachUnsub();
     };
@@ -1222,6 +1352,11 @@ export function subscribeToEventCertificates(
   attachEventListeners();
   return () => {
     isDisposed = true;
+    if (retryTimer) clearTimeout(retryTimer);
+    if (typeof window !== "undefined") {
+      window.removeEventListener("online", handleRecovery);
+      window.removeEventListener("src_session_recovered", handleRecovery);
+    }
     if (attachUnsub) attachUnsub();
   };
 }

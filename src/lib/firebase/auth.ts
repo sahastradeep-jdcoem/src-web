@@ -1,9 +1,11 @@
 import { 
   signInWithPopup, 
   signInWithRedirect,
+  getRedirectResult,
   GoogleAuthProvider, 
   signOut as firebaseSignOut,
   onAuthStateChanged,
+  onIdTokenChanged,
   User
 } from "firebase/auth";
 import { auth } from "./config";
@@ -112,4 +114,61 @@ export function subscribeToAuth(callback: (user: AuthUserProfile | null) => void
       callback(null);
     }
   });
+}
+
+/**
+ * Resolve any pending Google redirect sign-in result (when popup was blocked).
+ */
+export async function resolveGoogleRedirectResult(): Promise<AuthUserProfile | null> {
+  if (!auth) return null;
+  try {
+    const result = await getRedirectResult(auth);
+    if (!result?.user) return null;
+    const user = result.user;
+    const email = user.email || "";
+    return {
+      uid: user.uid,
+      email: user.email,
+      displayName: user.displayName,
+      photoURL: user.photoURL,
+      isCollegeStudent: email.endsWith("@jdcoem.ac.in") || email.endsWith("@jdcoem.in"),
+    };
+  } catch (error) {
+    console.warn("Google redirect sign-in notice:", error);
+    return null;
+  }
+}
+
+/**
+ * Subscribe to Firebase ID token changes (sign-in, sign-out, token refresh).
+ */
+export function subscribeToIdToken(callback: (user: User | null) => void): () => void {
+  if (!auth) {
+    return () => {};
+  }
+  return onIdTokenChanged(auth, callback);
+}
+
+/**
+ * Force or gently refresh the current Firebase ID token so Firestore & API calls
+ * recover cleanly after browser sleep, idle tabs, or temporary network drops.
+ */
+export async function refreshCurrentUserToken(forceRefresh = false): Promise<boolean> {
+  if (!auth?.currentUser) return false;
+  try {
+    await auth.currentUser.getIdToken(forceRefresh);
+    return true;
+  } catch (err) {
+    if (!forceRefresh) {
+      try {
+        await auth.currentUser.getIdToken(true);
+        return true;
+      } catch (forceErr) {
+        console.warn("Firebase token refresh failed:", forceErr);
+        return false;
+      }
+    }
+    console.warn("Firebase forced token refresh failed:", err);
+    return false;
+  }
 }

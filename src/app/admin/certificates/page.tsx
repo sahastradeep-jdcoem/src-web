@@ -146,7 +146,7 @@ function normalizeSignatoriesForComparison(sigs: CertificateSignatory[]): string
 }
 
 function AdminCertificatesContent() {
-  const { user, isAdmin, isOwner, adminAccess } = useAuth();
+  const { user, isAdmin, isOwner, adminAccess, isAuthReady, isFirebaseAuthenticated } = useAuth();
   const isClubOwner = adminAccess?.role === "CLUB_OWNER" && adminAccess.active !== false;
   const isScopedEventManager = !isOwner && (isClubOwner || adminAccess?.role === "EVENT_COORDINATOR" || Boolean(adminAccess?.hasEventCoordinatorAccess));
   const searchParams = useSearchParams();
@@ -303,10 +303,6 @@ function AdminCertificatesContent() {
       }
     });
 
-    getAllRegistrationsFromFirestore().then((regs) => {
-      if (isMounted && regs) setAllRegistrations(regs as unknown as RegistrationRecord[]);
-    });
-
     // Hydrate certificates initially from local cache for instant UI rendering
     if (typeof window !== "undefined") {
       try {
@@ -315,23 +311,10 @@ function AdminCertificatesContent() {
           const list: CertificateRecord[] = JSON.parse(cached);
           if (Array.isArray(list) && list.length > 0) {
             setAllCertificates(list);
-            setIsLoading(false);
           }
         }
       } catch {}
     }
-
-    getCertificateSettings().then((settings) => {
-      if (isMounted && settings?.defaultSignatories?.length > 0) {
-        setSignatories(settings.defaultSignatories);
-        setSavedSignatories(settings.defaultSignatories);
-        setPersistedSignatoriesJson(normalizeSignatoriesForComparison(settings.defaultSignatories));
-      }
-    });
-
-    getPartitionedCertBackupsCount().then((cnt) => {
-      if (isMounted) setLegacyBackupCount(cnt);
-    }).catch(() => {});
 
     const unsubEvents = subscribeToEvents((remoteEvts) => {
       if (isMounted && remoteEvts) setEvents(remoteEvts);
@@ -345,10 +328,6 @@ function AdminCertificatesContent() {
           if (latest) setSelectedTenureId(latest.id);
         }
       }
-    });
-
-    const unsubRegs = subscribeToRegistrationsFromFirestore((remoteRegs) => {
-      if (isMounted && remoteRegs) setAllRegistrations(remoteRegs as unknown as RegistrationRecord[]);
     });
 
     const handleLocalCertificatesUpdated = (e: Event) => {
@@ -375,27 +354,49 @@ function AdminCertificatesContent() {
       isMounted = false;
       unsubEvents();
       unsubTenures();
-      unsubRegs();
       window.removeEventListener("src_certificates_updated", handleLocalCertificatesUpdated);
       document.removeEventListener("mousedown", handleClickOutside);
     };
   }, []);
 
-  // Subscribe to certificates ONLY once Firebase Auth user is hydrated so /certificates never fails with PERMISSION_DENIED
+  // Subscribe to certificates, registrations & settings ONLY once Firebase Auth is verified
   useEffect(() => {
-    if (!user?.uid) return;
+    if (!isAuthReady || !isFirebaseAuthenticated || !user?.uid) return;
     let active = true;
+
+    getAllRegistrationsFromFirestore().then((regs) => {
+      if (active && regs) setAllRegistrations(regs as unknown as RegistrationRecord[]);
+    }).catch(() => {});
+
+    getCertificateSettings(true).then((settings) => {
+      if (active && settings?.defaultSignatories?.length > 0) {
+        setSignatories(settings.defaultSignatories);
+        setSavedSignatories(settings.defaultSignatories);
+        setPersistedSignatoriesJson(normalizeSignatoriesForComparison(settings.defaultSignatories));
+      }
+    }).catch(() => {});
+
+    getPartitionedCertBackupsCount().then((cnt) => {
+      if (active) setLegacyBackupCount(cnt);
+    }).catch(() => {});
+
+    const unsubRegs = subscribeToRegistrationsFromFirestore((remoteRegs) => {
+      if (active && remoteRegs) setAllRegistrations(remoteRegs as unknown as RegistrationRecord[]);
+    });
+
     const unsubCerts = subscribeToCertificates((remoteCerts) => {
       if (active && remoteCerts) {
         setAllCertificates(remoteCerts);
         setIsLoading(false);
       }
     });
+
     return () => {
       active = false;
+      unsubRegs();
       unsubCerts();
     };
-  }, [user?.uid]);
+  }, [isAuthReady, isFirebaseAuthenticated, user?.uid]);
 
   // Comprehensive catalog of all events (live store + past tenure snapshots)
   const allKnownEvents = useMemo(() => {

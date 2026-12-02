@@ -58,7 +58,7 @@ function formatDateTime(iso?: string): string {
 }
 
 export default function AdminInquiriesPage() {
-  const { user } = useAuth();
+  const { user, isAuthReady, isFirebaseAuthenticated } = useAuth();
   const [inquiries, setInquiries] = useState<ContactSubmissionRecord[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
@@ -75,8 +75,9 @@ export default function AdminInquiriesPage() {
   const [confirmDeleteItem, setConfirmDeleteItem] = useState<ContactSubmissionRecord | null>(null);
   const [copiedEmail, setCopiedEmail] = useState(false);
 
-  // Real-time dual-subscription: immediate fetch + live onSnapshot listener
+  // Real-time dual-subscription: immediate fetch + live onSnapshot listener (auth-gated)
   useEffect(() => {
+    if (!isAuthReady || !isFirebaseAuthenticated || !user?.uid) return;
     let active = true;
 
     getContactSubmissionsFromFirestore()
@@ -103,7 +104,7 @@ export default function AdminInquiriesPage() {
       },
       () => {
         if (!active) return;
-        setLoadError("Live sync interrupted. Click Refresh to retry.");
+        setLoadError("Live sync interrupted. Reconnecting automatically...");
       }
     );
 
@@ -111,7 +112,7 @@ export default function AdminInquiriesPage() {
       active = false;
       unsubscribe();
     };
-  }, []);
+  }, [isAuthReady, isFirebaseAuthenticated, user?.uid]);
 
   const handleManualRefresh = async () => {
     setIsRefreshing(true);

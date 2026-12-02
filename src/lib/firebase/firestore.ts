@@ -15,7 +15,8 @@ import {
   serverTimestamp,
   deleteField
 } from "firebase/firestore";
-import { db } from "./config";
+import { db, auth } from "./config";
+import { onAuthStateChanged } from "firebase/auth";
 import { UserProfile } from "@/types/auth";
 import { AdminAccessAssignment, AdminAccessRole, normalizeBtId, isOwnerEmail } from "@/types/rbac";
 import { EventItem } from "@/types";
@@ -851,12 +852,66 @@ let usersMux: {
   unsubscriber: (() => void) | null;
   lastEmittedUsers: UserProfile[] | null;
   teardownTimer: NodeJS.Timeout | null;
+  retryTimer: NodeJS.Timeout | null;
+  retryAttempt: number;
+  attach: () => void;
 } | null = null;
+
+function ensureUsersMuxAttached() {
+  if (!usersMux || usersMux.subscribers.size === 0 || usersMux.unsubscriber) return;
+  if (!db || !process.env.NEXT_PUBLIC_FIREBASE_API_KEY) return;
+  // Wait for Firebase Auth before attaching /users collection listener
+  if (auth && !auth.currentUser) return;
+
+  if (usersMux.retryTimer) {
+    clearTimeout(usersMux.retryTimer);
+    usersMux.retryTimer = null;
+  }
+
+  try {
+    const usersRef = collection(db, USERS_COLLECTION);
+    usersMux.unsubscriber = onSnapshot(
+      usersRef,
+      (snapshot) => {
+        if (!usersMux) return;
+        usersMux.retryAttempt = 0;
+        const users = snapshot.docs.map((d) => ({ uid: d.id, ...d.data() } as UserProfile));
+        usersMux.lastEmittedUsers = users;
+        usersMux.subscribers.forEach((cb) => {
+          try {
+            cb(users);
+          } catch (err) {
+            console.warn("Notice in user subscriber callback:", err);
+          }
+        });
+      },
+      (error) => {
+        console.warn("Firestore live users snapshot notice (will auto-recover):", error);
+        if (!usersMux) return;
+        // Clear dead unsubscriber so future subscribers / auth recovery can re-attach!
+        usersMux.unsubscriber = null;
+        if (usersMux.subscribers.size > 0 && !usersMux.retryTimer) {
+          const delay = Math.min(30000, 2000 * Math.pow(2, usersMux.retryAttempt));
+          usersMux.retryAttempt = Math.min(usersMux.retryAttempt + 1, 5);
+          usersMux.retryTimer = setTimeout(() => {
+            if (usersMux) {
+              usersMux.retryTimer = null;
+              ensureUsersMuxAttached();
+            }
+          }, delay);
+        }
+      }
+    );
+  } catch (e) {
+    console.warn("Firestore subscription error", e);
+    if (usersMux) usersMux.unsubscriber = null;
+  }
+}
 
 /**
  * Subscribe to real-time updates of all registered student users in Firestore.
  * Uses a singleton multiplexer with a 30s grace window across route transitions
- * to prevent duplicate full collection reads.
+ * to prevent duplicate full collection reads, and auto-recovers on auth/network changes.
  */
 export function subscribeToUsersFromFirestore(callback: (users: UserProfile[]) => void): () => void {
   if (!db || !process.env.NEXT_PUBLIC_FIREBASE_API_KEY) {
@@ -869,6 +924,9 @@ export function subscribeToUsersFromFirestore(callback: (users: UserProfile[]) =
       unsubscriber: null,
       lastEmittedUsers: null,
       teardownTimer: null,
+      retryTimer: null,
+      retryAttempt: 0,
+      attach: ensureUsersMuxAttached,
     };
   }
 
@@ -888,32 +946,7 @@ export function subscribeToUsersFromFirestore(callback: (users: UserProfile[]) =
     }
   }
 
-  if (!usersMux.unsubscriber) {
-    try {
-      const usersRef = collection(db, USERS_COLLECTION);
-      usersMux.unsubscriber = onSnapshot(
-        usersRef, 
-        (snapshot) => {
-          const users = snapshot.docs.map((d) => ({ uid: d.id, ...d.data() } as UserProfile));
-          if (usersMux) {
-            usersMux.lastEmittedUsers = users;
-            usersMux.subscribers.forEach((cb) => {
-              try {
-                cb(users);
-              } catch (err) {
-                console.warn("Notice in user subscriber callback:", err);
-              }
-            });
-          }
-        },
-        (error) => {
-          console.warn("Firestore live users snapshot notice", error);
-        }
-      );
-    } catch (e) {
-      console.warn("Firestore subscription error", e);
-    }
-  }
+  ensureUsersMuxAttached();
 
   return () => {
     if (!usersMux) return;
@@ -922,6 +955,7 @@ export function subscribeToUsersFromFirestore(callback: (users: UserProfile[]) =
       // 30-second grace window to preserve active listener across Next.js route transitions
       usersMux.teardownTimer = setTimeout(() => {
         if (usersMux && usersMux.subscribers.size === 0) {
+          if (usersMux.retryTimer) clearTimeout(usersMux.retryTimer);
           if (usersMux.unsubscriber) usersMux.unsubscriber();
           usersMux = null;
         }
@@ -1370,46 +1404,95 @@ export function subscribeToStudentRegistrationsFromFirestore(
     }, 40);
   };
 
-  const attachListener = (q: any) => {
-    try {
-      const unsub = onSnapshot(
-        q,
-        (snap: any) => {
-          snap.docChanges().forEach((change: any) => {
-            if (change.type === "removed") {
-              studentRecordsMap.delete(change.doc.id);
-            } else {
-              studentRecordsMap.set(change.doc.id, { id: change.doc.id, ...change.doc.data() } as StudentRegistrationRecord);
+  let isDisposed = false;
+  let retryTimer: ReturnType<typeof setTimeout> | null = null;
+  let retryAttempt = 0;
+
+  const attachAll = () => {
+    if (isDisposed) return;
+    if (auth && !auth.currentUser) return;
+    if (retryTimer) {
+      clearTimeout(retryTimer);
+      retryTimer = null;
+    }
+    while (unsubs.length > 0) {
+      const u = unsubs.pop();
+      if (u) u();
+    }
+
+    const attachListener = (q: any) => {
+      try {
+        const unsub = onSnapshot(
+          q,
+          (snap: any) => {
+            retryAttempt = 0;
+            snap.docChanges().forEach((change: any) => {
+              if (change.type === "removed") {
+                studentRecordsMap.delete(change.doc.id);
+              } else {
+                studentRecordsMap.set(change.doc.id, { id: change.doc.id, ...change.doc.data() } as StudentRegistrationRecord);
+              }
+            });
+            emitResults();
+          },
+          (err: any) => {
+            console.warn("Student registration listener notice (will auto-recover):", err);
+            if (!isDisposed && !retryTimer) {
+              const delay = Math.min(30000, 2000 * Math.pow(2, retryAttempt));
+              retryAttempt = Math.min(retryAttempt + 1, 5);
+              retryTimer = setTimeout(() => {
+                retryTimer = null;
+                attachAll();
+              }, delay);
             }
-          });
-          emitResults();
-        },
-        (err: any) => {
-          console.warn("Student registration listener notice:", err);
-        }
-      );
-      unsubs.push(unsub);
-    } catch (e) {
-      console.warn("Could not attach student registration listener:", e);
+          }
+        );
+        unsubs.push(unsub);
+      } catch (e) {
+        console.warn("Could not attach student registration listener:", e);
+      }
+    };
+
+    if (cleanEmail) {
+      attachListener(query(colRef, where("email", "==", cleanEmail)));
+      attachListener(query(colRef, where("allMemberEmails", "array-contains", cleanEmail)));
+    }
+
+    if (cleanBt && cleanBt !== "STUDENT" && cleanBt !== "BT ID PENDING") {
+      attachListener(query(colRef, where("btId", "==", cleanBt)));
+      attachListener(query(colRef, where("allMemberBtIds", "array-contains", cleanBt)));
+    }
+
+    if (cleanUid) {
+      attachListener(query(colRef, where("userId", "==", cleanUid)));
     }
   };
 
-  if (cleanEmail) {
-    attachListener(query(colRef, where("email", "==", cleanEmail)));
-    attachListener(query(colRef, where("allMemberEmails", "array-contains", cleanEmail)));
-  }
+  attachAll();
 
-  if (cleanBt && cleanBt !== "STUDENT" && cleanBt !== "BT ID PENDING") {
-    attachListener(query(colRef, where("btId", "==", cleanBt)));
-    attachListener(query(colRef, where("allMemberBtIds", "array-contains", cleanBt)));
-  }
+  const handleRecovery = () => {
+    if (!isDisposed && unsubs.length === 0) {
+      attachAll();
+    }
+  };
+  const authUnsub = auth ? onAuthStateChanged(auth, (fbUser) => {
+    if (fbUser && !isDisposed) attachAll();
+  }) : () => {};
 
-  if (cleanUid) {
-    attachListener(query(colRef, where("userId", "==", cleanUid)));
+  if (typeof window !== "undefined") {
+    window.addEventListener("online", handleRecovery);
+    window.addEventListener("src_session_recovered", handleRecovery);
   }
 
   return () => {
+    isDisposed = true;
     if (debounceTimer) clearTimeout(debounceTimer);
+    if (retryTimer) clearTimeout(retryTimer);
+    authUnsub();
+    if (typeof window !== "undefined") {
+      window.removeEventListener("online", handleRecovery);
+      window.removeEventListener("src_session_recovered", handleRecovery);
+    }
     unsubs.forEach((u) => u());
   };
 }
@@ -1419,12 +1502,68 @@ let registrationsMux: {
   unsubscriber: (() => void) | null;
   lastEmittedRegs: StudentRegistrationRecord[] | null;
   teardownTimer: NodeJS.Timeout | null;
+  retryTimer: NodeJS.Timeout | null;
+  retryAttempt: number;
+  attach: () => void;
 } | null = null;
+
+function ensureRegistrationsMuxAttached() {
+  if (!registrationsMux || registrationsMux.subscribers.size === 0 || registrationsMux.unsubscriber) return;
+  if (!db || !process.env.NEXT_PUBLIC_FIREBASE_API_KEY) return;
+  // Wait for Firebase Auth before attaching /registrations collection listener
+  if (auth && !auth.currentUser) return;
+
+  if (registrationsMux.retryTimer) {
+    clearTimeout(registrationsMux.retryTimer);
+    registrationsMux.retryTimer = null;
+  }
+
+  try {
+    const colRef = collection(db, REGISTRATIONS_COLLECTION);
+    registrationsMux.unsubscriber = onSnapshot(
+      colRef,
+      (snapshot) => {
+        if (!registrationsMux) return;
+        registrationsMux.retryAttempt = 0;
+        const list = snapshot.docs
+          .filter((d) => !isHubRecord({ id: d.id, ...d.data() }) && !isTestPassRecord({ id: d.id, ...d.data() }))
+          .map((d) => ({ id: d.id, ...d.data() } as StudentRegistrationRecord));
+        registrationsMux.lastEmittedRegs = list;
+        registrationsMux.subscribers.forEach((cb) => {
+          try {
+            cb(list);
+          } catch (err) {
+            console.warn("Notice in registrations subscriber callback:", err);
+          }
+        });
+      },
+      (error) => {
+        console.warn("Firestore live registrations notice (will auto-recover):", error);
+        if (!registrationsMux) return;
+        // Clear dead unsubscriber so future subscribers / auth recovery can re-attach!
+        registrationsMux.unsubscriber = null;
+        if (registrationsMux.subscribers.size > 0 && !registrationsMux.retryTimer) {
+          const delay = Math.min(30000, 2000 * Math.pow(2, registrationsMux.retryAttempt));
+          registrationsMux.retryAttempt = Math.min(registrationsMux.retryAttempt + 1, 5);
+          registrationsMux.retryTimer = setTimeout(() => {
+            if (registrationsMux) {
+              registrationsMux.retryTimer = null;
+              ensureRegistrationsMuxAttached();
+            }
+          }, delay);
+        }
+      }
+    );
+  } catch (e) {
+    console.warn("Firestore subscription error for registrations", e);
+    if (registrationsMux) registrationsMux.unsubscriber = null;
+  }
+}
 
 /**
  * Subscribe to real-time updates of event registrations in Firestore (strictly excluding hub submissions & poll ballots).
  * Uses a singleton multiplexer with a 30s grace window across route transitions
- * to prevent duplicate full collection reads.
+ * to prevent duplicate full collection reads, and auto-recovers on auth/network changes.
  */
 export function subscribeToRegistrationsFromFirestore(
   callback: (regs: StudentRegistrationRecord[]) => void
@@ -1439,6 +1578,9 @@ export function subscribeToRegistrationsFromFirestore(
       unsubscriber: null,
       lastEmittedRegs: null,
       teardownTimer: null,
+      retryTimer: null,
+      retryAttempt: 0,
+      attach: ensureRegistrationsMuxAttached,
     };
   }
 
@@ -1458,34 +1600,7 @@ export function subscribeToRegistrationsFromFirestore(
     }
   }
 
-  if (!registrationsMux.unsubscriber) {
-    try {
-      const colRef = collection(db, REGISTRATIONS_COLLECTION);
-      registrationsMux.unsubscriber = onSnapshot(
-        colRef,
-        (snapshot) => {
-          const list = snapshot.docs
-            .filter((d) => !isHubRecord({ id: d.id, ...d.data() }) && !isTestPassRecord({ id: d.id, ...d.data() }))
-            .map((d) => ({ id: d.id, ...d.data() } as StudentRegistrationRecord));
-          if (registrationsMux) {
-            registrationsMux.lastEmittedRegs = list;
-            registrationsMux.subscribers.forEach((cb) => {
-              try {
-                cb(list);
-              } catch (err) {
-                console.warn("Notice in registrations subscriber callback:", err);
-              }
-            });
-          }
-        },
-        (error) => {
-          console.warn("Firestore live registrations notice", error);
-        }
-      );
-    } catch (e) {
-      console.warn("Firestore subscription error for registrations", e);
-    }
-  }
+  ensureRegistrationsMuxAttached();
 
   return () => {
     if (!registrationsMux) return;
@@ -1494,6 +1609,7 @@ export function subscribeToRegistrationsFromFirestore(
       // 30-second grace window to preserve active listener across Next.js route transitions
       registrationsMux.teardownTimer = setTimeout(() => {
         if (registrationsMux && registrationsMux.subscribers.size === 0) {
+          if (registrationsMux.retryTimer) clearTimeout(registrationsMux.retryTimer);
           if (registrationsMux.unsubscriber) registrationsMux.unsubscriber();
           registrationsMux = null;
         }
@@ -2086,8 +2202,66 @@ interface SiteContentMultiplexer {
   unsubFirestore: (() => void) | null;
   lastData: any;
   teardownTimer: ReturnType<typeof setTimeout> | null;
+  retryTimer?: ReturnType<typeof setTimeout> | null;
+  retryAttempt?: number;
 }
 const siteContentMultiplexers = new Map<string, SiteContentMultiplexer>();
+
+function ensureSiteContentMuxAttached(docId: string) {
+  const mux = siteContentMultiplexers.get(docId);
+  if (!mux || mux.subscribers.size === 0 || mux.unsubFirestore) return;
+  if (!db || !process.env.NEXT_PUBLIC_FIREBASE_API_KEY) return;
+
+  if (mux.retryTimer) {
+    clearTimeout(mux.retryTimer);
+    mux.retryTimer = null;
+  }
+
+  try {
+    const docRef = doc(db, SITE_CONTENT_COLLECTION, docId);
+    mux.unsubFirestore = onSnapshot(
+      docRef,
+      (snapshot) => {
+        const currentMux = siteContentMultiplexers.get(docId);
+        if (!currentMux) return;
+        currentMux.retryAttempt = 0;
+        if (snapshot.exists() && snapshot.data()?.payload !== undefined) {
+          const payload = snapshot.data()?.payload;
+          currentMux.lastData = payload;
+          currentMux.subscribers.forEach((cb) => {
+            try {
+              cb(payload);
+            } catch (err) {
+              console.warn(`Error in siteContent subscriber callback [${docId}]`, err);
+            }
+          });
+        }
+      },
+      (error) => {
+        console.warn(`Firestore subscribeToSiteContent notice [${docId}] (will auto-recover):`, error);
+        const currentMux = siteContentMultiplexers.get(docId);
+        if (!currentMux) return;
+        currentMux.unsubFirestore = null;
+        if (currentMux.subscribers.size > 0 && !currentMux.retryTimer) {
+          const attempt = currentMux.retryAttempt || 0;
+          const delay = Math.min(30000, 2000 * Math.pow(2, attempt));
+          currentMux.retryAttempt = Math.min(attempt + 1, 5);
+          currentMux.retryTimer = setTimeout(() => {
+            const m = siteContentMultiplexers.get(docId);
+            if (m) {
+              m.retryTimer = null;
+              ensureSiteContentMuxAttached(docId);
+            }
+          }, delay);
+        }
+      }
+    );
+  } catch (e) {
+    console.warn(`Firestore subscription setup notice [${docId}]`, e);
+    const currentMux = siteContentMultiplexers.get(docId);
+    if (currentMux) currentMux.unsubFirestore = null;
+  }
+}
 
 /**
  * Subscribe to real-time changes of site content document with multiplexed single-listener sharing
@@ -2104,6 +2278,8 @@ export function subscribeToSiteContent<T>(docId: string, callback: (data: T) => 
       unsubFirestore: null,
       lastData: undefined,
       teardownTimer: null,
+      retryTimer: null,
+      retryAttempt: 0,
     };
     siteContentMultiplexers.set(docId, mux);
   }
@@ -2124,36 +2300,7 @@ export function subscribeToSiteContent<T>(docId: string, callback: (data: T) => 
     }
   }
 
-  // Only open ONE active onSnapshot listener to Firestore for this docId
-  if (!mux.unsubFirestore) {
-    try {
-      const docRef = doc(db, SITE_CONTENT_COLLECTION, docId);
-      mux.unsubFirestore = onSnapshot(
-        docRef,
-        (snapshot) => {
-          if (snapshot.exists() && snapshot.data()?.payload !== undefined) {
-            const payload = snapshot.data()?.payload;
-            const currentMux = siteContentMultiplexers.get(docId);
-            if (currentMux) {
-              currentMux.lastData = payload;
-              currentMux.subscribers.forEach((cb) => {
-                try {
-                  cb(payload);
-                } catch (err) {
-                  console.warn(`Error in siteContent subscriber callback [${docId}]`, err);
-                }
-              });
-            }
-          }
-        },
-        (error) => {
-          console.warn(`Firestore subscribeToSiteContent notice [${docId}]`, error);
-        }
-      );
-    } catch (e) {
-      console.warn(`Firestore subscription setup notice [${docId}]`, e);
-    }
-  }
+  ensureSiteContentMuxAttached(docId);
 
   return () => {
     const currentMux = siteContentMultiplexers.get(docId);
@@ -2163,6 +2310,10 @@ export function subscribeToSiteContent<T>(docId: string, callback: (data: T) => 
       // 30-second grace window to preserve active listener across Next.js route transitions
       currentMux.teardownTimer = setTimeout(() => {
         if (currentMux.subscribers.size === 0) {
+          if (currentMux.retryTimer) {
+            clearTimeout(currentMux.retryTimer);
+            currentMux.retryTimer = null;
+          }
           if (currentMux.unsubFirestore) {
             currentMux.unsubFirestore();
             currentMux.unsubFirestore = null;
@@ -2258,32 +2409,81 @@ export function subscribeToContactSubmissionsFromFirestore(
     return () => {};
   }
   const colRef = collection(db, CONTACT_SUBMISSIONS_COLLECTION);
-  return onSnapshot(
-    colRef,
-    (snap) => {
-      const items = snap.docs.map((d) => {
-        const data = d.data() as Record<string, any>;
-        return {
-          id: data.id || d.id,
-          name: data.name || "Unknown",
-          email: data.email || "",
-          department: data.department || "",
-          subject: data.subject || "(No Subject)",
-          message: data.message || "",
-          submittedAt: data.submittedAt || (data.createdAt?.toDate ? data.createdAt.toDate().toISOString() : ""),
-          status: data.status || "new",
-          adminNotes: data.adminNotes || "",
-          updatedAt: data.updatedAt || "",
-          updatedBy: data.updatedBy || "",
-        } as ContactSubmissionRecord;
-      });
-      callback(sortContactSubmissionsDesc(items));
-    },
-    (error) => {
-      console.error("Firestore subscribeToContactSubmissions error:", error);
-      onError?.(error);
+  let isDisposed = false;
+  let activeUnsub: (() => void) | null = null;
+  let retryTimer: ReturnType<typeof setTimeout> | null = null;
+  let retryAttempt = 0;
+
+  const attach = () => {
+    if (isDisposed || activeUnsub) return;
+    if (auth && !auth.currentUser) return;
+    if (retryTimer) {
+      clearTimeout(retryTimer);
+      retryTimer = null;
     }
-  );
+    activeUnsub = onSnapshot(
+      colRef,
+      (snap) => {
+        retryAttempt = 0;
+        const items = snap.docs.map((d) => {
+          const data = d.data() as Record<string, any>;
+          return {
+            id: data.id || d.id,
+            name: data.name || "Unknown",
+            email: data.email || "",
+            department: data.department || "",
+            subject: data.subject || "(No Subject)",
+            message: data.message || "",
+            submittedAt: data.submittedAt || (data.createdAt?.toDate ? data.createdAt.toDate().toISOString() : ""),
+            status: data.status || "new",
+            adminNotes: data.adminNotes || "",
+            updatedAt: data.updatedAt || "",
+            updatedBy: data.updatedBy || "",
+          } as ContactSubmissionRecord;
+        });
+        callback(sortContactSubmissionsDesc(items));
+      },
+      (error) => {
+        console.error("Firestore subscribeToContactSubmissions error (will auto-recover):", error);
+        activeUnsub = null;
+        onError?.(error);
+        if (!isDisposed && !retryTimer) {
+          const delay = Math.min(30000, 2000 * Math.pow(2, retryAttempt));
+          retryAttempt = Math.min(retryAttempt + 1, 5);
+          retryTimer = setTimeout(() => {
+            retryTimer = null;
+            attach();
+          }, delay);
+        }
+      }
+    );
+  };
+
+  attach();
+
+  const authUnsub = auth ? onAuthStateChanged(auth, (fbUser) => {
+    if (fbUser && !isDisposed) attach();
+  }) : () => {};
+
+  const handleRecovery = () => {
+    if (!isDisposed) attach();
+  };
+
+  if (typeof window !== "undefined") {
+    window.addEventListener("online", handleRecovery);
+    window.addEventListener("src_session_recovered", handleRecovery);
+  }
+
+  return () => {
+    isDisposed = true;
+    if (retryTimer) clearTimeout(retryTimer);
+    if (activeUnsub) activeUnsub();
+    authUnsub();
+    if (typeof window !== "undefined") {
+      window.removeEventListener("online", handleRecovery);
+      window.removeEventListener("src_session_recovered", handleRecovery);
+    }
+  };
 }
 
 export async function updateContactSubmissionInFirestore(
@@ -2790,4 +2990,57 @@ export function subscribeToEventsFromFirestore(
       }, 30000);
     }
   };
+}
+
+// -----------------------------------------------------------------------------
+// GLOBAL AUTH & NETWORK RECOVERY FOR MULTIPLEXED LISTENERS
+// -----------------------------------------------------------------------------
+if (typeof window !== "undefined") {
+  const recoverAllMultiplexers = () => {
+    ensureUsersMuxAttached();
+    ensureRegistrationsMuxAttached();
+    siteContentMultiplexers.forEach((_mux, docId) => {
+      ensureSiteContentMuxAttached(docId);
+    });
+  };
+
+  const resetAuthenticatedMultiplexers = () => {
+    if (usersMux) {
+      if (usersMux.retryTimer) {
+        clearTimeout(usersMux.retryTimer);
+        usersMux.retryTimer = null;
+      }
+      if (usersMux.unsubscriber) {
+        usersMux.unsubscriber();
+        usersMux.unsubscriber = null;
+      }
+      usersMux.lastEmittedUsers = null;
+      usersMux.retryAttempt = 0;
+    }
+    if (registrationsMux) {
+      if (registrationsMux.retryTimer) {
+        clearTimeout(registrationsMux.retryTimer);
+        registrationsMux.retryTimer = null;
+      }
+      if (registrationsMux.unsubscriber) {
+        registrationsMux.unsubscriber();
+        registrationsMux.unsubscriber = null;
+      }
+      registrationsMux.lastEmittedRegs = null;
+      registrationsMux.retryAttempt = 0;
+    }
+  };
+
+  if (auth) {
+    onAuthStateChanged(auth, (fbUser) => {
+      if (fbUser) {
+        recoverAllMultiplexers();
+      } else {
+        resetAuthenticatedMultiplexers();
+      }
+    });
+  }
+
+  window.addEventListener("online", recoverAllMultiplexers);
+  window.addEventListener("src_session_recovered", recoverAllMultiplexers);
 }

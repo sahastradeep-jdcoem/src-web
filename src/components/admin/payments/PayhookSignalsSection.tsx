@@ -386,36 +386,51 @@ export function PayhookSignalsSection({ onClose, userEmail, registrations = [] }
     ? `${window.location.origin}/api/upi/webhook?secret=SRC_UPI_2026_GATEWAY`
     : "https://www.srcjdcoem.in/api/upi/webhook?secret=SRC_UPI_2026_GATEWAY";
 
-  // 1. Subscribe to real-time upi_webhook_logs in Firestore
+  // 1. Subscribe to real-time upi_webhook_logs in Firestore with automatic auth & network recovery
   useEffect(() => {
     if (!db) {
       setLoading(false);
       return;
     }
 
-    try {
-      const q = query(
-        collection(db, "upi_webhook_logs"),
-        orderBy("receivedAt", "desc"),
-        limit(300)
-      );
+    let unsubscribe: (() => void) | null = null;
+    let cancelled = false;
+    (async () => {
+      try {
+        const { subscribeWithRecovery } = await import("@/lib/firebase/resilientSnapshot");
+        if (cancelled) return;
+        const q = query(
+          collection(db, "upi_webhook_logs"),
+          orderBy("receivedAt", "desc"),
+          limit(300)
+        );
 
-      const unsubscribe = onSnapshot(q, (snapshot) => {
-        const items: WebhookLogItem[] = [];
-        snapshot.forEach((doc) => {
-          items.push({ id: doc.id, ...(doc.data() as any) });
-        });
-        setLogs(items);
+        unsubscribe = subscribeWithRecovery(
+          q,
+          (snapshot) => {
+            const items: WebhookLogItem[] = [];
+            snapshot.forEach((doc) => {
+              items.push({ id: doc.id, ...(doc.data() as any) });
+            });
+            setLogs(items);
+            setLoading(false);
+          },
+          {
+            onError: (err) => {
+              console.warn("Notice: upi_webhook_logs subscription error (will auto-recover):", err);
+              setLoading(false);
+            },
+          }
+        );
+      } catch {
         setLoading(false);
-      }, (err) => {
-        console.warn("Notice: upi_webhook_logs subscription error:", err);
-        setLoading(false);
-      });
+      }
+    })();
 
-      return () => unsubscribe();
-    } catch {
-      setLoading(false);
-    }
+    return () => {
+      cancelled = true;
+      if (unsubscribe) unsubscribe();
+    };
   }, []);
 
   // Auto-prune signals for events completed > 7 days ago when admin opens PayHook Signals

@@ -88,6 +88,7 @@ import {
   PaymentConfig 
 } from "@/lib/paymentConfigStore";
 import { useAuth } from "@/context/AuthContext";
+import { subscribeWithRecovery } from "@/lib/firebase/resilientSnapshot";
 import { isEntityOwnedByClub } from "@/types/rbac";
 
 type ActiveTab = "summary" | "question" | "individual" | "table";
@@ -136,7 +137,7 @@ function getRegistrationTimestampMs(r: any): number {
 }
 
 export default function AdminRegistrationsPage() {
-  const { adminAccess, user, isOwner } = useAuth();
+  const { adminAccess, user, isOwner, isAuthReady, isFirebaseAuthenticated } = useAuth();
   const isClubOwner = adminAccess?.role === "CLUB_OWNER" && adminAccess.active !== false;
   const isScopedEventManager = !isOwner && (isClubOwner || adminAccess?.role === "EVENT_COORDINATOR" || Boolean(adminAccess?.hasEventCoordinatorAccess));
   const [registrations, setRegistrations] = useState<RegistrationRecord[]>([]);
@@ -441,7 +442,17 @@ export default function AdminRegistrationsPage() {
     // 1. Instant optimistic local render
     loadLocalRegistrations();
 
-    // 2. Real-time multiplexed Firestore subscription (delivers initial cloud snapshot & all live deltas)
+    const handleStorage = () => loadLocalRegistrations();
+    window.addEventListener("storage", handleStorage);
+    return () => {
+      window.removeEventListener("storage", handleStorage);
+    };
+  }, []);
+
+  // 2. Auth-gated real-time multiplexed Firestore subscription
+  useEffect(() => {
+    if (!isAuthReady || !isFirebaseAuthenticated || !user?.uid) return;
+
     const unsubscribe = subscribeToRegistrationsFromFirestore((cloudRegs) => {
       if (cloudRegs) {
         const cleaned = cloudRegs.filter((r: any) => !isTestPassRecord(r) && !isHubRecord(r));
@@ -453,13 +464,10 @@ export default function AdminRegistrationsPage() {
       }
     });
 
-    const handleStorage = () => loadLocalRegistrations();
-    window.addEventListener("storage", handleStorage);
     return () => {
       unsubscribe();
-      window.removeEventListener("storage", handleStorage);
     };
-  }, []);
+  }, [isAuthReady, isFirebaseAuthenticated, user?.uid]);
 
   // Re-normalize registrations whenever department list updates
   useEffect(() => {
@@ -474,39 +482,48 @@ export default function AdminRegistrationsPage() {
   const [isRecoveringSessionId, setIsRecoveringSessionId] = useState<string | null>(null);
 
   useEffect(() => {
+    if (!isAuthReady || !isFirebaseAuthenticated || !user?.uid) return;
     let unsub: (() => void) | null = null;
+    let cancelled = false;
     (async () => {
       try {
         const { db } = await import("@/lib/firebase/config");
-        const { collection, onSnapshot, query, limit, orderBy } = await import("firebase/firestore");
-        if (db) {
+        const { collection, query, limit, orderBy } = await import("firebase/firestore");
+        if (db && !cancelled) {
           const q = query(collection(db, "active_checkout_sessions"), orderBy("createdAt", "desc"), limit(100));
-          unsub = onSnapshot(q, (snap) => {
-            const map = new Map<string, number>();
-            const fullList: any[] = [];
-            snap.forEach((d) => {
-              const data = d.data();
-              if (data?.status === "COMPLETED" && (data.orderId || d.id)) {
-                const oid = String(data.orderId || d.id).trim();
-                const amt = Number(data.receivedAmount || data.amount || 0);
-                if (amt > 0) map.set(oid, amt);
-                if (data.registrationData && typeof data.registrationData === "object") {
-                  fullList.push({ ...data, orderId: oid });
+          unsub = subscribeWithRecovery(
+            q,
+            (snap) => {
+              const map = new Map<string, number>();
+              const fullList: any[] = [];
+              snap.forEach((d) => {
+                const data = d.data();
+                if (data?.status === "COMPLETED" && (data.orderId || d.id)) {
+                  const oid = String(data.orderId || d.id).trim();
+                  const amt = Number(data.receivedAmount || data.amount || 0);
+                  if (amt > 0) map.set(oid, amt);
+                  if (data.registrationData && typeof data.registrationData === "object") {
+                    fullList.push({ ...data, orderId: oid });
+                  }
                 }
-              }
-            });
-            setCompletedSessionsMap(map);
-            setCompletedSessionsFull(fullList);
-          });
+              });
+              setCompletedSessionsMap(map);
+              setCompletedSessionsFull(fullList);
+            },
+            {
+              onError: (err) => console.warn("Notice: active_checkout_sessions subscription note in registrations (will auto-recover):", err),
+            }
+          );
         }
       } catch (e) {
         console.warn("Notice: active_checkout_sessions subscription note in registrations:", e);
       }
     })();
     return () => {
+      cancelled = true;
       if (unsub) unsub();
     };
-  }, []);
+  }, [isAuthReady, isFirebaseAuthenticated, user?.uid]);
 
   const handleRecoverOrphanedSession = async (session: any) => {
     const rd = session.registrationData;

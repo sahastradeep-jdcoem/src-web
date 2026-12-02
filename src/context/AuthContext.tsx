@@ -1,10 +1,13 @@
 "use client";
 
-import React, { createContext, useContext, useState, useEffect } from "react";
+import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from "react";
 import { 
   signInWithGoogle as firebaseGoogleSignIn,
   signOut as firebaseSignOut,
   subscribeToAuth,
+  subscribeToIdToken,
+  resolveGoogleRedirectResult,
+  refreshCurrentUserToken,
   AuthUserProfile
 } from "@/lib/firebase/auth";
 import { 
@@ -108,11 +111,32 @@ async function resolveOrMigrateUserProfile(fbUser: AuthUserProfile): Promise<Use
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const [isAuthReady, setIsAuthReady] = useState(false);
+  const [isFirebaseAuthenticated, setIsFirebaseAuthenticated] = useState(false);
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
   const [isProfileModalOpen, setIsProfileModalOpen] = useState(false);
   const [pendingUserType, setPendingUserType] = useState<"JDCOEM_STUDENT" | "FACULTY" | "EXTERNAL_STUDENT" | null>(null);
+  const lastAuthUidRef = useRef<string | null>(null);
+
+  const refreshSession = useCallback(async (): Promise<boolean> => {
+    if (!auth?.currentUser) {
+      setIsFirebaseAuthenticated(false);
+      return false;
+    }
+    const ok = await refreshCurrentUserToken(false);
+    if (ok) {
+      setIsFirebaseAuthenticated(true);
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(new CustomEvent("src_session_recovered"));
+      }
+    }
+    return ok;
+  }, []);
 
   useEffect(() => {
+    // Handle any pending Google redirect login result (when popup was blocked)
+    resolveGoogleRedirectResult().catch(() => {});
+
     // Check initial cached user in localStorage & pending user type in sessionStorage
     try {
       const pending = sessionStorage.getItem("src_pending_user_type") as any;
@@ -139,12 +163,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           if (parsed.department && parsed.userType !== "EXTERNAL_STUDENT") {
             parsed.department = resolveCanonicalDepartmentName(parsed.department);
           }
-          // Cached identity is for UX only; never grant an admin scope before Firebase revalidation.
-          if (!isOwnerEmail(parsed.email)) {
-            parsed.role = "STUDENT";
-            parsed.adminAccess = undefined;
-            parsed.adminAccessManaged = false;
-          }
+          // Cached identity is strictly for non-privileged UX display while Firebase Auth initializes.
+          // Never grant any admin/owner scope before Firebase Auth confirms the live session.
+          parsed.role = parsed.role === "FACULTY" ? "FACULTY" : "STUDENT";
+          parsed.adminAccess = undefined;
+          parsed.adminAccessManaged = false;
           const isComplete = determineProfileCompletion(parsed, parsed.userType, cleanBt);
           parsed.profileCompleted = isComplete;
           setUser(parsed);
@@ -159,8 +182,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     // Subscribe to Auth listener
     const unsubscribe = subscribeToAuth(async (fbUser) => {
-      if (fbUser && fbUser.email) {
-        let storedProfile = await resolveOrMigrateUserProfile(fbUser);
+      try {
+        if (fbUser && fbUser.email) {
+          setIsFirebaseAuthenticated(true);
+          lastAuthUidRef.current = fbUser.uid;
+          let storedProfile = await resolveOrMigrateUserProfile(fbUser);
 
         let localProfile: Partial<UserProfile> = {};
         try {
@@ -329,11 +355,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           adminAccessManaged: Boolean(adminAccess),
         };
 
+        setIsFirebaseAuthenticated(true);
+        setIsAuthReady(true);
+        lastAuthUidRef.current = fbUser.uid;
         setUser(merged);
         try {
           localStorage.setItem("src_auth_user", JSON.stringify(merged));
         } catch {}
         window.dispatchEvent(new CustomEvent("src_users_updated"));
+        window.dispatchEvent(new CustomEvent("src_auth_state_changed", { detail: { authenticated: true, uid: fbUser.uid } }));
 
         // Persistent mandatory profile gate: if profile is not completed, immediately prompt
         if (!isCompleted) {
@@ -341,14 +371,64 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         } else {
           setIsProfileModalOpen(false);
         }
+        } else {
+          // Firebase Auth reports no active session: clear any stale cached identity immediately
+          // so the user never appears logged in without a valid server session.
+          lastAuthUidRef.current = null;
+          setIsFirebaseAuthenticated(false);
+          setUser(null);
+          setIsProfileModalOpen(false);
+          try {
+            localStorage.removeItem("src_auth_user");
+            sessionStorage.removeItem("src_pending_user_type");
+          } catch {}
+          window.dispatchEvent(new CustomEvent("src_auth_state_changed", { detail: { authenticated: false } }));
+        }
+      } catch (err) {
+        console.warn("Auth state resolution error:", err);
+      } finally {
+        setIsLoading(false);
+        setIsAuthReady(true);
       }
-      setIsLoading(false);
     });
 
-    return () => unsubscribe();
+    // Keep ID token fresh & notify listeners when token refreshes or session recovers after idle/offline
+    const unsubIdToken = subscribeToIdToken((fbUser) => {
+      if (fbUser) {
+        setIsFirebaseAuthenticated(true);
+        if (lastAuthUidRef.current && lastAuthUidRef.current === fbUser.uid) {
+          window.dispatchEvent(new CustomEvent("src_session_recovered"));
+        }
+      } else {
+        setIsFirebaseAuthenticated(false);
+      }
+    });
+
+    const handleVisibilityOrOnline = () => {
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+      if (auth?.currentUser) {
+        refreshCurrentUserToken(false).then((ok) => {
+          if (ok) {
+            setIsFirebaseAuthenticated(true);
+            window.dispatchEvent(new CustomEvent("src_session_recovered"));
+          }
+        });
+      }
+    };
+
+    window.addEventListener("online", handleVisibilityOrOnline);
+    document.addEventListener("visibilitychange", handleVisibilityOrOnline);
+
+    return () => {
+      unsubscribe();
+      unsubIdToken();
+      window.removeEventListener("online", handleVisibilityOrOnline);
+      document.removeEventListener("visibilitychange", handleVisibilityOrOnline);
+    };
   }, []);
 
   useEffect(() => {
+    if (!isAuthReady || !isFirebaseAuthenticated) return;
     if (!user?.uid && !user?.btId && !user?.email) return;
     const unsubscribe = subscribeToAdminAccessForUser(user?.uid || "", user?.btId, (assignment) => {
       setUser((current) => {
@@ -375,7 +455,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       });
     }, user?.email);
     return () => unsubscribe();
-  }, [user?.uid, user?.btId, user?.email]);
+  }, [isAuthReady, isFirebaseAuthenticated, user?.uid, user?.btId, user?.email]);
 
   useEffect(() => {
     const handleUsersChange = () => {
@@ -607,6 +687,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           adminAccessManaged: Boolean(adminAccess),
         };
 
+        setIsFirebaseAuthenticated(true);
+        setIsAuthReady(true);
+        lastAuthUidRef.current = fbUser.uid;
         setUser(merged);
         // Only persist to local cache on login, not back to Firestore
         try {
@@ -753,6 +836,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setIsLoading(true);
     try {
       await firebaseSignOut();
+      lastAuthUidRef.current = null;
+      setIsFirebaseAuthenticated(false);
       setUser(null);
       setPendingUserType(null);
       try {
@@ -837,13 +922,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       value={{
         user,
         isLoading,
+        isAuthReady,
+        isFirebaseAuthenticated,
         isAdmin:
-          isOwnerEmail(user?.email) ||
-          user?.role === "COUNCIL_ADMIN" ||
-          user?.role === "OWNER" ||
-          effectiveAdminAccess?.role === "OWNER" ||
-          (effectiveAdminAccess?.active !== false && Boolean(effectiveAdminAccess?.role)),
-        isOwner: isOwnerEmail(user?.email) || effectiveAdminAccess?.role === "OWNER" || user?.role === "OWNER",
+          isFirebaseAuthenticated && (
+            isOwnerEmail(user?.email) ||
+            user?.role === "COUNCIL_ADMIN" ||
+            user?.role === "OWNER" ||
+            effectiveAdminAccess?.role === "OWNER" ||
+            (effectiveAdminAccess?.active !== false && Boolean(effectiveAdminAccess?.role))
+          ),
+        isOwner: isFirebaseAuthenticated && (isOwnerEmail(user?.email) || effectiveAdminAccess?.role === "OWNER" || user?.role === "OWNER"),
         adminAccess: effectiveAdminAccess,
         isAuthModalOpen,
         openAuthModal: () => setIsAuthModalOpen(true),
@@ -859,6 +948,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         updateUserProfile,
         deleteAccount,
         logout,
+        refreshSession,
       }}
     >
       {children}

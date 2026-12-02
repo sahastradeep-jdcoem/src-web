@@ -622,42 +622,49 @@ export default function AdminPaymentsPage() {
   // Dual-Subscription for verified incoming UPI payments ledger
   useEffect(() => {
     let unsub: (() => void) | null = null;
+    let cancelled = false;
     (async () => {
       try {
         const { db } = await import("@/lib/firebase/config");
-        const { collection, onSnapshot, query, limit, orderBy } = await import("firebase/firestore");
-        if (db) {
+        const { collection, query, limit, orderBy } = await import("firebase/firestore");
+        const { subscribeWithRecovery } = await import("@/lib/firebase/resilientSnapshot");
+        if (db && !cancelled) {
           const q = query(collection(db, "verified_upi_payments"), orderBy("receivedAt", "desc"), limit(150));
-          unsub = onSnapshot(q, (snap) => {
-            const map = new Map<string, { utr: string; amount: number; status: string; receivedAt?: string; transactionTimestamp?: string; payerName?: string; matchedOrderId?: string; matchedRegistrationId?: string; claimedByOrderId?: string; claimedByRegistrationId?: string; source?: string }>();
-            snap.forEach((d) => {
-              const data = d.data();
-              if (data?.utr) {
-                map.set(String(data.utr).trim(), {
-                  utr: String(data.utr).trim(),
-                  amount: Number(data.amount || 0),
-                  status: data.status || "UNCLAIMED",
-                  receivedAt: data.receivedAt,
-                  transactionTimestamp: data.transactionTimestamp || (data.notificationTimestamp ? new Date(data.notificationTimestamp).toISOString() : data.receivedAt),
-                  payerName: data.payerName,
-                  matchedOrderId: data.matchedOrderId,
-                  matchedRegistrationId: data.matchedRegistrationId,
-                  claimedByOrderId: data.claimedByOrderId,
-                  claimedByRegistrationId: data.claimedByRegistrationId,
-                  source: data.source || data.sender || "",
-                });
-              }
-            });
-            setVerifiedUpiMap(map);
-          }, (err) => {
-            console.warn("Notice: verified_upi_payments subscription warning:", err);
-          });
+          unsub = subscribeWithRecovery(
+            q,
+            (snap) => {
+              const map = new Map<string, { utr: string; amount: number; status: string; receivedAt?: string; transactionTimestamp?: string; payerName?: string; matchedOrderId?: string; matchedRegistrationId?: string; claimedByOrderId?: string; claimedByRegistrationId?: string; source?: string }>();
+              snap.forEach((d) => {
+                const data = d.data();
+                if (data?.utr) {
+                  map.set(String(data.utr).trim(), {
+                    utr: String(data.utr).trim(),
+                    amount: Number(data.amount || 0),
+                    status: data.status || "UNCLAIMED",
+                    receivedAt: data.receivedAt,
+                    transactionTimestamp: data.transactionTimestamp || (data.notificationTimestamp ? new Date(data.notificationTimestamp).toISOString() : data.receivedAt),
+                    payerName: data.payerName,
+                    matchedOrderId: data.matchedOrderId,
+                    matchedRegistrationId: data.matchedRegistrationId,
+                    claimedByOrderId: data.claimedByOrderId,
+                    claimedByRegistrationId: data.claimedByRegistrationId,
+                    source: data.source || data.sender || "",
+                  });
+                }
+              });
+              setVerifiedUpiMap(map);
+            },
+            {
+              onError: (err) => console.warn("Notice: verified_upi_payments subscription warning (will auto-recover):", err),
+            }
+          );
         }
       } catch (e) {
         console.warn("Notice: verified_upi_payments init error:", e);
       }
     })();
     return () => {
+      cancelled = true;
       if (unsub) unsub();
     };
   }, []);
@@ -665,41 +672,48 @@ export default function AdminPaymentsPage() {
   // Dual-Subscription for active checkout sessions (for zero-touch instant match across late webhooks)
   useEffect(() => {
     let unsub: (() => void) | null = null;
+    let cancelled = false;
     (async () => {
       try {
         const { db } = await import("@/lib/firebase/config");
-        const { collection, onSnapshot, query, limit, orderBy } = await import("firebase/firestore");
-        if (db) {
+        const { collection, query, limit, orderBy } = await import("firebase/firestore");
+        const { subscribeWithRecovery } = await import("@/lib/firebase/resilientSnapshot");
+        if (db && !cancelled) {
           const q = query(collection(db, "active_checkout_sessions"), orderBy("createdAt", "desc"), limit(100));
-          unsub = onSnapshot(q, (snap) => {
-            const map = new Map<string, any>();
-            snap.forEach((d) => {
-              const data = d.data();
-              if (data?.status === "COMPLETED" && (data.orderId || d.id)) {
-                map.set(String(data.orderId || d.id).trim(), {
-                  orderId: String(data.orderId || d.id).trim(),
-                  registrationId: data.registrationId ? String(data.registrationId).trim() : undefined,
-                  utr: data.utr ? String(data.utr).trim() : "",
-                  submittedUtr: data.submittedUtr ? String(data.submittedUtr).trim() : undefined,
-                  amount: Number(data.amount || 0),
-                  receivedAmount: Number(data.receivedAmount || data.amount || 0),
-                  payerName: data.payerName,
-                  paidAt: data.paidAt,
-                  transactionTimestamp: data.transactionTimestamp || data.paidAt || data.createdAt,
-                  status: data.status,
-                });
-              }
-            });
-            setCompletedSessionsMap(map);
-          }, (err) => {
-            console.warn("Notice: active_checkout_sessions subscription warning:", err);
-          });
+          unsub = subscribeWithRecovery(
+            q,
+            (snap) => {
+              const map = new Map<string, any>();
+              snap.forEach((d) => {
+                const data = d.data();
+                if (data?.status === "COMPLETED" && (data.orderId || d.id)) {
+                  map.set(String(data.orderId || d.id).trim(), {
+                    orderId: String(data.orderId || d.id).trim(),
+                    registrationId: data.registrationId ? String(data.registrationId).trim() : undefined,
+                    utr: data.utr ? String(data.utr).trim() : "",
+                    submittedUtr: data.submittedUtr ? String(data.submittedUtr).trim() : undefined,
+                    amount: Number(data.amount || 0),
+                    receivedAmount: Number(data.receivedAmount || data.amount || 0),
+                    payerName: data.payerName,
+                    paidAt: data.paidAt,
+                    transactionTimestamp: data.transactionTimestamp || data.paidAt || data.createdAt,
+                    status: data.status,
+                  });
+                }
+              });
+              setCompletedSessionsMap(map);
+            },
+            {
+              onError: (err) => console.warn("Notice: active_checkout_sessions subscription warning (will auto-recover):", err),
+            }
+          );
         }
       } catch (e) {
         console.warn("Notice: active_checkout_sessions init error:", e);
       }
     })();
     return () => {
+      cancelled = true;
       if (unsub) unsub();
     };
   }, []);

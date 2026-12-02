@@ -60,6 +60,8 @@ export type AuthUser = UserProfile;
 export interface AuthContextType {
   user: AuthUser | null;
   isLoading: boolean;
+  isAuthReady: boolean;
+  isFirebaseAuthenticated: boolean;
   isAdmin: boolean;
   isOwner: boolean;
   adminAccess: import("@/types/rbac").AdminAccessAssignment | null;
@@ -77,4 +79,5 @@ export interface AuthContextType {
   updateUserProfile: (data: Partial<UserProfile>) => Promise<void>;
   deleteAccount: () => Promise<void>;
   logout: () => Promise<void>;
+  refreshSession: () => Promise<boolean>;
 }
