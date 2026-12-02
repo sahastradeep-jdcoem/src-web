@@ -51,7 +51,18 @@ export const ADMIN_ROLE_LABELS: Record<AdminAccessRole, string> = {
  */
 export const ADMIN_ROLE_CAPABILITIES: Record<AdminAccessRole, AdminCapability[]> = {
   OWNER: ["all"],
-  ADMIN: ["all"],
+  ADMIN: [
+    "payments",
+    "src_operations",
+    "gallery_manage",
+    "users_manage",
+    "club_manage",
+    "events_manage",
+    "engagement_manage",
+    "club_registrations",
+    "certificates_manage",
+    "inquiries_manage",
+  ],
   TREASURER: ["payments"],
   PROTOCOL_OFFICER: ["src_operations"],
   CHIEF_EDITOR: ["gallery_manage"],

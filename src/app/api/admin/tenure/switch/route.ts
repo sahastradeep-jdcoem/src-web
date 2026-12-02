@@ -8,7 +8,7 @@ import {
   writeBatch,
 } from "@/lib/firebase/serverDb";
 import { getAdminDb } from "@/lib/firebase/admin";
-import { requireAdmin } from "@/lib/rbac/authorization";
+import { requireOwner } from "@/lib/rbac/authorization";
 import { writeAdminAuditLog } from "@/lib/rbac/auditLogger";
 import { CouncilTenure } from "@/lib/tenureStore";
 import { EventItem, TeamMember, ClubItem } from "@/types";
@@ -19,7 +19,7 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 export async function POST(req: NextRequest) {
-  const guard = await requireAdmin(req);
+  const guard = await requireOwner(req);
   if (!guard.ok) return guard.response;
   const { caller } = guard;
 

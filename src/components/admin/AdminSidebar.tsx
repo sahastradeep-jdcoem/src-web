@@ -94,7 +94,10 @@ export function AdminSidebar() {
           {ADMIN_NAV.filter((item) => {
             if (isOwner) return true;
             if (!adminAccess || adminAccess.active === false) return false;
-            if (item.ownerOnly) return hasAdminCapability(adminAccess, "all");
+            if (item.ownerOnly) return false;
+            if (item.href === "/admin") {
+              return adminAccess.role === "ADMIN" || adminAccess.accessLevel === "ADMIN";
+            }
             return adminRouteCapabilities(item.href).some((capability) => hasAdminCapability(adminAccess, capability));
           }).map((item) => {
             const isActive = pathname === item.href || (item.href !== "/admin" && pathname.startsWith(item.href + "/"));

@@ -167,7 +167,7 @@ export default function AdminRolesPage() {
     }
   }, [projectAccessDoc]);
 
-  const isAuthorizedAdmin = Boolean(isOwner || hasAdminCapability(user?.adminAccess, "all"));
+  const isAuthorizedAdmin = Boolean(isOwner);
 
   useEffect(() => {
     loadData();

@@ -32,7 +32,11 @@ export default function AdminLayout({
   const router = useRouter();
   const defaultRoute = getDefaultAdminRoute(adminAccess?.role);
   const routeAccess = adminRouteCapabilities(pathname);
-  const hasRouteAccess = isOwner || (Boolean(adminAccess?.active !== false && adminAccess?.role) && routeAccess.some((capability) => hasAdminCapability(adminAccess, capability)));
+  const isGlobalAdmin = isOwner || (adminAccess?.active !== false && (adminAccess?.role === "ADMIN" || adminAccess?.accessLevel === "ADMIN"));
+  const hasRouteAccess =
+    isOwner ||
+    (pathname === "/admin" && isGlobalAdmin) ||
+    (Boolean(adminAccess?.active !== false && adminAccess?.role) && routeAccess.some((capability) => hasAdminCapability(adminAccess, capability)));
 
   React.useEffect(() => {
     if (!isLoading && user && !isOwner && adminAccess && pathname === "/admin" && defaultRoute !== "/admin") {

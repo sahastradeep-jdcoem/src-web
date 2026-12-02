@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getAdminAuth, getAdminDb } from "@/lib/firebase/admin";
 import {
   ACCESS_CONTROL_COLLECTION,
-  requireAdmin,
+  requireOwner,
 } from "@/lib/rbac/authorization";
 import { writeAdminAuditLog } from "@/lib/rbac/auditLogger";
 import {
@@ -136,7 +136,7 @@ function buildFlattenedFields(doc: AccessControlDocument): AccessControlDocument
 }
 
 export async function GET(req: NextRequest) {
-  const guard = await requireAdmin(req);
+  const guard = await requireOwner(req);
   if (!guard.ok) return guard.response;
 
   const adminDb = getAdminDb();
@@ -150,7 +150,7 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
-  const guard = await requireAdmin(req);
+  const guard = await requireOwner(req);
   if (!guard.ok) return guard.response;
 
   const { caller } = guard;
