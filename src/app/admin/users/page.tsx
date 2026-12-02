@@ -65,6 +65,7 @@ import {
   type BtIdValidationResult
 } from "@/lib/departmentsStore";
 import { FACULTY_DESIGNATIONS, FACULTY_TITLES } from "@/components/auth/ProfileSetupModal";
+import { mutateAccessControlViaApi } from "@/lib/rbac/accessControlStore";
 const isOwnerUserRecord = (u?: Partial<RegisteredUserRecord> | null) =>
   Boolean(u && (u.role === "OWNER" || u.adminAccess?.role === "OWNER"));
 import { 
@@ -446,7 +447,7 @@ export default function AdminUsersPage() {
     };
   }, []);
 
-  const handleRoleToggle = (user: RegisteredUserRecord) => {
+  const handleRoleToggle = async (user: RegisteredUserRecord) => {
     const isFaculty = user.role === "FACULTY" || user.userType === "FACULTY";
     const isOwner = isOwnerUserRecord(user);
     const isAdmin = user.role === "COUNCIL_ADMIN";
@@ -466,7 +467,24 @@ export default function AdminUsersPage() {
     }
 
     changeUserRole(user.uid, newRole);
-    showNotice(`${actionName}: ${user.displayName || user.email}`);
+    try {
+      if (newRole === "COUNCIL_ADMIN") {
+        await mutateAccessControlViaApi({
+          operation: "GRANT_ASSIGNMENT",
+          targetIdentifier: user.uid,
+          role: "ADMIN",
+        });
+      } else {
+        await mutateAccessControlViaApi({
+          operation: "REVOKE_ASSIGNMENT",
+          targetIdentifier: user.uid,
+          role: isOwner ? "OWNER" : "ADMIN",
+        });
+      }
+      showNotice(`${actionName}: ${user.displayName || user.email}`);
+    } catch (err: any) {
+      showNotice(`Updated profile role, but /access_control sync failed: ${err?.message || "Unknown error"}`);
+    }
   };
 
   const handleReactivateUser = (user: RegisteredUserRecord) => {
