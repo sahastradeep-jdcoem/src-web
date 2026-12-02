@@ -68,10 +68,59 @@ import { FACULTY_DESIGNATIONS, FACULTY_TITLES } from "@/components/auth/ProfileS
 import {
   getAllAccessControlDocs,
   subscribeToAllAccessControlDocs,
+  mutateAccessControlViaApi,
 } from "@/lib/rbac/accessControlStore";
+import { ADMIN_ROLE_LABELS, type AdminAccessRole } from "@/lib/rbac/capabilities";
 import type { AccessControlDocument } from "@/types/rbac";
 const isOwnerUserRecord = (u?: Partial<RegisteredUserRecord> | null) =>
   Boolean(u && u.role === "OWNER");
+
+const FACULTY_ROLE_OPTIONS: Array<{
+  value: AdminAccessRole | "NONE";
+  label: string;
+  description: string;
+}> = [
+  {
+    value: "NONE",
+    label: "Standard Faculty (No Admin Access)",
+    description: "Verified faculty member with no administrative console permissions.",
+  },
+  {
+    value: "OWNER",
+    label: "Owner — Full Platform Control",
+    description: "Unrestricted access across all studio modules, RBAC, and break-glass controls.",
+  },
+  {
+    value: "ADMIN",
+    label: "Council Admin — Full Studio Access",
+    description: "Full operational access to events, users, registrations, payments, and content.",
+  },
+  {
+    value: "TREASURER",
+    label: "Treasurer",
+    description: "Manage payments, registrations, and inquiries.",
+  },
+  {
+    value: "PROTOCOL_OFFICER",
+    label: "Protocol Officer",
+    description: "Manage SRC operations and official communications.",
+  },
+  {
+    value: "CHIEF_EDITOR",
+    label: "Chief Editor",
+    description: "Manage gallery and editorial visual assets.",
+  },
+  {
+    value: "PUBLIC_RELATIONS_OFFICER",
+    label: "Public Relations Officer",
+    description: "Manage active users directory and inquiries.",
+  },
+  {
+    value: "EVENT_COORDINATOR",
+    label: "Event Coordinator",
+    description: "Manage events, registrations, and gatekeeper assignments.",
+  },
+];
 import { 
   School, 
   MapPin, 
@@ -97,6 +146,10 @@ export default function AdminUsersPage() {
   const [selectedUser, setSelectedUser] = useState<RegisteredUserRecord | null>(null);
   const [userToEdit, setUserToEdit] = useState<RegisteredUserRecord | null>(null);
   const [userToDelete, setUserToDelete] = useState<RegisteredUserRecord | null>(null);
+  const [facultyRoleTarget, setFacultyRoleTarget] = useState<RegisteredUserRecord | null>(null);
+  const [selectedFacultyRole, setSelectedFacultyRole] = useState<AdminAccessRole | "NONE">("NONE");
+  const [isUpdatingFacultyRole, setIsUpdatingFacultyRole] = useState(false);
+  const [facultyRoleError, setFacultyRoleError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [isSyncing, setIsSyncing] = useState(false);
 
@@ -155,6 +208,106 @@ export default function AdminUsersPage() {
     const updated = rejectFacultyUser(u.uid);
     setUsers(updated);
     showNotice(`Revoked faculty approval for ${u.displayName || u.email}.`);
+  };
+
+  const getFacultyAccessRole = (u: RegisteredUserRecord): AdminAccessRole | "NONE" => {
+    const ac = accessControlMap.get(u.uid);
+    if (ac?.active === true) {
+      const activeAssignment = (ac.assignments || []).find((a) => a.active === true && a.role !== "CLUB_OWNER");
+      if (activeAssignment?.role) return activeAssignment.role;
+      if (ac.accessLevel === "OWNER") return "OWNER";
+      if (ac.accessLevel === "ADMIN") return "ADMIN";
+    }
+    if (u.role === "OWNER") return "OWNER";
+    if (u.role === "COUNCIL_ADMIN") return "ADMIN";
+    return "NONE";
+  };
+
+  const openFacultyRoleModal = (u: RegisteredUserRecord) => {
+    setFacultyRoleTarget(u);
+    setSelectedFacultyRole(getFacultyAccessRole(u));
+    setFacultyRoleError(null);
+  };
+
+  const handleUpdateFacultyRoleLevel = async (
+    targetUser: RegisteredUserRecord,
+    nextRole: AdminAccessRole | "NONE"
+  ): Promise<boolean> => {
+    setIsUpdatingFacultyRole(true);
+    setFacultyRoleError(null);
+    try {
+      const existingAc = accessControlMap.get(targetUser.uid);
+      const hasOtherActiveAssignments = Boolean(
+        existingAc?.active &&
+          (existingAc.assignments || []).some((a) => a.active === true && a.role !== nextRole)
+      );
+
+      let latestAccessControl: AccessControlDocument | null | undefined = null;
+
+      if (nextRole === "NONE") {
+        if (existingAc?.active || (existingAc?.assignments || []).some((a) => a.active)) {
+          const res = await mutateAccessControlViaApi({
+            operation: "REVOKE_ASSIGNMENT",
+            targetIdentifier: targetUser.uid,
+          });
+          latestAccessControl = res.accessControl;
+        }
+        if (targetUser.role === "OWNER" || targetUser.role === "COUNCIL_ADMIN") {
+          const updated = changeUserRole(targetUser.uid, "FACULTY");
+          setUsers(updated);
+          if (selectedUser?.uid === targetUser.uid) {
+            setSelectedUser({ ...selectedUser, role: "FACULTY" });
+          }
+        }
+      } else {
+        if (hasOtherActiveAssignments) {
+          await mutateAccessControlViaApi({
+            operation: "REVOKE_ASSIGNMENT",
+            targetIdentifier: targetUser.uid,
+          });
+        }
+        const res = await mutateAccessControlViaApi({
+          operation: "GRANT_ASSIGNMENT",
+          targetIdentifier: targetUser.uid,
+          role: nextRole,
+        });
+        latestAccessControl = res.accessControl;
+        if (targetUser.role === "OWNER" || targetUser.role === "COUNCIL_ADMIN") {
+          const updated = changeUserRole(targetUser.uid, "FACULTY");
+          setUsers(updated);
+          if (selectedUser?.uid === targetUser.uid) {
+            setSelectedUser({ ...selectedUser, role: "FACULTY" });
+          }
+        }
+      }
+
+      if (latestAccessControl) {
+        setAccessControlMap((prev) => {
+          const next = new Map(prev);
+          next.set(targetUser.uid, latestAccessControl!);
+          return next;
+        });
+      } else {
+        const docs = await getAllAccessControlDocs();
+        const nextMap = new Map<string, AccessControlDocument>();
+        docs.forEach((d) => {
+          if (d?.uid) nextMap.set(d.uid, d);
+        });
+        setAccessControlMap(nextMap);
+      }
+
+      const roleLabel =
+        nextRole === "NONE" ? "Standard Faculty (No Admin Access)" : ADMIN_ROLE_LABELS[nextRole];
+      showNotice(`Updated role level for ${targetUser.displayName || targetUser.email} to ${roleLabel}.`);
+      return true;
+    } catch (err: any) {
+      const msg = err?.message || "Failed to update faculty role level.";
+      setFacultyRoleError(msg);
+      showNotice(msg);
+      return false;
+    } finally {
+      setIsUpdatingFacultyRole(false);
+    }
   };
 
   const [isAddUserOpen, setIsAddUserOpen] = useState(false);
@@ -1170,32 +1323,40 @@ export default function AdminUsersPage() {
                             <Badge variant="rose" size="sm">
                               DELETED ACCOUNT
                             </Badge>
-                          ) : (
-                            <Badge
-                              variant={
-                                isEffectiveOwner(u)
-                                  ? "purple"
+                          ) : (() => {
+                            const facultyRole = isFaculty ? getFacultyAccessRole(u) : "NONE";
+                            const hasPositionRole = isFaculty && facultyRole !== "NONE" && facultyRole !== "OWNER" && facultyRole !== "ADMIN";
+                            return (
+                              <Badge
+                                variant={
+                                  isEffectiveOwner(u)
+                                    ? "purple"
+                                    : isEffectiveCouncilAdmin(u)
+                                    ? "orange"
+                                    : hasPositionRole
+                                    ? "orange"
+                                    : isFaculty
+                                    ? "navy"
+                                    : isExternal
+                                    ? "success"
+                                    : "slate"
+                                }
+                                size="sm"
+                              >
+                                {isEffectiveOwner(u)
+                                  ? (isFaculty ? "Faculty (Owner)" : "Owner")
                                   : isEffectiveCouncilAdmin(u)
-                                  ? "orange"
+                                  ? (isFaculty ? "Faculty (Admin)" : "Admin")
+                                  : hasPositionRole
+                                  ? `Faculty (${ADMIN_ROLE_LABELS[facultyRole]})`
                                   : isFaculty
-                                  ? "navy"
+                                  ? "Faculty"
                                   : isExternal
-                                  ? "success"
-                                  : "slate"
-                              }
-                              size="sm"
-                            >
-                              {isEffectiveOwner(u)
-                                ? (isFaculty ? "Faculty (Owner)" : "Owner")
-                                : isEffectiveCouncilAdmin(u)
-                                ? (isFaculty ? "Faculty (Admin)" : "Admin")
-                                : isFaculty
-                                ? "Faculty"
-                                : isExternal
-                                ? "Other College"
-                                : "JDCOEM Student"}
-                            </Badge>
-                          )}
+                                  ? "Other College"
+                                  : "JDCOEM Student"}
+                              </Badge>
+                            );
+                          })()}
                           {!isDeleted && (() => {
                             const effectiveBadge = formatDesignationBadge((u.btId ? resolveDesignationByBtId(u.btId, u.displayName || u.name || undefined)?.designationBadge : null) || u.designationBadge);
                             if (!effectiveBadge) return null;
@@ -1343,25 +1504,55 @@ export default function AdminUsersPage() {
                                 <Edit3 className="w-3.5 h-3.5" />
                               </button>
 
-                              <a
-                                href="/admin/roles"
-                                className={`p-1.5 rounded-lg transition-colors cursor-pointer ${
-                                  u.role === "OWNER"
-                                    ? "bg-purple-50 hover:bg-purple-100 text-purple-700 border border-purple-200"
-                                    : u.role === "COUNCIL_ADMIN"
-                                    ? "bg-amber-50 hover:bg-amber-100 text-amber-700 border border-amber-200"
-                                    : "bg-slate-100 hover:bg-slate-200 text-slate-600"
-                                }`}
-                                title="Manage Administrative Access in Roles Console"
-                              >
-                                {u.role === "OWNER" ? (
-                                  <Crown className="w-3.5 h-3.5 text-purple-600" />
-                                ) : u.role === "COUNCIL_ADMIN" ? (
-                                  <ShieldCheck className="w-3.5 h-3.5 text-[#E78023]" />
-                                ) : (
-                                  <ShieldAlert className="w-3.5 h-3.5" />
-                                )}
-                              </a>
+                              {isFaculty ? (
+                                (() => {
+                                  const facultyRole = getFacultyAccessRole(u);
+                                  const isOwnerLvl = isEffectiveOwner(u);
+                                  const isAdminLvl = isEffectiveCouncilAdmin(u) || (facultyRole !== "NONE" && !isOwnerLvl);
+                                  return (
+                                    <button
+                                      type="button"
+                                      onClick={() => openFacultyRoleModal(u)}
+                                      className={`p-1.5 rounded-lg transition-colors cursor-pointer ${
+                                        isOwnerLvl
+                                          ? "bg-purple-50 hover:bg-purple-100 text-purple-700 border border-purple-200"
+                                          : isAdminLvl
+                                          ? "bg-amber-50 hover:bg-amber-100 text-amber-700 border border-amber-200"
+                                          : "bg-slate-100 hover:bg-slate-200 text-slate-600"
+                                      }`}
+                                      title="Manage Faculty Role Level"
+                                    >
+                                      {isOwnerLvl ? (
+                                        <Crown className="w-3.5 h-3.5 text-purple-600" />
+                                      ) : isAdminLvl ? (
+                                        <ShieldCheck className="w-3.5 h-3.5 text-[#E78023]" />
+                                      ) : (
+                                        <ShieldAlert className="w-3.5 h-3.5" />
+                                      )}
+                                    </button>
+                                  );
+                                })()
+                              ) : (
+                                <a
+                                  href="/admin/roles"
+                                  className={`p-1.5 rounded-lg transition-colors cursor-pointer ${
+                                    isEffectiveOwner(u)
+                                      ? "bg-purple-50 hover:bg-purple-100 text-purple-700 border border-purple-200"
+                                      : isEffectiveCouncilAdmin(u)
+                                      ? "bg-amber-50 hover:bg-amber-100 text-amber-700 border border-amber-200"
+                                      : "bg-slate-100 hover:bg-slate-200 text-slate-600"
+                                  }`}
+                                  title="Manage Administrative Access in Roles Console"
+                                >
+                                  {isEffectiveOwner(u) ? (
+                                    <Crown className="w-3.5 h-3.5 text-purple-600" />
+                                  ) : isEffectiveCouncilAdmin(u) ? (
+                                    <ShieldCheck className="w-3.5 h-3.5 text-[#E78023]" />
+                                  ) : (
+                                    <ShieldAlert className="w-3.5 h-3.5" />
+                                  )}
+                                </a>
+                              )}
 
                               <button
                                 onClick={() => setUserToDelete(u)}
@@ -1530,6 +1721,60 @@ export default function AdminUsersPage() {
                 </div>
               </div>
             )}
+
+            {/* FACULTY ROLE LEVEL MANAGEMENT CARD */}
+            {!selectedUser.isDeleted && (selectedUser.role === "FACULTY" || selectedUser.userType === "FACULTY" || Boolean(selectedUser.employeeId)) && (() => {
+              const currentFacultyRole = getFacultyAccessRole(selectedUser);
+              return (
+                <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-3">
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <div className="flex items-center gap-2">
+                      <ShieldCheck className="w-4 h-4 text-[#17458F]" />
+                      <span className="text-xs font-bold text-slate-900">Administrative Role Level</span>
+                    </div>
+                    <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold uppercase tracking-wider ${
+                      currentFacultyRole === "OWNER"
+                        ? "bg-purple-100 text-purple-800 border border-purple-200"
+                        : currentFacultyRole === "NONE"
+                        ? "bg-slate-200 text-slate-700"
+                        : "bg-amber-100 text-amber-800 border border-amber-200"
+                    }`}>
+                      {currentFacultyRole === "NONE" ? "Standard Faculty" : ADMIN_ROLE_LABELS[currentFacultyRole]}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-slate-600">
+                    Directly grant, change, or revoke administrative console access for this faculty member.
+                  </p>
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <select
+                      value={currentFacultyRole}
+                      disabled={isUpdatingFacultyRole}
+                      onChange={async (e) => {
+                        const nextRole = e.target.value as AdminAccessRole | "NONE";
+                        if (nextRole === currentFacultyRole) return;
+                        await handleUpdateFacultyRoleLevel(selectedUser, nextRole);
+                      }}
+                      className="flex-1 min-w-[220px] px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-900 focus:outline-none focus:border-[#17458F] cursor-pointer disabled:opacity-60"
+                    >
+                      {FACULTY_ROLE_OPTIONS.map((opt) => (
+                        <option key={opt.value} value={opt.value}>
+                          {opt.label}
+                        </option>
+                      ))}
+                    </select>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => openFacultyRoleModal(selectedUser)}
+                      className="text-xs font-bold border-slate-200 text-slate-700 hover:bg-white cursor-pointer"
+                    >
+                      Role Details
+                    </Button>
+                  </div>
+                </div>
+              );
+            })()}
 
             {/* Flagged Student BT ID Alert Callout */}
             {!isExternalUser(selectedUser) &&
@@ -2546,6 +2791,117 @@ export default function AdminUsersPage() {
               </Button>
             </div>
           </form>
+        </Modal>
+      )}
+
+      {/* Modal: Manage Faculty Role Level */}
+      {facultyRoleTarget && (
+        <Modal
+          isOpen={!!facultyRoleTarget}
+          onClose={() => {
+            if (!isUpdatingFacultyRole) setFacultyRoleTarget(null);
+          }}
+          title="Manage Faculty Role Level"
+          subtitle={`${facultyRoleTarget.displayName || "Faculty Member"} • ${facultyRoleTarget.email}`}
+          maxWidth="md"
+        >
+          <div className="space-y-4 pt-2">
+            <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 flex items-center justify-between gap-3">
+              <div>
+                <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Current Access Level</p>
+                <p className="text-sm font-bold text-slate-900 mt-0.5">
+                  {(() => {
+                    const r = getFacultyAccessRole(facultyRoleTarget);
+                    return r === "NONE" ? "Standard Faculty (No Admin Access)" : ADMIN_ROLE_LABELS[r];
+                  })()}
+                </p>
+              </div>
+              <Badge
+                variant={
+                  getFacultyAccessRole(facultyRoleTarget) === "OWNER"
+                    ? "purple"
+                    : getFacultyAccessRole(facultyRoleTarget) === "NONE"
+                    ? "navy"
+                    : "orange"
+                }
+                size="sm"
+              >
+                {(() => {
+                  const r = getFacultyAccessRole(facultyRoleTarget);
+                  return r === "NONE" ? "Faculty" : ADMIN_ROLE_LABELS[r];
+                })()}
+              </Badge>
+            </div>
+
+            <div className="space-y-2">
+              <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-600">
+                Select Role Level
+              </label>
+              <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
+                {FACULTY_ROLE_OPTIONS.map((opt) => {
+                  const isSelected = selectedFacultyRole === opt.value;
+                  return (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      disabled={isUpdatingFacultyRole}
+                      onClick={() => setSelectedFacultyRole(opt.value)}
+                      className={`w-full text-left p-3 rounded-xl border transition-all cursor-pointer ${
+                        isSelected
+                          ? "border-[#17458F] bg-blue-50/70 ring-1 ring-[#17458F]/30"
+                          : "border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50"
+                      } disabled:opacity-60`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-bold text-slate-900">{opt.label}</span>
+                        {isSelected && <CheckCircle2 className="w-4 h-4 text-[#17458F] shrink-0" />}
+                      </div>
+                      <p className="text-[11px] text-slate-500 mt-0.5">{opt.description}</p>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {facultyRoleError && (
+              <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-medium flex items-start gap-2">
+                <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                <span>{facultyRoleError}</span>
+              </div>
+            )}
+
+            <div className="flex items-center justify-between gap-3 pt-4 border-t border-slate-100 flex-wrap">
+              <a
+                href="/admin/roles"
+                className="text-xs font-semibold text-[#17458F] hover:underline"
+              >
+                Open Full Roles Console →
+              </a>
+              <div className="flex items-center gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={isUpdatingFacultyRole}
+                  onClick={() => setFacultyRoleTarget(null)}
+                >
+                  Cancel
+                </Button>
+                <Button
+                  type="button"
+                  variant="primary"
+                  size="sm"
+                  disabled={isUpdatingFacultyRole || selectedFacultyRole === getFacultyAccessRole(facultyRoleTarget)}
+                  onClick={async () => {
+                    const ok = await handleUpdateFacultyRoleLevel(facultyRoleTarget, selectedFacultyRole);
+                    if (ok) setFacultyRoleTarget(null);
+                  }}
+                >
+                  {isUpdatingFacultyRole ? "Updating..." : "Save Role Level"}
+                </Button>
+              </div>
+            </div>
+          </div>
         </Modal>
       )}
 
