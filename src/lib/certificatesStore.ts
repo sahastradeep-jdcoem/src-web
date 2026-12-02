@@ -12,6 +12,7 @@ import {
   onSnapshot,
   writeBatch,
   limit,
+  documentId,
 } from "firebase/firestore";
 import { db } from "@/lib/firebase/config";
 import {
@@ -135,18 +136,51 @@ export function compactCertificateForRegistry(cert: CertificateRecord): Certific
 }
 
 /**
+ * Fetch any legacy partitioned certificate backups stored as site_content/cert_{certId}
+ */
+async function getPartitionedCertBackupsFromSiteContent(): Promise<CertificateRecord[]> {
+  if (!db) return [];
+  try {
+    const colRef = collection(db, "site_content");
+    const q = query(colRef, where(documentId(), ">=", "cert_"), where(documentId(), "<", "cert_\uf8ff"));
+    const snap = await getDocs(q);
+    const list: CertificateRecord[] = [];
+    snap.forEach((docSnap) => {
+      if (docSnap.id.startsWith("cert_logo_")) return;
+      const payload = docSnap.data()?.payload as CertificateRecord | undefined;
+      if (payload && payload.id && payload.id !== "preview-cert" && payload.certificateNumber) {
+        list.push(payload);
+      }
+    });
+    return list;
+  } catch (err) {
+    console.warn("Partitioned site_content cert backup fetch notice:", err);
+    return [];
+  }
+}
+
+/**
  * Fetch all issued certificates from Firestore (with dual-store & local fallback)
  */
 export async function getAllCertificatesFromFirestore(): Promise<CertificateRecord[]> {
   try {
     const map = new Map<string, CertificateRecord>();
 
-    const [directRes, registryRes] = await Promise.allSettled([
+    const [directRes, registryRes, partitionedRes] = await Promise.allSettled([
       db
         ? getDocs(query(collection(db, CERTIFICATES_COLLECTION), orderBy("issuedAt", "desc"), limit(1000)))
         : Promise.resolve(null),
       getSiteContentFromFirestore<CertificateRecord[]>(REGISTRY_DOC_ID),
+      getPartitionedCertBackupsFromSiteContent(),
     ]);
+
+    if (partitionedRes.status === "fulfilled" && Array.isArray(partitionedRes.value)) {
+      partitionedRes.value.forEach((c) => {
+        if (c && c.id && c.id !== "preview-cert") {
+          map.set(c.id, c);
+        }
+      });
+    }
 
     if (registryRes.status === "fulfilled" && Array.isArray(registryRes.value)) {
       registryRes.value.forEach((c) => {
@@ -799,10 +833,14 @@ export function subscribeToCertificates(
 
   let latestDirectList: CertificateRecord[] = [];
   let latestRegistryList: CertificateRecord[] = [];
+  let latestPartitionedList: CertificateRecord[] = [];
   let hasRegistryLoaded = false;
 
   const emitMerged = (fromServerSnapshot: boolean) => {
     const map = new Map<string, CertificateRecord>();
+    latestPartitionedList.forEach((c) => {
+      if (c && c.id && c.id !== "preview-cert") map.set(c.id, c);
+    });
     latestRegistryList.forEach((c) => {
       if (c && c.id && c.id !== "preview-cert") map.set(c.id, c);
     });
@@ -820,11 +858,19 @@ export function subscribeToCertificates(
     callback(merged);
   };
 
-  getSiteContentFromFirestore<CertificateRecord[]>(REGISTRY_DOC_ID)
-    .then((remote) => {
+  Promise.allSettled([
+    getSiteContentFromFirestore<CertificateRecord[]>(REGISTRY_DOC_ID),
+    getPartitionedCertBackupsFromSiteContent(),
+  ])
+    .then(([regRes, partRes]) => {
       hasRegistryLoaded = true;
-      if (Array.isArray(remote)) {
-        latestRegistryList = remote.filter((c) => c && c.id !== "preview-cert");
+      if (regRes.status === "fulfilled" && Array.isArray(regRes.value)) {
+        latestRegistryList = regRes.value.filter((c) => c && c.id !== "preview-cert");
+      }
+      if (partRes.status === "fulfilled" && Array.isArray(partRes.value)) {
+        latestPartitionedList = partRes.value;
+      }
+      if (latestRegistryList.length > 0 || latestPartitionedList.length > 0) {
         emitMerged(false);
       }
     })
@@ -894,9 +940,11 @@ export function subscribeToEventCertificates(
   const idMap = new Map<string, CertificateRecord>();
   const slugMap = new Map<string, CertificateRecord>();
   const registryMap = new Map<string, CertificateRecord>();
+  const partitionedMap = new Map<string, CertificateRecord>();
 
   const emitMerged = () => {
     const merged = new Map<string, CertificateRecord>();
+    partitionedMap.forEach((v, k) => merged.set(k, v));
     registryMap.forEach((v, k) => merged.set(k, v));
     idMap.forEach((v, k) => merged.set(k, v));
     slugMap.forEach((v, k) => merged.set(k, v));
@@ -906,11 +954,14 @@ export function subscribeToEventCertificates(
     callback(list);
   };
 
-  getSiteContentFromFirestore<CertificateRecord[]>(REGISTRY_DOC_ID)
-    .then((remote) => {
-      if (Array.isArray(remote)) {
+  Promise.allSettled([
+    getSiteContentFromFirestore<CertificateRecord[]>(REGISTRY_DOC_ID),
+    getPartitionedCertBackupsFromSiteContent(),
+  ])
+    .then(([regRes, partRes]) => {
+      if (regRes.status === "fulfilled" && Array.isArray(regRes.value)) {
         registryMap.clear();
-        remote.forEach((c) => {
+        regRes.value.forEach((c) => {
           if (!c || c.id === "preview-cert") return;
           const matchesEvent =
             (cleanId && (c.eventId === cleanId || c.eventSlug === cleanId)) ||
@@ -919,6 +970,19 @@ export function subscribeToEventCertificates(
             registryMap.set(c.id, c);
           }
         });
+      }
+      if (partRes.status === "fulfilled" && Array.isArray(partRes.value)) {
+        partitionedMap.clear();
+        partRes.value.forEach((c) => {
+          const matchesEvent =
+            (cleanId && (c.eventId === cleanId || c.eventSlug === cleanId)) ||
+            (cleanSlug && (c.eventSlug === cleanSlug || c.eventId === cleanSlug));
+          if (matchesEvent) {
+            partitionedMap.set(c.id, c);
+          }
+        });
+      }
+      if (registryMap.size > 0 || partitionedMap.size > 0) {
         emitMerged();
       }
     })
