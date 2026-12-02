@@ -32,8 +32,9 @@ import {
   getAllAccessControlDocs,
   subscribeToAllAccessControlDocs,
   mutateAccessControlViaApi,
+  getRecentAuditLogs,
 } from "@/lib/rbac/accessControlStore";
-import { toAdminAccessAssignment } from "@/types/rbac";
+import { toAdminAccessAssignment, type AdminAuditLogEntry } from "@/types/rbac";
 import { 
   getStoredClubs, 
   getClubLeaders, 
@@ -82,6 +83,7 @@ export default function AdminRolesPage() {
   const [clubs, setClubs] = useState<ClubItem[]>(() => getStoredClubs());
   const [officers, setOfficers] = useState<TeamMember[]>([]);
   const [registeredUsers, setRegisteredUsers] = useState<UserProfile[]>([]);
+  const [auditLogs, setAuditLogs] = useState<AdminAuditLogEntry[]>([]);
   const [asyncNames, setAsyncNames] = useState<Record<string, string>>({});
   
   // Editable BT ID overrides mapped by slot key
@@ -98,13 +100,14 @@ export default function AdminRolesPage() {
   // Load latest data from Firestore and stores
   const loadData = useCallback(async () => {
     try {
-      const [remoteClubs, remoteCouncil, remoteHosting, remoteSpokespersons, remoteAssignments, remoteUsers] = await Promise.all([
+      const [remoteClubs, remoteCouncil, remoteHosting, remoteSpokespersons, remoteAssignments, remoteUsers, remoteAuditLogs] = await Promise.all([
         syncClubsFromFirestore(),
         syncCouncilMembersFromFirestore(),
         syncHostingCommitteeFromFirestore(),
         syncSpokespersonsFromFirestore(),
         getAllAccessControlDocs(),
         getAllUsersFromFirestore(),
+        getRecentAuditLogs(30),
       ]);
 
       if (remoteClubs && remoteClubs.length > 0) setClubs(remoteClubs);
@@ -123,6 +126,7 @@ export default function AdminRolesPage() {
         setAssignments(projected);
       }
       if (remoteUsers && remoteUsers.length > 0) setRegisteredUsers(remoteUsers);
+      if (Array.isArray(remoteAuditLogs)) setAuditLogs(remoteAuditLogs);
     } catch {
       setNotice({ message: "Notice: Synchronizing latest administrative datasets from Firestore.", type: "info" });
     }
@@ -1338,6 +1342,66 @@ export default function AdminRolesPage() {
           {assignments.length === 0 && (
             <div className="p-8 text-center text-xs text-slate-500">
               No active assignments recorded. Use &ldquo;Grant Detected Tenure Access&rdquo; to provision appointees.
+            </div>
+          )}
+        </div>
+      </section>
+
+      {/* SECTION 5: IMMUTABLE ADMINISTRATIVE AUDIT LOGS */}
+      <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-xs space-y-4">
+        <div className="flex items-center justify-between">
+          <div>
+            <h2 className="font-heading text-lg font-extrabold text-slate-900">
+              Administrative Audit History
+            </h2>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Append-only server-recorded ledger of role grants, revocations, club changes, and tenure switches.
+            </p>
+          </div>
+          <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-bold text-slate-700 border border-slate-200">
+            {auditLogs.length} Recent Events
+          </span>
+        </div>
+
+        <div className="divide-y divide-slate-100 overflow-hidden rounded-2xl border border-slate-200 bg-slate-50">
+          {auditLogs.map((log, idx) => (
+            <div key={log.id || `${log.timestamp}-${idx}`} className="flex flex-wrap items-center justify-between gap-3 bg-white p-4">
+              <div className="space-y-0.5">
+                <div className="flex flex-wrap items-center gap-2">
+                  <Badge
+                    variant={
+                      log.action.includes("REVOKED") || log.action.includes("REMOVED") || log.action.includes("DEMOTED") || log.action.includes("DEACTIVATED")
+                        ? "rose"
+                        : "success"
+                    }
+                    size="sm"
+                  >
+                    {log.action}
+                  </Badge>
+                  <span className="text-xs font-bold text-slate-800">
+                    {log.targetEmail || log.targetUid}
+                  </span>
+                  {Boolean((log.metadata as any)?.role) && (
+                    <Badge variant="navy" size="sm">
+                      {String((log.metadata as any).role)}
+                    </Badge>
+                  )}
+                </div>
+                <p className="text-[11px] text-slate-500">
+                  By <span className="font-semibold text-slate-700">{log.actorEmail || log.actorUid}</span>
+                  {" • "}
+                  {new Date(log.timestamp).toLocaleString()}
+                </p>
+              </div>
+              <span className="font-mono text-[10px] text-slate-400">
+                {log.requestSource}
+              </span>
+            </div>
+          ))}
+
+          {auditLogs.length === 0 && (
+            <div className="p-8 text-center text-xs text-slate-500">
+              No audit log entries recorded yet. Future role grants, revocations, and tenure switches will appear here automatically.
             </div>
           )}
         </div>
