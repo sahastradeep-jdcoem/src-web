@@ -14,7 +14,8 @@ import {
   limit,
   documentId,
 } from "firebase/firestore";
-import { db } from "@/lib/firebase/config";
+import { db, auth } from "@/lib/firebase/config";
+import { onAuthStateChanged } from "firebase/auth";
 import {
   CertificateRecord,
   CertificateSettings,
@@ -451,54 +452,81 @@ export function subscribeToStudentCertificates(
     .catch(() => {});
 
   const unsubs: (() => void)[] = [];
+  let isDisposed = false;
+  let attachUnsub: (() => void) | null = null;
 
-  if (normEmail) {
-    const qEmail = query(colRef, where("recipientEmail", "==", normEmail), limit(50));
-    unsubs.push(
-      onSnapshot(
-        qEmail,
-        (snapshot) => {
-          emailMap.clear();
-          snapshot.forEach((docSnap) => {
-            const cert = docSnap.data() as CertificateRecord;
-            if (cert.id !== "preview-cert" && cert.status === "PUBLISHED") {
-              emailMap.set(cert.id, cert);
-            }
-          });
-          mergeAndNotify();
-        },
-        (error) => {
-          console.warn("Certificates email subscription warning:", error);
-          getStudentCertificatesFromFirestore(normEmail, normBtId).then(callback);
-        }
-      )
-    );
-  }
+  const attachFirestoreListeners = () => {
+    if (attachUnsub) {
+      attachUnsub();
+      attachUnsub = null;
+    }
+    const localUnsubs: (() => void)[] = [];
 
-  if (normBtId) {
-    const qBtId = query(colRef, where("recipientBtId", "==", normBtId), limit(50));
+    if (normEmail) {
+      const qEmail = query(colRef, where("recipientEmail", "==", normEmail), limit(50));
+      localUnsubs.push(
+        onSnapshot(
+          qEmail,
+          (snapshot) => {
+            emailMap.clear();
+            snapshot.forEach((docSnap) => {
+              const cert = docSnap.data() as CertificateRecord;
+              if (cert.id !== "preview-cert" && cert.status === "PUBLISHED") {
+                emailMap.set(cert.id, cert);
+              }
+            });
+            mergeAndNotify();
+          },
+          (error) => {
+            console.warn("Certificates email subscription warning:", error);
+            getStudentCertificatesFromFirestore(normEmail, normBtId).then(callback);
+          }
+        )
+      );
+    }
+
+    if (normBtId) {
+      const qBtId = query(colRef, where("recipientBtId", "==", normBtId), limit(50));
+      localUnsubs.push(
+        onSnapshot(
+          qBtId,
+          (snapshot) => {
+            btIdMap.clear();
+            snapshot.forEach((docSnap) => {
+              const cert = docSnap.data() as CertificateRecord;
+              if (cert.id !== "preview-cert" && cert.status === "PUBLISHED") {
+                btIdMap.set(cert.id, cert);
+              }
+            });
+            mergeAndNotify();
+          },
+          (error) => {
+            console.warn("Certificates BT ID subscription warning:", error);
+            getStudentCertificatesFromFirestore(normEmail, normBtId).then(callback);
+          }
+        )
+      );
+    }
+
+    attachUnsub = () => localUnsubs.forEach((u) => u());
+  };
+
+  if (auth) {
     unsubs.push(
-      onSnapshot(
-        qBtId,
-        (snapshot) => {
-          btIdMap.clear();
-          snapshot.forEach((docSnap) => {
-            const cert = docSnap.data() as CertificateRecord;
-            if (cert.id !== "preview-cert" && cert.status === "PUBLISHED") {
-              btIdMap.set(cert.id, cert);
-            }
-          });
-          mergeAndNotify();
-        },
-        (error) => {
-          console.warn("Certificates BT ID subscription warning:", error);
-          getStudentCertificatesFromFirestore(normEmail, normBtId).then(callback);
+      onAuthStateChanged(auth, (fbUser) => {
+        if (isDisposed) return;
+        if (fbUser) {
+          attachFirestoreListeners();
         }
-      )
+      })
     );
+  } else {
+    attachFirestoreListeners();
   }
 
   return () => {
+    isDisposed = true;
+    if (attachUnsub) attachUnsub();
     unsubs.forEach((u) => u());
   };
 }
@@ -984,30 +1012,59 @@ export function subscribeToCertificates(
   const colRef = collection(db, CERTIFICATES_COLLECTION);
   const q = query(colRef, limit(1000));
 
-  return onSnapshot(
-    q,
-    (snapshot) => {
-      const list: CertificateRecord[] = [];
-      snapshot.forEach((docSnap) => {
-        const data = docSnap.data() as CertificateRecord;
-        if (data && data.id !== "preview-cert") {
-          list.push(data);
-        }
-      });
-      latestDirectList = list;
-      emitMerged(!snapshot.metadata.fromCache);
-    },
-    (error) => {
-      console.warn("Certificates stream error, falling back to site_content registry:", error);
-      getSiteContentFromFirestore<CertificateRecord[]>(REGISTRY_DOC_ID).then((remote) => {
-        hasRegistryLoaded = true;
-        if (remote && Array.isArray(remote)) {
-          latestRegistryList = remote.filter((c) => c && c.id !== "preview-cert");
-          emitMerged(false);
-        }
-      });
+  let isDisposed = false;
+  let snapshotUnsub: (() => void) | null = null;
+
+  const attachSnapshot = () => {
+    if (snapshotUnsub) {
+      snapshotUnsub();
+      snapshotUnsub = null;
     }
-  );
+    snapshotUnsub = onSnapshot(
+      q,
+      (snapshot) => {
+        const list: CertificateRecord[] = [];
+        snapshot.forEach((docSnap) => {
+          const data = docSnap.data() as CertificateRecord;
+          if (data && data.id !== "preview-cert") {
+            list.push(data);
+          }
+        });
+        latestDirectList = list;
+        emitMerged(!snapshot.metadata.fromCache);
+      },
+      (error) => {
+        console.warn("Certificates stream error, falling back to site_content registry:", error);
+        getSiteContentFromFirestore<CertificateRecord[]>(REGISTRY_DOC_ID).then((remote) => {
+          hasRegistryLoaded = true;
+          if (remote && Array.isArray(remote)) {
+            latestRegistryList = remote.filter((c) => c && c.id !== "preview-cert");
+            emitMerged(false);
+          }
+        });
+      }
+    );
+  };
+
+  if (auth) {
+    const authUnsub = onAuthStateChanged(auth, (fbUser) => {
+      if (isDisposed) return;
+      if (fbUser) {
+        attachSnapshot();
+      }
+    });
+    return () => {
+      isDisposed = true;
+      authUnsub();
+      if (snapshotUnsub) snapshotUnsub();
+    };
+  }
+
+  attachSnapshot();
+  return () => {
+    isDisposed = true;
+    if (snapshotUnsub) snapshotUnsub();
+  };
 }
 
 /**
@@ -1091,54 +1148,81 @@ export function subscribeToEventCertificates(
     })
     .catch(() => {});
 
-  const unsubs: (() => void)[] = [];
+  let isDisposed = false;
+  let attachUnsub: (() => void) | null = null;
 
-  if (cleanId) {
-    const qId = query(colRef, where("eventId", "==", cleanId));
-    unsubs.push(
-      onSnapshot(
-        qId,
-        (snapshot) => {
-          idMap.clear();
-          snapshot.forEach((docSnap) => {
-            const data = docSnap.data() as CertificateRecord;
-            if (data && data.id !== "preview-cert") {
-              idMap.set(data.id, data);
-            }
-          });
-          emitMerged();
-        },
-        (err) => {
-          console.warn("Event certificates (eventId) stream notice:", err);
-        }
-      )
-    );
+  const attachEventListeners = () => {
+    if (attachUnsub) {
+      attachUnsub();
+      attachUnsub = null;
+    }
+    const localUnsubs: (() => void)[] = [];
+
+    if (cleanId) {
+      const qId = query(colRef, where("eventId", "==", cleanId));
+      localUnsubs.push(
+        onSnapshot(
+          qId,
+          (snapshot) => {
+            idMap.clear();
+            snapshot.forEach((docSnap) => {
+              const data = docSnap.data() as CertificateRecord;
+              if (data && data.id !== "preview-cert") {
+                idMap.set(data.id, data);
+              }
+            });
+            emitMerged();
+          },
+          (err) => {
+            console.warn("Event certificates (eventId) stream notice:", err);
+          }
+        )
+      );
+    }
+
+    if (cleanSlug && cleanSlug !== cleanId) {
+      const qSlug = query(colRef, where("eventSlug", "==", cleanSlug));
+      localUnsubs.push(
+        onSnapshot(
+          qSlug,
+          (snapshot) => {
+            slugMap.clear();
+            snapshot.forEach((docSnap) => {
+              const data = docSnap.data() as CertificateRecord;
+              if (data && data.id !== "preview-cert") {
+                slugMap.set(data.id, data);
+              }
+            });
+            emitMerged();
+          },
+          (err) => {
+            console.warn("Event certificates (eventSlug) stream notice:", err);
+          }
+        )
+      );
+    }
+
+    attachUnsub = () => localUnsubs.forEach((u) => u());
+  };
+
+  if (auth) {
+    const authUnsub = onAuthStateChanged(auth, (fbUser) => {
+      if (isDisposed) return;
+      if (fbUser) {
+        attachEventListeners();
+      }
+    });
+    return () => {
+      isDisposed = true;
+      authUnsub();
+      if (attachUnsub) attachUnsub();
+    };
   }
 
-  if (cleanSlug && cleanSlug !== cleanId) {
-    const qSlug = query(colRef, where("eventSlug", "==", cleanSlug));
-    unsubs.push(
-      onSnapshot(
-        qSlug,
-        (snapshot) => {
-          slugMap.clear();
-          snapshot.forEach((docSnap) => {
-            const data = docSnap.data() as CertificateRecord;
-            if (data && data.id !== "preview-cert") {
-              slugMap.set(data.id, data);
-            }
-          });
-          emitMerged();
-        },
-        (err) => {
-          console.warn("Event certificates (eventSlug) stream notice:", err);
-        }
-      )
-    );
-  }
-
+  attachEventListeners();
   return () => {
-    unsubs.forEach((u) => u());
+    isDisposed = true;
+    if (attachUnsub) attachUnsub();
   };
 }
 
