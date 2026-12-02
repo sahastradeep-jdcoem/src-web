@@ -17,17 +17,19 @@ import {
 } from "firebase/auth";
 import { auth } from "@/lib/firebase/config";
 import { 
-  checkIsAdminInFirestore, 
   getUserProfileFromFirestore, 
   saveUserProfileToFirestore,
   deleteUserProfileFromFirestore,
   findUserByEmailInFirestore,
-  getAdminAccessFromFirestore,
-  subscribeToAdminAccessForUser,
   findBtIdByEmailInRosters
 } from "@/lib/firebase/firestore";
+import {
+  getAccessControlForUid,
+  checkBreakGlassOwnerDoc,
+  subscribeToAccessControlForUid,
+} from "@/lib/rbac/accessControlStore";
 import { UserProfile, AuthUser, AuthContextType } from "@/types/auth";
-import { AdminAccessAssignment, isOwnerEmail } from "@/types/rbac";
+import { AdminAccessAssignment, toAdminAccessAssignment } from "@/types/rbac";
 import { 
   saveRegisteredUser, 
   getStoredUsers, 
@@ -216,62 +218,40 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           : (storedProfile?.btId !== undefined ? storedProfile.btId : (localProfile?.btId || registeredUser?.btId || rosterBt || ""));
         const cleanBt = resolvedBtId ? resolvedBtId.trim().toUpperCase() : "";
 
-        const isOwner = isOwnerEmail(fbUser.email) ||
-          storedProfile?.role === "OWNER" ||
-          storedProfile?.adminAccess?.role === "OWNER" ||
-          localProfile?.role === "OWNER" ||
-          localProfile?.adminAccess?.role === "OWNER" ||
-          registeredUser?.role === "OWNER" ||
-          registeredUser?.adminAccess?.role === "OWNER";
-
-        const isAdminUser = await checkIsAdminInFirestore(fbUser.email || "", fbUser.uid);
-        const firestoreAdminAccess = await getAdminAccessFromFirestore(fbUser.uid, cleanBt, fbUser.email);
-        const adminAccess: AdminAccessAssignment | null = firestoreAdminAccess || (isOwner || isAdminUser
+        // Resolve authorization strictly from /access_control/{uid} or server-provisioned /breakglass_owners/{email}
+        const [accessControlDoc, isBreakGlassOwner] = await Promise.all([
+          getAccessControlForUid(fbUser.uid),
+          checkBreakGlassOwnerDoc(fbUser.email),
+        ]);
+        const projectedAccess = toAdminAccessAssignment(accessControlDoc);
+        const adminAccess: AdminAccessAssignment | null = projectedAccess || (isBreakGlassOwner
           ? {
               uid: fbUser.uid,
               btId: cleanBt,
               email: fbUser.email || undefined,
               role: "OWNER",
+              accessLevel: "OWNER",
               active: true,
-              grantedBy: "system",
+              isBreakGlassOwner: true,
+              grantedBy: "breakglass",
               grantedAt: new Date(0).toISOString(),
               updatedAt: new Date().toISOString(),
             }
           : null);
 
-        // Dynamic council/club roster resolution is authoritative for users with a BT ID.
+        // Dynamic council/club roster resolution is authoritative for display badges only (never grants auth).
         const targetName = storedProfile?.displayName || storedProfile?.name || localProfile?.displayName || localProfile?.name || registeredUser?.name || fbUser.displayName || fbUser.email;
         const designationInfo = cleanBt ? resolveDesignationByBtId(cleanBt, targetName || undefined) : null;
 
-        // Scoped RBAC roles (CLUB_OWNER, TREASURER, EVENT_COORDINATOR, etc.) must NOT elevate users/{uid}.role to COUNCIL_ADMIN
-        const isScopedNonAdminRole = Boolean(
-          adminAccess?.active !== false &&
-          adminAccess?.role &&
-          adminAccess.role !== "OWNER"
-        );
-
-        const isAppointedOrHardcodedAdmin =
-          isOwner ||
-          (!isScopedNonAdminRole && (
-            isAdminUser ||
-            storedProfile?.role === "COUNCIL_ADMIN" ||
-            storedProfile?.role === "OWNER" ||
-            localProfile?.role === "COUNCIL_ADMIN" ||
-            localProfile?.role === "OWNER" ||
-            registeredUser?.role === "COUNCIL_ADMIN" ||
-            registeredUser?.role === "OWNER"
-          ));
+        const isResolvedOwner = Boolean(adminAccess?.active && (adminAccess.role === "OWNER" || adminAccess.accessLevel === "OWNER"));
+        const isResolvedGlobalAdmin = Boolean(adminAccess?.active && (adminAccess.role === "ADMIN" || adminAccess.accessLevel === "ADMIN"));
 
         const assignedRole: "STUDENT" | "COUNCIL_ADMIN" | "FACULTY" | "GUEST" | "OWNER" =
-          (isOwner || adminAccess?.role === "OWNER" || (!isScopedNonAdminRole && (storedProfile?.role === "OWNER" || registeredUser?.role === "OWNER")))
+          isResolvedOwner
             ? "OWNER"
-            : isAppointedOrHardcodedAdmin
+            : isResolvedGlobalAdmin
             ? "COUNCIL_ADMIN"
-            : (isExplicitFaculty ? "FACULTY" : (
-                isScopedNonAdminRole
-                  ? (storedProfile?.role === "FACULTY" || localProfile?.role === "FACULTY" || registeredUser?.role === "FACULTY" ? "FACULTY" : "STUDENT")
-                  : (storedProfile?.role || localProfile?.role || registeredUser?.role || "STUDENT")
-              ));
+            : (isExplicitFaculty ? "FACULTY" : "STUDENT");
 
         // Priority: Live roster resolution > non-student stored badge > fallback
         const rawBadge = storedProfile?.designationBadge || localProfile?.designationBadge || registeredUser?.designationBadge;
@@ -428,34 +408,45 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   useEffect(() => {
-    if (!isAuthReady || !isFirebaseAuthenticated) return;
-    if (!user?.uid && !user?.btId && !user?.email) return;
-    const unsubscribe = subscribeToAdminAccessForUser(user?.uid || "", user?.btId, (assignment) => {
+    if (!isAuthReady || !isFirebaseAuthenticated || !user?.uid) return;
+    const unsubscribe = subscribeToAccessControlForUid(user.uid, async (accessDoc) => {
+      const projected = toAdminAccessAssignment(accessDoc);
+      const isBreakGlass = !projected && user.email ? await checkBreakGlassOwnerDoc(user.email) : false;
+
       setUser((current) => {
         if (!current) return current;
-        const isCurrentOwner = isOwnerEmail(current.email) || current.adminAccess?.role === "OWNER";
-        // Preserve synthetic owner admin access if Firestore has no overriding document
-        const effectiveAccess = assignment || (isCurrentOwner ? (current.adminAccess || {
-          uid: current.uid,
-          btId: current.btId || "",
-          role: "OWNER",
-          active: true,
-          grantedBy: "system",
-          grantedAt: new Date(0).toISOString(),
-          updatedAt: new Date().toISOString(),
-        }) : undefined);
+        const effectiveAccess: AdminAccessAssignment | undefined = projected || (isBreakGlass
+          ? {
+              uid: current.uid,
+              btId: current.btId || "",
+              email: current.email || undefined,
+              role: "OWNER",
+              accessLevel: "OWNER",
+              active: true,
+              isBreakGlassOwner: true,
+              grantedBy: "breakglass",
+              grantedAt: new Date(0).toISOString(),
+              updatedAt: new Date().toISOString(),
+            }
+          : undefined);
 
-        const revokedManagedAccess = !assignment && current.adminAccessManaged && !isOwnerEmail(current.email);
+        const nextRole: AuthUser["role"] =
+          effectiveAccess?.active && (effectiveAccess.role === "OWNER" || effectiveAccess.accessLevel === "OWNER")
+            ? "OWNER"
+            : effectiveAccess?.active && (effectiveAccess.role === "ADMIN" || effectiveAccess.accessLevel === "ADMIN")
+            ? "COUNCIL_ADMIN"
+            : (current.userType === "FACULTY" ? "FACULTY" : "STUDENT");
+
         return {
           ...current,
           adminAccess: effectiveAccess,
-          role: revokedManagedAccess ? "STUDENT" : current.role,
-          adminAccessManaged: Boolean(assignment),
+          role: nextRole,
+          adminAccessManaged: Boolean(effectiveAccess),
         };
       });
-    }, user?.email);
+    });
     return () => unsubscribe();
-  }, [isAuthReady, isFirebaseAuthenticated, user?.uid, user?.btId, user?.email]);
+  }, [isAuthReady, isFirebaseAuthenticated, user?.uid, user?.email]);
 
   useEffect(() => {
     const handleUsersChange = () => {
@@ -552,62 +543,40 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           : (storedProfile?.btId !== undefined ? storedProfile.btId : (localProfile?.btId || registeredUser?.btId || rosterBt || ""));
         const cleanBt = resolvedBtId ? resolvedBtId.trim().toUpperCase() : "";
 
-        const isOwner = isOwnerEmail(fbUser.email) ||
-          storedProfile?.role === "OWNER" ||
-          storedProfile?.adminAccess?.role === "OWNER" ||
-          localProfile?.role === "OWNER" ||
-          localProfile?.adminAccess?.role === "OWNER" ||
-          registeredUser?.role === "OWNER" ||
-          registeredUser?.adminAccess?.role === "OWNER";
-
-        const isAdminUser = await checkIsAdminInFirestore(fbUser.email || "", fbUser.uid);
-        const firestoreAdminAccess = await getAdminAccessFromFirestore(fbUser.uid, cleanBt, fbUser.email || undefined);
-        const adminAccess: AdminAccessAssignment | null = firestoreAdminAccess || (isOwner || isAdminUser
+        // Resolve authorization strictly from /access_control/{uid} or server-provisioned /breakglass_owners/{email}
+        const [accessControlDoc, isBreakGlassOwner] = await Promise.all([
+          getAccessControlForUid(fbUser.uid),
+          checkBreakGlassOwnerDoc(fbUser.email),
+        ]);
+        const projectedAccess = toAdminAccessAssignment(accessControlDoc);
+        const adminAccess: AdminAccessAssignment | null = projectedAccess || (isBreakGlassOwner
           ? {
               uid: fbUser.uid,
               btId: cleanBt,
               email: fbUser.email || undefined,
               role: "OWNER",
+              accessLevel: "OWNER",
               active: true,
-              grantedBy: "system",
+              isBreakGlassOwner: true,
+              grantedBy: "breakglass",
               grantedAt: new Date(0).toISOString(),
               updatedAt: new Date().toISOString(),
             }
           : null);
         
-        // Dynamic council/club roster resolution is authoritative for users with a BT ID.
+        // Dynamic council/club roster resolution is authoritative for display badges only.
         const targetName = storedProfile?.displayName || storedProfile?.name || localProfile?.displayName || localProfile?.name || registeredUser?.name || fbUser.displayName || fbUser.email;
         const designationInfo = cleanBt ? resolveDesignationByBtId(cleanBt, targetName || undefined) : null;
 
-        // Scoped RBAC roles (CLUB_OWNER, TREASURER, EVENT_COORDINATOR, etc.) must NOT elevate users/{uid}.role to COUNCIL_ADMIN
-        const isScopedNonAdminRole = Boolean(
-          adminAccess?.active !== false &&
-          adminAccess?.role &&
-          adminAccess.role !== "OWNER"
-        );
-
-        const isAppointedOrHardcodedAdmin =
-          isOwner ||
-          (!isScopedNonAdminRole && (
-            isAdminUser ||
-            storedProfile?.role === "COUNCIL_ADMIN" ||
-            storedProfile?.role === "OWNER" ||
-            localProfile?.role === "COUNCIL_ADMIN" ||
-            localProfile?.role === "OWNER" ||
-            registeredUser?.role === "COUNCIL_ADMIN" ||
-            registeredUser?.role === "OWNER"
-          ));
+        const isResolvedOwner = Boolean(adminAccess?.active && (adminAccess.role === "OWNER" || adminAccess.accessLevel === "OWNER"));
+        const isResolvedGlobalAdmin = Boolean(adminAccess?.active && (adminAccess.role === "ADMIN" || adminAccess.accessLevel === "ADMIN"));
 
         const assignedRole: "STUDENT" | "COUNCIL_ADMIN" | "FACULTY" | "GUEST" | "OWNER" =
-          (isOwner || adminAccess?.role === "OWNER" || (!isScopedNonAdminRole && (storedProfile?.role === "OWNER" || registeredUser?.role === "OWNER")))
+          isResolvedOwner
             ? "OWNER"
-            : isAppointedOrHardcodedAdmin
+            : isResolvedGlobalAdmin
             ? "COUNCIL_ADMIN"
-            : (isExplicitFaculty ? "FACULTY" : (
-                isScopedNonAdminRole
-                  ? (storedProfile?.role === "FACULTY" || localProfile?.role === "FACULTY" || registeredUser?.role === "FACULTY" ? "FACULTY" : "STUDENT")
-                  : (storedProfile?.role || localProfile?.role || registeredUser?.role || "STUDENT")
-              ));
+            : (isExplicitFaculty ? "FACULTY" : "STUDENT");
 
         // Priority: Live roster resolution > non-student stored badge > fallback
         const rawBadge = storedProfile?.designationBadge || localProfile?.designationBadge || registeredUser?.designationBadge;
@@ -925,14 +894,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         isAuthReady,
         isFirebaseAuthenticated,
         isAdmin:
-          isFirebaseAuthenticated && (
-            isOwnerEmail(user?.email) ||
-            user?.role === "COUNCIL_ADMIN" ||
-            user?.role === "OWNER" ||
-            effectiveAdminAccess?.role === "OWNER" ||
-            (effectiveAdminAccess?.active !== false && Boolean(effectiveAdminAccess?.role))
+          isFirebaseAuthenticated && Boolean(
+            effectiveAdminAccess?.active === true && effectiveAdminAccess?.role
           ),
-        isOwner: isFirebaseAuthenticated && (isOwnerEmail(user?.email) || effectiveAdminAccess?.role === "OWNER" || user?.role === "OWNER"),
+        isOwner:
+          isFirebaseAuthenticated && Boolean(
+            effectiveAdminAccess?.active === true &&
+            (effectiveAdminAccess.role === "OWNER" || effectiveAdminAccess.accessLevel === "OWNER")
+          ),
         adminAccess: effectiveAdminAccess,
         isAuthModalOpen,
         openAuthModal: () => setIsAuthModalOpen(true),

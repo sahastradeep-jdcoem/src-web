@@ -1,19 +1,28 @@
 import { NextRequest, NextResponse } from "next/server";
-import { db } from "@/lib/firebase/config";
-import { 
-  doc, 
-  getDoc, 
-  collection, 
-  getDocs, 
-  writeBatch, 
-  serverTimestamp 
-} from "firebase/firestore";
+import {
+  db,
+  doc,
+  getDoc,
+  collection,
+  getDocs,
+  writeBatch,
+} from "@/lib/firebase/serverDb";
+import { getAdminDb } from "@/lib/firebase/admin";
+import { requireOwner } from "@/lib/rbac/authorization";
+import { writeAdminAuditLog } from "@/lib/rbac/auditLogger";
 import { CouncilTenure } from "@/lib/tenureStore";
 import { EventItem, TeamMember, ClubItem } from "@/types";
 import { cleanUndefined, getEventDocId } from "@/lib/firebase/firestore";
 import { parseDateStringToTimestamp } from "@/lib/eventsStore";
 
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
 export async function POST(req: NextRequest) {
+  const guard = await requireOwner(req);
+  if (!guard.ok) return guard.response;
+  const { caller } = guard;
+
   try {
     const body = await req.json();
     const { targetTenureId, tenureBeginDate } = body;
@@ -25,7 +34,8 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    if (!db || !process.env.NEXT_PUBLIC_FIREBASE_API_KEY) {
+    const adminDb = getAdminDb();
+    if (!adminDb && (!db || !process.env.NEXT_PUBLIC_FIREBASE_API_KEY)) {
       return NextResponse.json(
         { success: false, error: "Firestore backend is not configured." },
         { status: 500 }
@@ -187,12 +197,13 @@ export async function POST(req: NextRequest) {
     const newlyActiveTenure = updatedTenures.find((t) => t.id === targetTenureId)!;
 
     // 5. Atomic Batch Write to Firestore
-    const batch = writeBatch(db);
+    const batch = writeBatch(db) as any;
+    const nowIso = new Date().toISOString();
 
     // Write updated council_tenures
     batch.set(
       doc(db, "site_content", "council_tenures"),
-      { payload: cleanUndefined(updatedTenures), updatedAt: serverTimestamp() },
+      { payload: cleanUndefined(updatedTenures), updatedAt: nowIso },
       { merge: true }
     );
 
@@ -200,7 +211,7 @@ export async function POST(req: NextRequest) {
     if (newlyActiveTenure.adminCouncil && newlyActiveTenure.adminCouncil.length > 0) {
       batch.set(
         doc(db, "site_content", "council_team"),
-        { payload: cleanUndefined(newlyActiveTenure.adminCouncil), updatedAt: serverTimestamp() },
+        { payload: cleanUndefined(newlyActiveTenure.adminCouncil), updatedAt: nowIso },
         { merge: true }
       );
     }
@@ -208,7 +219,7 @@ export async function POST(req: NextRequest) {
     // Write new active hosting_committee
     batch.set(
       doc(db, "site_content", "hosting_committee"),
-      { payload: cleanUndefined(newlyActiveTenure.hostingCommittee || []), updatedAt: serverTimestamp() },
+      { payload: cleanUndefined(newlyActiveTenure.hostingCommittee || []), updatedAt: nowIso },
       { merge: true }
     );
 
@@ -216,7 +227,7 @@ export async function POST(req: NextRequest) {
     if (newlyActiveTenure.clubs && newlyActiveTenure.clubs.length > 0) {
       batch.set(
         doc(db, "site_content", "clubs"),
-        { payload: cleanUndefined(newlyActiveTenure.clubs), updatedAt: serverTimestamp() },
+        { payload: cleanUndefined(newlyActiveTenure.clubs), updatedAt: nowIso },
         { merge: true }
       );
     }
@@ -226,12 +237,28 @@ export async function POST(req: NextRequest) {
       const docId = getEventDocId(evt);
       batch.set(
         doc(db, "events", docId),
-        { ...cleanUndefined(evt), updatedAt: serverTimestamp() },
+        { ...cleanUndefined(evt), updatedAt: nowIso },
         { merge: true }
       );
     }
 
     await batch.commit();
+
+    await writeAdminAuditLog({
+      actorUid: caller.uid,
+      actorEmail: caller.email,
+      targetUid: caller.uid,
+      targetEmail: caller.email,
+      action: "TENURE_SWITCHED",
+      previousAccess: null,
+      newAccess: null,
+      requestSource: "/api/admin/tenure/switch",
+      metadata: {
+        fromTenureId: currentlyActive?.id || null,
+        toTenureId: targetTenureId,
+        toTenureLabel: targetTenureLabel,
+      },
+    }).catch((e) => console.warn("Tenure switch audit log notice:", e));
 
     return NextResponse.json({
       success: true,

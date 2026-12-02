@@ -2,141 +2,102 @@ rules_version = '2';
 
 service cloud.firestore {
   match /databases/{database}/documents {
-    
-    // Core Authentication & Ownership Helpers
+
+    // =========================================================================
+    // Core Authentication & Identity Helpers
+    // =========================================================================
     function isAuthenticated() {
       return request.auth != null;
     }
-    
+
     function isUserOwner(userId) {
       return isAuthenticated() && request.auth.uid == userId;
-    }
-
-    // Safety fallback for primary college administrators
-    function isHardcodedAdmin() {
-      return isAuthenticated() && request.auth.token.email in [
-        'shendeha@jdcoem.ac.in',
-        'studentrepresentcouncil@jdcoem.ac.in',
-        'harshshende0718@gmail.com',
-        'harshxfr@gmail.com',
-        'admin@jdcoem.ac.in',
-        'src.president@jdcoem.ac.in',
-        'src.mentor@jdcoem.ac.in',
-        'src.gensec@jdcoem.ac.in'
-      ];
-    }
-
-    // Retrieve user's official college BT ID from /users/{uid}
-    function getUserBtId() {
-      return (isAuthenticated() && exists(/databases/$(database)/documents/users/$(request.auth.uid)))
-        ? get(/databases/$(database)/documents/users/$(request.auth.uid)).data.btId
-        : null;
-    }
-
-    // Retrieve active role assignment from /admin_access keyed by UID, BT ID, or Email
-    function getAdminAccess() {
-      return (isAuthenticated() && exists(/databases/$(database)/documents/admin_access/$(request.auth.uid)))
-        ? get(/databases/$(database)/documents/admin_access/$(request.auth.uid)).data
-        : (
-          (getUserBtId() != null && exists(/databases/$(database)/documents/admin_access/$(getUserBtId())))
-            ? get(/databases/$(database)/documents/admin_access/$(getUserBtId())).data
-            : (
-              (request.auth.token.email != null && exists(/databases/$(database)/documents/admin_access/$(request.auth.token.email)))
-                ? get(/databases/$(database)/documents/admin_access/$(request.auth.token.email)).data
-                : null
-            )
-        );
-    }
-
-    // Check specific role assignment and ensure it is not deactivated
-    function hasRole(roleName) {
-      return getAdminAccess() != null &&
-        getAdminAccess().role == roleName &&
-        getAdminAccess().active != false;
-    }
-
-    // Full system Owner identity (break-glass emails, Firestore OWNER role, or appointed Council Admin)
-    function isOwner() {
-      return isAuthenticated() && (
-        request.auth.token.email in [
-          'shendeha@jdcoem.ac.in',
-          'harshshende0718@gmail.com',
-          'harshxfr@gmail.com',
-          'studentrepresentcouncil@jdcoem.ac.in',
-          'admin@jdcoem.ac.in',
-          'src.president@jdcoem.ac.in',
-          'src.mentor@jdcoem.ac.in',
-          'src.gensec@jdcoem.ac.in'
-        ] ||
-        (getAdminAccess() != null && getAdminAccess().role == 'OWNER' && getAdminAccess().active != false) ||
-        (exists(/databases/$(database)/documents/admins/$(request.auth.token.email)) &&
-         get(/databases/$(database)/documents/admins/$(request.auth.token.email)).data.active != false) ||
-        (exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
-         (get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'OWNER' ||
-          get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'COUNCIL_ADMIN'))
-      );
-    }
-
-    // Legacy Council Admin check
-    function isLegacyAdmin() {
-      return isHardcodedAdmin() || (
-        isAuthenticated() && (
-          (exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
-           (get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'COUNCIL_ADMIN' ||
-            get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'OWNER')) ||
-          (exists(/databases/$(database)/documents/admins/$(request.auth.token.email)) &&
-           get(/databases/$(database)/documents/admins/$(request.auth.token.email)).data.active != false)
-        )
-      );
-    }
-
-    function isPrivilegedAdmin() {
-      return isOwner() || isLegacyAdmin();
     }
 
     function isSignedIn() {
       return isAuthenticated();
     }
 
-    function isClubOwner() {
-      return hasRole('CLUB_OWNER');
+    // =========================================================================
+    // Centralized RBAC Helpers (/access_control/{uid} = Single Source of Truth)
+    // =========================================================================
+    function getAccessControl() {
+      return (isAuthenticated() &&
+        exists(/databases/$(database)/documents/access_control/$(request.auth.uid)))
+        ? get(/databases/$(database)/documents/access_control/$(request.auth.uid)).data
+        : null;
     }
 
-    function isEventCoordinator() {
-      return hasRole('EVENT_COORDINATOR') || (
-        getAdminAccess() != null &&
-        getAdminAccess().active != false &&
-        getAdminAccess().hasEventCoordinatorAccess == true
+    function hasActiveAccessControl() {
+      return isAuthenticated() &&
+        getAccessControl() != null &&
+        getAccessControl().active == true;
+    }
+
+    function isBreakGlassOwner() {
+      return isAuthenticated() &&
+        request.auth.token.email != null &&
+        exists(/databases/$(database)/documents/breakglass_owners/$(request.auth.token.email.lower())) &&
+        get(/databases/$(database)/documents/breakglass_owners/$(request.auth.token.email.lower())).data.active != false;
+    }
+
+    function isOwner() {
+      return isBreakGlassOwner() || (
+        hasActiveAccessControl() &&
+        getAccessControl().accessLevel == 'OWNER'
       );
     }
 
-    function hasEventsAccess() {
-      return isPrivilegedAdmin() || (isClubOwner() && (
-        (request.resource != null && (
-          request.resource.data.organizerClubSlug == getAdminAccess().clubSlug ||
-          (getAdminAccess().clubSlugs is list && request.resource.data.organizerClubSlug in getAdminAccess().clubSlugs)
-        )) ||
-        (request.resource == null && (
-          resource.data.organizerClubSlug == getAdminAccess().clubSlug ||
-          (getAdminAccess().clubSlugs is list && resource.data.organizerClubSlug in getAdminAccess().clubSlugs)
-        ))
-      ));
-    }
-
-    // General admin evaluation across all legacy and current scopes
+    // Global Operational Admin (OWNER or ADMIN)
     function isAdmin() {
-      return isPrivilegedAdmin() || getAdminAccess() != null || (
-        isAuthenticated() && (
-          (exists(/databases/$(database)/documents/admins/$(request.auth.token.email)) &&
-           get(/databases/$(database)/documents/admins/$(request.auth.token.email)).data.active != false)
-        )
+      return isOwner() || (
+        hasActiveAccessControl() &&
+        getAccessControl().accessLevel == 'ADMIN'
       );
     }
 
-    // Verification check for paid registrations (against active checkout sessions or verified UPI ledger)
+    function isPrivilegedAdmin() {
+      return isAdmin();
+    }
+
+    function hasCapability(cap) {
+      return isAuthenticated() &&
+        exists(/databases/$(database)/documents/access_control/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/access_control/$(request.auth.uid)).data.active == true &&
+        get(/databases/$(database)/documents/access_control/$(request.auth.uid)).data.permissions is list &&
+        ('all' in get(/databases/$(database)/documents/access_control/$(request.auth.uid)).data.permissions ||
+         cap in get(/databases/$(database)/documents/access_control/$(request.auth.uid)).data.permissions);
+    }
+
+    function hasClubAccess(clubIdentifier) {
+      return isAuthenticated() &&
+        clubIdentifier != null &&
+        clubIdentifier != '' &&
+        exists(/databases/$(database)/documents/access_control/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/access_control/$(request.auth.uid)).data.active == true &&
+        (
+          (get(/databases/$(database)/documents/access_control/$(request.auth.uid)).data.clubSlugs is list &&
+           clubIdentifier in get(/databases/$(database)/documents/access_control/$(request.auth.uid)).data.clubSlugs) ||
+          (get(/databases/$(database)/documents/access_control/$(request.auth.uid)).data.clubIds is list &&
+           clubIdentifier in get(/databases/$(database)/documents/access_control/$(request.auth.uid)).data.clubIds)
+        );
+    }
+
+    function hasEventAccess(eventIdentifier) {
+      return isAuthenticated() &&
+        eventIdentifier != null &&
+        eventIdentifier != '' &&
+        exists(/databases/$(database)/documents/access_control/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/access_control/$(request.auth.uid)).data.active == true &&
+        get(/databases/$(database)/documents/access_control/$(request.auth.uid)).data.eventIds is list &&
+        eventIdentifier in get(/databases/$(database)/documents/access_control/$(request.auth.uid)).data.eventIds;
+    }
+
+    // =========================================================================
+    // Paid Registration Verification Helper
+    // =========================================================================
     function isVerifiedPaidRegistration(regId) {
       return (
-        // Case 1: Verified via completed active checkout session locked to this registration (or unlinked)
         (request.resource.data.orderId != null &&
          exists(/databases/$(database)/documents/active_checkout_sessions/$(request.resource.data.orderId)) &&
          get(/databases/$(database)/documents/active_checkout_sessions/$(request.resource.data.orderId)).data.status == 'COMPLETED' &&
@@ -145,7 +106,6 @@ service cloud.firestore {
           get(/databases/$(database)/documents/active_checkout_sessions/$(request.resource.data.orderId)).data.registrationId == null ||
           get(/databases/$(database)/documents/active_checkout_sessions/$(request.resource.data.orderId)).data.registrationId == '' ||
           get(/databases/$(database)/documents/active_checkout_sessions/$(request.resource.data.orderId)).data.registrationId == regId)) ||
-        // Case 2: Verified via 1:1 locked incoming UPI payments ledger (must be MATCHED to this registration)
         (request.resource.data.paymentId != null &&
          exists(/databases/$(database)/documents/verified_upi_payments/$(request.resource.data.paymentId)) &&
          get(/databases/$(database)/documents/verified_upi_payments/$(request.resource.data.paymentId)).data.status == 'MATCHED' &&
@@ -153,76 +113,133 @@ service cloud.firestore {
       );
     }
 
-    // Public site content (events, clubs, council, hero, gallery, departments, tenures)
+    // =========================================================================
+    // 1. Access Control, Audit Logs & Break-Glass Recovery (Server-Write Only)
+    // =========================================================================
+    match /access_control/{uid} {
+      allow read: if isUserOwner(uid) || isAdmin();
+      allow write: if false;
+    }
+
+    match /admin_audit_logs/{logId} {
+      allow read: if isAdmin();
+      allow create, update, delete: if false;
+    }
+
+    match /breakglass_owners/{email} {
+      allow read: if isAuthenticated() &&
+        request.auth.token.email != null &&
+        request.auth.token.email.lower() == email.lower();
+      allow write: if false;
+    }
+
+    // Frozen legacy authorization collections (read-only for admins during migration; never grant access)
+    match /admins/{email} {
+      allow read: if isAdmin();
+      allow write: if false;
+    }
+
+    match /admin_access/{accessId} {
+      allow read: if isAdmin();
+      allow write: if false;
+    }
+
+    // =========================================================================
+    // 2. User Profiles (/users/{uid}) - Identity & Profile Only (No Admin Auth)
+    // =========================================================================
+    match /users/{userId} {
+      allow read: if isUserOwner(userId) || isAdmin() || hasCapability('users_manage');
+
+      allow create: if isAdmin() || (
+        isUserOwner(userId) &&
+        !('role' in request.resource.data && request.resource.data.role in ['OWNER', 'ADMIN', 'COUNCIL_ADMIN']) &&
+        !('adminAccess' in request.resource.data) &&
+        !('adminAccessManaged' in request.resource.data)
+      );
+
+      allow update: if isAdmin() || hasCapability('users_manage') || (
+        isUserOwner(userId) &&
+        !request.resource.data.diff(resource.data).affectedKeys().hasAny([
+          'role',
+          'adminAccess',
+          'adminAccessManaged',
+          'facultyApprovalStatus'
+        ]) &&
+        (!('btId' in resource.data) ||
+         resource.data.btId == null ||
+         resource.data.btId == '' ||
+         request.resource.data.btId == resource.data.btId)
+      );
+
+      allow delete: if isAdmin() || isUserOwner(userId);
+    }
+
+    // =========================================================================
+    // 3. Public Site Content (Block public reads of legacy admin_access doc)
+    // =========================================================================
     match /site_content/{docId} {
-      allow read: if true;
-      allow write: if isPrivilegedAdmin() ||
-        (hasRole('PROTOCOL_OFFICER') && (docId == 'src_dispatches' || docId == 'src_dispatch_responses')) ||
-        (hasRole('TREASURER') && (docId == 'payment_config' || docId == 'gmail_oauth_config' || docId == 'gmail_oauth_connection')) ||
-        (hasRole('CHIEF_EDITOR') && (docId == 'gallery_photos' || docId == 'gallery_categories')) ||
-        (isClubOwner() && (docId == 'clubs' || docId == 'listings' || docId == 'certificates_registry' || docId.matches('^cert_logo_.*'))) ||
-        (isEventCoordinator() && (docId == 'certificates_registry' || docId.matches('^cert_logo_.*')));
+      allow read: if docId != 'admin_access';
+      allow write: if isAdmin() ||
+        (hasCapability('src_operations') && (docId == 'src_dispatches' || docId == 'src_dispatch_responses')) ||
+        (hasCapability('payments') && (docId == 'payment_config' || docId == 'gmail_oauth_config' || docId == 'gmail_oauth_connection')) ||
+        (hasCapability('gallery_manage') && (docId == 'gallery_photos' || docId == 'gallery_categories')) ||
+        (hasCapability('club_manage') && (docId == 'clubs' || docId == 'listings' || docId == 'certificates_registry')) ||
+        (hasCapability('certificates_manage') && docId.matches('^cert_logo_.*'));
     }
 
     // System Settings & OAuth Configuration
     match /settings/{docId} {
       allow read: if true;
-      allow write: if isPrivilegedAdmin() || hasRole('TREASURER');
+      allow write: if isAdmin() || hasCapability('payments');
     }
 
-    // Individual event documents (1 event = 1 document)
+    // =========================================================================
+    // 4. Individual Event Documents (/events/{eventId})
+    // =========================================================================
     match /events/{eventId} {
       allow read: if true;
-      allow create: if hasEventsAccess();
-      allow update: if hasEventsAccess() || (
-        isSignedIn() &&
-        getUserBtId() != null &&
-        resource.data.eventAccessBtIds is list &&
-        getUserBtId() in resource.data.eventAccessBtIds
+
+      allow create: if isAdmin() || (
+        hasCapability('events_manage') &&
+        hasClubAccess(request.resource.data.get('organizerClubSlug', null))
       );
-      allow delete: if hasEventsAccess();
-    }
 
-    // Admin authorization records
-    match /admins/{email} {
-      allow read: if isAuthenticated();
-      allow write: if isPrivilegedAdmin();
-    }
+      allow update: if isAdmin() || (
+        hasCapability('events_manage') &&
+        (
+          hasClubAccess(resource.data.get('organizerClubSlug', null)) ||
+          hasEventAccess(eventId) ||
+          hasEventAccess(resource.data.get('slug', null))
+        ) &&
+        request.resource.data.get('organizerClubSlug', null) == resource.data.get('organizerClubSlug', null) &&
+        request.resource.data.get('eventAccessBtIds', null) == resource.data.get('eventAccessBtIds', null)
+      );
 
-    // Owner-controlled admin access assignments (keyed by UID, BT ID, or Email)
-    match /admin_access/{accessId} {
-      allow read: if isAuthenticated();
-      allow write: if isOwner() || isPrivilegedAdmin();
-    }
-
-    // Student & user profiles
-    match /users/{userId} {
-      allow read: if isAuthenticated();
-      allow write: if isUserOwner(userId) || isAdmin();
-      allow delete: if isUserOwner(userId) || isAdmin() || (
-        isAuthenticated() &&
-        request.auth.token.email != null &&
-        resource != null &&
-        resource.data.email != null &&
-        resource.data.email.lower() == request.auth.token.email.lower() &&
-        exists(/databases/$(database)/documents/users/$(request.auth.uid))
+      allow delete: if isAdmin() || (
+        hasCapability('events_manage') &&
+        hasClubAccess(resource.data.get('organizerClubSlug', null))
       );
     }
 
-    // Event registrations & pass records
+    // =========================================================================
+    // 5. Event Registrations & Passes (/registrations & /student_registrations)
+    // =========================================================================
     match /registrations/{regId} {
-      // Single pass lookup (/verify/[id] & server checks)
       allow get: if true;
 
-      // Collection queries restricted: Admins can list all; authenticated users can only list queries matching their email/btId
-      allow list: if isPrivilegedAdmin() || hasRole('TREASURER') || isClubOwner() || isEventCoordinator() || (
-        isAuthenticated() && request.auth.token.email != null
-      );
+      allow list: if isAdmin() ||
+        hasCapability('payments') ||
+        hasCapability('club_registrations') ||
+        hasCapability('events_manage') ||
+        (isAuthenticated() && request.auth.token.email != null && resource.data.email == request.auth.token.email);
 
-      // Registration creation:
-      // Allowed for privileged admin or club owner, or student / external applicant with valid email and valid payment state
-      allow create: if isPrivilegedAdmin() || isClubOwner() || isEventCoordinator() || (
-        // Hub engagement submissions & poll ballots (applications, contests, grievances, polls)
+      allow create: if isAdmin() || (
+        hasCapability('club_registrations') &&
+        (
+          hasClubAccess(request.resource.data.get('organizerClubSlug', null)) ||
+          hasEventAccess(request.resource.data.get('eventId', null))
+        )
+      ) || (
         (regId.matches('^hub_.*') || ('customAnswers' in request.resource.data && request.resource.data.customAnswers != null && ('isHubSubmission' in request.resource.data.customAnswers || 'isHubBallot' in request.resource.data.customAnswers))) &&
         (
           isAuthenticated() ||
@@ -238,10 +255,13 @@ service cloud.firestore {
         )
       );
 
-      // Registration updates:
-      // Allowed for privileged admins, treasurers, club owners, event coordinators (or signed-in users with a valid BT ID), self-registered applicants without altering payment status, or verified paid registration
-      allow update: if isPrivilegedAdmin() || hasRole('TREASURER') || isClubOwner() || isEventCoordinator() || (
-        // Allow updating hub submissions (e.g. students editing their response, review notes)
+      allow update: if isAdmin() || hasCapability('payments') || (
+        (hasCapability('club_registrations') || hasCapability('events_manage')) &&
+        (
+          hasClubAccess(resource.data.get('organizerClubSlug', null)) ||
+          hasEventAccess(resource.data.get('eventId', null))
+        )
+      ) || (
         (regId.matches('^hub_.*') || ('customAnswers' in resource.data && resource.data.customAnswers != null && ('isHubSubmission' in resource.data.customAnswers || 'isHubBallot' in resource.data.customAnswers))) &&
         (
           isAuthenticated() ||
@@ -264,23 +284,39 @@ service cloud.firestore {
         (!('status' in request.resource.data) || !('status' in resource.data) || request.resource.data.status == resource.data.status)
       ) || isVerifiedPaidRegistration(regId);
 
-      allow delete: if isPrivilegedAdmin();
+      allow delete: if isAdmin();
     }
 
-    // Legacy / secondary student_registrations collection mirror
     match /student_registrations/{regId} {
       allow get: if true;
-      allow list: if isPrivilegedAdmin() || hasRole('TREASURER') || isClubOwner() || isEventCoordinator() || (
-        isAuthenticated() && request.auth.token.email != null
-      );
-      allow create: if isPrivilegedAdmin() || isClubOwner() || isEventCoordinator() || (
+
+      allow list: if isAdmin() ||
+        hasCapability('payments') ||
+        hasCapability('club_registrations') ||
+        hasCapability('events_manage') ||
+        (isAuthenticated() && request.auth.token.email != null && resource.data.email == request.auth.token.email);
+
+      allow create: if isAdmin() || (
+        hasCapability('club_registrations') &&
+        (
+          hasClubAccess(request.resource.data.get('organizerClubSlug', null)) ||
+          hasEventAccess(request.resource.data.get('eventId', null))
+        )
+      ) || (
         isAuthenticated() &&
         (
           request.resource.data.paymentStatus in ['FREE', 'PENDING'] ||
           isVerifiedPaidRegistration(regId)
         )
       );
-      allow update: if isPrivilegedAdmin() || hasRole('TREASURER') || isClubOwner() || isEventCoordinator() || (
+
+      allow update: if isAdmin() || hasCapability('payments') || (
+        (hasCapability('club_registrations') || hasCapability('events_manage')) &&
+        (
+          hasClubAccess(resource.data.get('organizerClubSlug', null)) ||
+          hasEventAccess(resource.data.get('eventId', null))
+        )
+      ) || (
         isAuthenticated() &&
         request.auth.token.email != null &&
         resource.data.email == request.auth.token.email &&
@@ -294,61 +330,75 @@ service cloud.firestore {
         request.resource.data.get('eventId', null) == resource.data.get('eventId', null) &&
         (!('status' in request.resource.data) || !('status' in resource.data) || request.resource.data.status == resource.data.status)
       ) || isVerifiedPaidRegistration(regId);
-      allow delete: if isPrivilegedAdmin();
+
+      allow delete: if isAdmin();
     }
 
-    // Active checkout sessions for live UPI QR verification
+    // =========================================================================
+    // 6. Payments & Webhooks
+    // =========================================================================
     match /active_checkout_sessions/{orderId} {
-      // Needed for onSnapshot real-time listener in checkout modal (single doc by orderId only)
       allow get: if true;
-      allow list: if isPrivilegedAdmin() || hasRole('TREASURER');
-      // All writes are strictly server-only (via firebase-admin) or privileged admins
-      allow create, update, delete: if isPrivilegedAdmin();
+      allow list: if isAdmin() || hasCapability('payments');
+      allow create, update, delete: if isAdmin();
     }
 
-    // Verified incoming UPI payments ledger (from phone webhook / PayHook)
     match /verified_upi_payments/{utr} {
-      allow get: if isAuthenticated() || isPrivilegedAdmin();
-      allow list: if isPrivilegedAdmin() || hasRole('TREASURER');
-      // All writes are strictly server-only (via firebase-admin) or privileged admins
-      allow create, update, delete: if isPrivilegedAdmin();
+      allow get: if isAuthenticated() || isAdmin();
+      allow list: if isAdmin() || hasCapability('payments');
+      allow create, update, delete: if isAdmin();
     }
 
-    // Incoming webhook diagnostic logs
     match /upi_webhook_logs/{logId} {
-      allow read: if isPrivilegedAdmin() || hasRole('TREASURER');
-      // All writes are strictly server-only (via firebase-admin) or privileged admins
-      allow create, update, delete: if isPrivilegedAdmin();
+      allow read: if isAdmin() || hasCapability('payments');
+      allow create, update, delete: if isAdmin();
     }
 
-    // Contact form submissions
+    // =========================================================================
+    // 7. Contact Inquiries
+    // =========================================================================
     match /contact_submissions/{submissionId} {
       allow create: if true;
-      allow read, update, delete: if isPrivilegedAdmin() || hasRole('PUBLIC_RELATIONS_OFFICER');
+      allow read, update, delete: if isAdmin() || hasCapability('inquiries_manage');
     }
 
-    // Official student certificates & verified digital credentials
+    // =========================================================================
+    // 8. Official Certificates (/certificates/{certId})
+    // =========================================================================
     match /certificates/{certId} {
-      // Public verification: Anyone who scans the QR code or opens verification URL can view
       allow get: if true;
 
-      // Listing: Privileged admins, club owners, coordinators, or authenticated students
-      allow list: if isPrivilegedAdmin() || isClubOwner() || isEventCoordinator() || (
-        isAuthenticated() && request.auth.token.email != null
+      allow list: if isAdmin() ||
+        hasCapability('certificates_manage') ||
+        (isAuthenticated() && request.auth.token.email != null && resource.data.email == request.auth.token.email);
+
+      allow create, update: if isAdmin() || (
+        hasCapability('certificates_manage') &&
+        (
+          hasClubAccess(request.resource.data.get('organizerClubSlug', null)) ||
+          hasEventAccess(request.resource.data.get('eventId', null))
+        )
       );
 
-      // Certificate issuance, updates, and revocation
-      allow create, update, delete: if isPrivilegedAdmin() || isClubOwner() || isEventCoordinator();
+      allow delete: if isAdmin() || (
+        hasCapability('certificates_manage') &&
+        (
+          hasClubAccess(resource.data.get('organizerClubSlug', null)) ||
+          hasEventAccess(resource.data.get('eventId', null))
+        )
+      );
     }
 
-    // Pre-QR 3-slot checkout concurrency queue (managed via server queue API)
+    // =========================================================================
+    // 9. Pre-QR Checkout Concurrency Queue
+    // =========================================================================
     match /checkout_queue/{ticketId} {
       allow read: if true;
-      allow create, update: if isPrivilegedAdmin() || (
+      allow create, update: if isAdmin() || (
         request.resource.data.eventId is string &&
         request.resource.data.status in ['QUEUED', 'ADMITTED', 'RELEASED', 'EXPIRED']
       );
-      allow delete: if isPrivilegedAdmin() || resource.data.status in ['RELEASED', 'EXPIRED'];
+      allow delete: if isAdmin() || resource.data.status in ['RELEASED', 'EXPIRED'];
     }
   }
 }

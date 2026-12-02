@@ -1,11 +1,15 @@
 import { NextRequest, NextResponse } from "next/server";
 import { clearGmailConnection, getStoredGmailConnection } from "@/lib/payments/gmailOAuth";
+import { requireCapability } from "@/lib/rbac/authorization";
 
 declare global {
   var _latestGmailAuthToken: any;
 }
 
 export async function POST(req: NextRequest) {
+  const guard = await requireCapability(req, "payments");
+  if (!guard.ok) return guard.response;
+
   try {
     const connection = await getStoredGmailConnection();
     const token = connection?.refreshToken || connection?.accessToken;

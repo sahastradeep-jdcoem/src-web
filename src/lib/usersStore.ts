@@ -1292,43 +1292,8 @@ export function saveRegisteredUser(user: Partial<RegisteredUserRecord>): void {
     safeStorageSet(USERS_STORAGE_KEY, updated);
     window.dispatchEvent(new CustomEvent("src_users_updated", { detail: updated }));
 
-    // Also persist to Firestore
+    // Also persist profile to Firestore (/users/{uid} is for identity & profile only)
     saveUserProfileToFirestore(record.uid, record);
-
-    if (record.email) {
-      if (record.role === "COUNCIL_ADMIN" || record.role === "OWNER" || record.adminAccess?.role === "OWNER") {
-        const adminRole = record.role === "OWNER" || record.adminAccess?.role === "OWNER" ? "OWNER" : "COUNCIL_ADMIN";
-        saveAdminRecordToFirestore(record.email, {
-          role: adminRole,
-          uid: record.uid,
-          active: true,
-          appointedAt: new Date().toISOString(),
-        }).catch((err) => console.warn("Failed to sync admin record to Firestore:", err));
-
-        if (adminRole === "OWNER") {
-          saveAdminAccessToFirestore({
-            uid: record.uid,
-            btId: record.btId || "",
-            email: record.email,
-            role: "OWNER",
-            name: record.displayName || record.name,
-            active: true,
-            grantedBy: "admin",
-            grantedAt: new Date().toISOString(),
-            updatedAt: new Date().toISOString(),
-          }).catch((err) => console.warn("Failed to sync admin access to Firestore:", err));
-        }
-      } else if (existing?.role === "COUNCIL_ADMIN" || existing?.role === "OWNER" || existing?.adminAccess?.role === "OWNER") {
-        removeAdminRecordFromFirestore(record.email).catch((err) =>
-          console.warn("Failed to remove admin record from Firestore:", err)
-        );
-        if (existing?.role === "OWNER" || existing?.adminAccess?.role === "OWNER") {
-          deleteAdminAccessFromFirestore(record.uid, record.btId, record.email).catch((err) =>
-            console.warn("Failed to delete admin access from Firestore:", err)
-          );
-        }
-      }
-    }
   } catch (e) {
     console.error("Could not save registered user", e);
   }
@@ -1553,46 +1518,11 @@ export async function lookupUserByBtId(btId: string): Promise<RegisteredUserReco
  */
 export function changeUserRole(uid: string, newRole: "STUDENT" | "COUNCIL_ADMIN" | "FACULTY" | "OWNER"): RegisteredUserRecord[] {
   const current = getStoredUsers();
-  const targetUser = current.find((u) => u.uid === uid);
   const updated = current.map((u) => (u.uid === uid ? { ...u, role: newRole } : u));
   if (typeof window !== "undefined") {
     safeStorageSet(USERS_STORAGE_KEY, updated);
     window.dispatchEvent(new CustomEvent("src_users_updated", { detail: updated }));
     saveUserProfileToFirestore(uid, { role: newRole });
-
-    if (targetUser?.email) {
-      if (newRole === "COUNCIL_ADMIN" || newRole === "OWNER") {
-        saveAdminRecordToFirestore(targetUser.email, {
-          role: newRole,
-          uid,
-          active: true,
-          appointedAt: new Date().toISOString(),
-        }).catch((err) => console.warn("Failed to sync admin record to /admins:", err));
-
-        if (newRole === "OWNER") {
-          saveAdminAccessToFirestore({
-            uid,
-            btId: targetUser.btId || "",
-            email: targetUser.email,
-            role: "OWNER",
-            name: targetUser.displayName || targetUser.name,
-            active: true,
-            grantedBy: "admin",
-            grantedAt: new Date().toISOString(),
-            updatedAt: new Date().toISOString(),
-          }).catch((err) => console.warn("Failed to sync admin access to /admin_access:", err));
-        }
-      } else {
-        removeAdminRecordFromFirestore(targetUser.email).catch((err) =>
-          console.warn("Failed to remove admin record from /admins:", err)
-        );
-        if (targetUser.role === "OWNER" || targetUser.adminAccess?.role === "OWNER") {
-          deleteAdminAccessFromFirestore(uid, targetUser.btId, targetUser.email).catch((err) =>
-            console.warn("Failed to delete admin access from /admin_access:", err)
-          );
-        }
-      }
-    }
   }
   return updated;
 }

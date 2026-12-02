@@ -704,9 +704,14 @@ export async function switchActiveTenure(targetTenureId: string, tenureBeginDate
 
   // Attempt atomic server-side switch first (Directive: atomic backend execution)
   try {
+    const { getCurrentIdToken } = await import("@/lib/firebase/auth");
+    const token = await getCurrentIdToken(false).catch(() => null);
     const apiRes = await fetch("/api/admin/tenure/switch", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: {
+        "Content-Type": "application/json",
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
       body: JSON.stringify({ targetTenureId, tenureBeginDate }),
     });
     if (apiRes.ok) {

@@ -172,3 +172,13 @@ export async function refreshCurrentUserToken(forceRefresh = false): Promise<boo
     return false;
   }
 }
+
+export async function getCurrentIdToken(forceRefresh = false): Promise<string | null> {
+  if (!auth?.currentUser) return null;
+  try {
+    return await auth.currentUser.getIdToken(forceRefresh);
+  } catch (err) {
+    console.warn("Failed to get current Firebase ID token:", err);
+    return null;
+  }
+}

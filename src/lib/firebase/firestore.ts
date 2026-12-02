@@ -18,7 +18,7 @@ import {
 import { db, auth } from "./config";
 import { onAuthStateChanged } from "firebase/auth";
 import { UserProfile } from "@/types/auth";
-import { AdminAccessAssignment, AdminAccessRole, normalizeBtId, isOwnerEmail } from "@/types/rbac";
+import { AdminAccessAssignment, AdminAccessRole, normalizeBtId } from "@/types/rbac";
 import { EventItem } from "@/types";
 import { safeStorageSet } from "@/lib/safeStorage";
 
@@ -460,26 +460,6 @@ export async function saveAdminAccessToFirestore(
   }
 
   await Promise.all(batchOps);
-
-  // Dual-write to site_content/admin_access for cross-device resilience
-  try {
-    let currentList: AdminAccessAssignment[] = [];
-    const cached = localStorage.getItem("src_admin_access_cache");
-    if (cached) {
-      try { currentList = JSON.parse(cached); } catch {}
-    }
-    const filtered = currentList.filter(
-      (a) =>
-        (!cleanBt || a.btId !== cleanBt) &&
-        (!assignment.uid || a.uid !== assignment.uid) &&
-        (!assignment.email || a.email?.toLowerCase().trim() !== assignment.email?.toLowerCase().trim())
-    );
-    const updatedList = [...filtered, payload];
-    safeStorageSet("src_admin_access_cache", updatedList);
-    await saveSiteContentToFirestore("admin_access", updatedList);
-  } catch (err) {
-    console.warn("Dual-write update error for admin_access in site_content:", err);
-  }
 }
 
 export async function revokeAdminAccessFromFirestore(
@@ -499,28 +479,6 @@ export async function revokeAdminAccessFromFirestore(
     batchOps.push(setDoc(doc(db, ADMIN_ACCESS_COLLECTION, secondaryIdentifier), payload, { merge: true }));
   }
   await Promise.all(batchOps);
-
-  // Dual-write revocation update to site_content/admin_access
-  try {
-    const cached = localStorage.getItem("src_admin_access_cache");
-    if (cached) {
-      const parsed: AdminAccessAssignment[] = JSON.parse(cached);
-      const updated = parsed.map((a) => {
-        if (
-          a.btId === identifier ||
-          a.uid === identifier ||
-          (secondaryIdentifier && (a.btId === secondaryIdentifier || a.uid === secondaryIdentifier))
-        ) {
-          return { ...a, active: false, updatedAt: now };
-        }
-        return a;
-      });
-      safeStorageSet("src_admin_access_cache", updated);
-      await saveSiteContentToFirestore("admin_access", updated);
-    }
-  } catch (err) {
-    console.warn("Dual-write revocation notice for admin_access:", err);
-  }
 }
 
 export async function deleteAdminAccessFromFirestore(
@@ -570,22 +528,7 @@ export async function deleteAdminAccessFromFirestore(
 export async function checkIsAdminInFirestore(email?: string | null, uid?: string | null): Promise<boolean> {
   const normalizedEmail = (email || "").toLowerCase().trim();
 
-  // Default fallback admin list (break-glass safety net)
-  const DEFAULT_ADMINS = [
-    "shendeha@jdcoem.ac.in",
-    "studentrepresentcouncil@jdcoem.ac.in",
-    "harshshende0718@gmail.com",
-    "harshxfr@gmail.com",
-    "admin@jdcoem.ac.in",
-    "src.president@jdcoem.ac.in",
-    "src.mentor@jdcoem.ac.in",
-    "src.gensec@jdcoem.ac.in",
-  ];
-
-  if (normalizedEmail && (isOwnerEmail(normalizedEmail) || DEFAULT_ADMINS.includes(normalizedEmail))) {
-    return true;
-  }
-
+  // Legacy /admins & /users check (kept only for backward-compatibility helper; authoritative auth uses /access_control/{uid})
   try {
     if (db && process.env.NEXT_PUBLIC_FIREBASE_API_KEY) {
       // 1. Check `/admins/{normalizedEmail}`

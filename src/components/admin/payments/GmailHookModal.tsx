@@ -279,9 +279,14 @@ export function GmailHookModal({ isOpen, onClose, webhookUrl }: GmailHookModalPr
     setIsSyncing(true);
     setSyncFeedback(null);
     try {
+      const { getCurrentIdToken } = await import("@/lib/firebase/auth");
+      const token = await getCurrentIdToken(false).catch(() => null);
       const res = await fetch("/api/gmail/sync", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
         body: JSON.stringify({
           accessToken: connection.accessToken || undefined,
           refreshToken: connection.refreshToken || undefined,
@@ -309,7 +314,12 @@ export function GmailHookModal({ isOpen, onClose, webhookUrl }: GmailHookModalPr
     setIsDisconnecting(true);
     try {
       // 1. Revoke tokens with Google and clear server cookies
-      await fetch("/api/gmail/oauth/disconnect", { method: "POST" }).catch(() => {});
+      const { getCurrentIdToken } = await import("@/lib/firebase/auth");
+      const token = await getCurrentIdToken(false).catch(() => null);
+      await fetch("/api/gmail/oauth/disconnect", {
+        method: "POST",
+        headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+      }).catch(() => {});
 
       // 2. Direct client-side Firestore write using authenticated admin session
       await saveSiteContentToFirestore("gmail_oauth_connection", {

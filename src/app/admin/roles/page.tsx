@@ -24,16 +24,16 @@ import { useAuth } from "@/context/AuthContext";
 import { Button } from "@/components/ui/Button";
 import { Badge } from "@/components/ui/Badge";
 import {
-  getAllAdminAccessFromFirestore,
-  saveAdminAccessToFirestore,
-  subscribeToAdminAccessFromFirestore,
-  revokeAdminAccessFromFirestore,
-  deleteAdminAccessFromFirestore,
   getAllUsersFromFirestore,
   findUserByBtIdInFirestore,
   saveSiteContentToFirestore,
-  saveAdminRecordToFirestore,
 } from "@/lib/firebase/firestore";
+import {
+  getAllAccessControlDocs,
+  subscribeToAllAccessControlDocs,
+  mutateAccessControlViaApi,
+} from "@/lib/rbac/accessControlStore";
+import { toAdminAccessAssignment } from "@/types/rbac";
 import { 
   getStoredClubs, 
   getClubLeaders, 
@@ -103,7 +103,7 @@ export default function AdminRolesPage() {
         syncCouncilMembersFromFirestore(),
         syncHostingCommitteeFromFirestore(),
         syncSpokespersonsFromFirestore(),
-        getAllAdminAccessFromFirestore(),
+        getAllAccessControlDocs(),
         getAllUsersFromFirestore(),
       ]);
 
@@ -117,20 +117,10 @@ export default function AdminRolesPage() {
       ];
       setOfficers(combinedOfficers);
       if (remoteAssignments && remoteAssignments.length > 0) {
-        setAssignments(remoteAssignments);
-        try {
-          localStorage.setItem("src_admin_access_cache", JSON.stringify(remoteAssignments));
-        } catch {}
-      } else {
-        try {
-          const cached = localStorage.getItem("src_admin_access_cache");
-          if (cached) {
-            const parsed = JSON.parse(cached);
-            if (Array.isArray(parsed) && parsed.length > 0) {
-              setAssignments(parsed);
-            }
-          }
-        } catch {}
+        const projected = remoteAssignments
+          .map((d) => toAdminAccessAssignment(d))
+          .filter((a): a is AdminAccessAssignment => Boolean(a));
+        setAssignments(projected);
       }
       if (remoteUsers && remoteUsers.length > 0) setRegisteredUsers(remoteUsers);
     } catch {
@@ -138,17 +128,16 @@ export default function AdminRolesPage() {
     }
   }, []);
 
-  const isAuthorizedAdmin = Boolean(
-    isOwner ||
-    user?.role === "COUNCIL_ADMIN" ||
-    user?.adminAccess?.role === "OWNER"
-  );
+  const isAuthorizedAdmin = Boolean(isOwner);
 
   useEffect(() => {
     loadData();
-    const unsubscribe = subscribeToAdminAccessFromFirestore((remote) => {
+    const unsubscribe = subscribeToAllAccessControlDocs((remote) => {
       if (Array.isArray(remote)) {
-        setAssignments(remote);
+        const projected = remote
+          .map((d) => toAdminAccessAssignment(d))
+          .filter((a): a is AdminAccessAssignment => Boolean(a));
+        setAssignments(projected);
       }
     });
     return () => unsubscribe();
@@ -521,108 +510,15 @@ export default function AdminRolesPage() {
     setBusyKey(currentBusyKey);
 
     try {
-      // Check if user is already registered in local cache or Firestore
-      const localUser = isEmail
-        ? registeredUsers.find((u) => u.email?.toLowerCase() === cleanBt)
-        : findRegisteredUserByBtId(cleanBt) || registeredUsers.find((u) => u.employeeId?.toUpperCase() === cleanBt);
-      const remoteUser = localUser || (isEmail ? undefined : await lookupUserByBtId(cleanBt));
-      const uid = remoteUser?.uid || "";
-      const email = remoteUser?.email || (isEmail ? cleanBt : undefined);
-      const resolvedName =
-        candidateName ||
-        (!isEmail ? nameLookupMap.get(cleanBt) : "") ||
-        remoteUser?.name ||
-        (remoteUser as any)?.displayName ||
-        "";
-
-      const now = new Date().toISOString();
-
-      // Find any existing active assignment for this user to support multiple club ownership
-      const existingAssignment = assignments.find((a) => {
-        const cleanA = normalizeBtId(a.btId);
-        return (cleanBt && cleanA === cleanBt) || (uid && a.uid === uid) || (email && a.email?.toLowerCase().trim() === email.toLowerCase().trim());
-      });
-
-      let clubId = club?.id;
-      let clubSlug = club?.slug;
-      let clubName = club?.name;
-      let clubIds: string[] | undefined = club?.id ? [club.id] : undefined;
-      let clubSlugs: string[] | undefined = club?.slug ? [club.slug] : undefined;
-      let clubNames: string[] | undefined = club?.name ? [club.name] : undefined;
-      let clubsList: AdminAccessClubScope[] | undefined = club ? [{ id: club.id, slug: club.slug, name: club.name }] : undefined;
-
-      if (role === "CLUB_OWNER" && club) {
-        const existingClubs: AdminAccessClubScope[] = [];
-        const seen = new Set<string>();
-
-        const addClubToSet = (c?: { id?: string; slug?: string; name?: string }) => {
-          if (!c || (!c.id && !c.slug)) return;
-          const key = (c.id || c.slug || "").toLowerCase().trim();
-          if (seen.has(key)) return;
-          seen.add(key);
-          existingClubs.push({
-            id: c.id || c.slug || "",
-            slug: c.slug || c.id || "",
-            name: c.name || c.slug || "Club",
-          });
-        };
-
-        if (existingAssignment && existingAssignment.role === "CLUB_OWNER" && existingAssignment.active !== false) {
-          if (existingAssignment.clubs && Array.isArray(existingAssignment.clubs)) {
-            existingAssignment.clubs.forEach(addClubToSet);
-          } else if (existingAssignment.clubId || existingAssignment.clubSlug) {
-            addClubToSet({
-              id: existingAssignment.clubId,
-              slug: existingAssignment.clubSlug,
-              name: existingAssignment.clubName,
-            });
-          }
-        }
-
-        addClubToSet(club);
-
-        clubsList = existingClubs;
-        clubIds = clubsList.map((c) => c.id).filter(Boolean);
-        clubSlugs = clubsList.map((c) => c.slug).filter(Boolean);
-        clubNames = clubsList.map((c) => c.name).filter(Boolean);
-        clubId = clubsList[0]?.id;
-        clubSlug = clubsList[0]?.slug;
-        clubName = clubNames.join(", ");
-      }
-
-      await saveAdminAccessToFirestore({
-        btId: isEmail ? (remoteUser?.btId || remoteUser?.employeeId || cleanBt) : cleanBt,
-        uid: uid || cleanBt,
-        email: email || undefined,
+      const res = await mutateAccessControlViaApi({
+        operation: "GRANT_ASSIGNMENT",
+        targetIdentifier: cleanBt,
         role,
-        name: resolvedName || undefined,
-        clubId,
-        clubSlug,
-        clubName,
-        clubIds,
-        clubSlugs,
-        clubNames,
-        clubs: clubsList,
-        active: true,
-        grantedBy: user?.email || user?.uid || "owner",
-        grantedAt: existingAssignment?.grantedAt || now,
-        updatedAt: now,
+        club: club ? { id: club.id, slug: club.slug, name: club.name } : undefined,
       });
-
-      if (role === "OWNER" && email) {
-        await saveAdminRecordToFirestore(email.toLowerCase(), {
-          role: "OWNER",
-          uid,
-          active: true,
-        });
-      }
-
-      const assignedClubDisplay = clubsList && clubsList.length > 1
-        ? clubsList.map((c) => c.name).join(", ")
-        : club?.name ? ` (${club.name})` : "";
 
       setNotice({
-        message: `${ADMIN_ROLE_LABELS[role]} clearance granted to ${resolvedName ? `${resolvedName} (${cleanBt})` : cleanBt}${assignedClubDisplay ? ` [${assignedClubDisplay}]` : ""}${uid ? " (Linked to account)" : " (Awaiting user sign-in)"}.`,
+        message: res.message || `${ADMIN_ROLE_LABELS[role]} clearance granted to ${candidateName || cleanBt}.`,
         type: "success",
       });
       await loadData();
@@ -638,82 +534,51 @@ export default function AdminRolesPage() {
     const currentBusyKey = slotKey || cleanBt;
     setBusyKey(currentBusyKey);
     try {
+      const targetIdentifier = uid || cleanBt;
       if (clubIdOrSlugToRevoke) {
-        const existing = assignments.find((a) => {
-          const aClean = normalizeBtId(a.btId);
-          return (cleanBt && aClean === cleanBt) || (uid && a.uid === uid);
+        const res = await mutateAccessControlViaApi({
+          operation: "REMOVE_CLUB",
+          targetIdentifier,
+          club: { id: clubIdOrSlugToRevoke, slug: clubIdOrSlugToRevoke, name: clubIdOrSlugToRevoke },
         });
-
-        if (existing && existing.role === "CLUB_OWNER" && existing.active !== false) {
-          const currentClubs: AdminAccessClubScope[] = existing.clubs && existing.clubs.length > 0
-            ? existing.clubs
-            : (existing.clubId || existing.clubSlug)
-            ? [{ id: existing.clubId || "", slug: existing.clubSlug || "", name: existing.clubName || "Club" }]
-            : [];
-
-          const remainingClubs = currentClubs.filter(
-            (c) => c.id !== clubIdOrSlugToRevoke && c.slug !== clubIdOrSlugToRevoke
-          );
-
-          if (remainingClubs.length > 0) {
-            const clubIds = remainingClubs.map((c) => c.id).filter(Boolean);
-            const clubSlugs = remainingClubs.map((c) => c.slug).filter(Boolean);
-            const clubNames = remainingClubs.map((c) => c.name).filter(Boolean);
-
-            await saveAdminAccessToFirestore({
-              ...existing,
-              clubId: remainingClubs[0].id,
-              clubSlug: remainingClubs[0].slug,
-              clubName: clubNames.join(", "),
-              clubIds,
-              clubSlugs,
-              clubNames,
-              clubs: remainingClubs,
-              updatedAt: new Date().toISOString(),
-            });
-
-            setNotice({
-              message: `Removed club access. Remaining assigned clubs: ${clubNames.join(", ")}.`,
-              type: "success",
-            });
-            await loadData();
-            return;
-          }
-        }
+        setNotice({
+          message: res.message || "Removed club access.",
+          type: "success",
+        });
+        await loadData();
+        return;
       }
 
-      await revokeAdminAccessFromFirestore(cleanBt, user?.email || user?.uid || "owner", uid);
-      setNotice({ message: `Access revoked for ${cleanBt}.`, type: "success" });
+      const res = await mutateAccessControlViaApi({
+        operation: "REVOKE_ASSIGNMENT",
+        targetIdentifier,
+      });
+      setNotice({ message: res.message || `Access revoked for ${cleanBt || uid}.`, type: "success" });
       await loadData();
-    } catch {
-      setNotice({ message: "Failed to revoke role access.", type: "error" });
+    } catch (err: any) {
+      setNotice({ message: err?.message || "Failed to revoke role access.", type: "error" });
     } finally {
       setBusyKey(null);
     }
   };
 
-  // Delete role record permanently from Firestore
+  // Deactivate / revoke administrative access via server-side API
   const deleteAccess = async (cleanBt: string, uid?: string, email?: string) => {
-    if (!window.confirm("Permanently delete this administrative role record from Firestore?")) {
+    if (!window.confirm("Revoke all administrative assignments for this user?")) {
       return;
     }
-    const currentBusyKey = cleanBt || uid || email || "delete";
+    const targetIdentifier = uid || cleanBt || email || "";
+    const currentBusyKey = targetIdentifier || "delete";
     setBusyKey(currentBusyKey);
     try {
-      await deleteAdminAccessFromFirestore(cleanBt, uid, email);
-      setAssignments((prev) =>
-        prev.filter((a) => {
-          const aBt = normalizeBtId(a.btId);
-          if (cleanBt && aBt === cleanBt) return false;
-          if (uid && a.uid === uid) return false;
-          if (email && a.email && a.email.toLowerCase().trim() === email.toLowerCase().trim()) return false;
-          return true;
-        })
-      );
-      setNotice({ message: "Administrative record deleted permanently.", type: "success" });
+      const res = await mutateAccessControlViaApi({
+        operation: "REVOKE_ASSIGNMENT",
+        targetIdentifier,
+      });
+      setNotice({ message: res.message || "Administrative access revoked.", type: "success" });
       await loadData();
-    } catch {
-      setNotice({ message: "Failed to delete administrative record.", type: "error" });
+    } catch (err: any) {
+      setNotice({ message: err?.message || "Failed to revoke administrative access.", type: "error" });
     } finally {
       setBusyKey(null);
     }
@@ -758,28 +623,16 @@ export default function AdminRolesPage() {
         }
       }
 
-      // Save unified club owner assignments
+      // Save unified club owner assignments via verified /api/admin/access-control
       for (const [cleanBt, entry] of clubAssignmentsByBt.entries()) {
-        const clubIds = entry.clubs.map((c) => c.id).filter(Boolean);
-        const clubSlugs = entry.clubs.map((c) => c.slug).filter(Boolean);
-        const clubNames = entry.clubs.map((c) => c.name).filter(Boolean);
-        await saveAdminAccessToFirestore({
-          btId: cleanBt,
-          uid: entry.uid,
-          role: "CLUB_OWNER",
-          name: entry.name || undefined,
-          clubId: entry.clubs[0]?.id,
-          clubSlug: entry.clubs[0]?.slug,
-          clubName: clubNames.join(", "),
-          clubIds,
-          clubSlugs,
-          clubNames,
-          clubs: entry.clubs,
-          active: true,
-          grantedBy: user?.email || "owner",
-          grantedAt: now,
-          updatedAt: now,
-        });
+        for (const c of entry.clubs) {
+          await mutateAccessControlViaApi({
+            operation: "GRANT_ASSIGNMENT",
+            targetIdentifier: entry.uid || cleanBt,
+            role: "CLUB_OWNER",
+            club: c,
+          }).catch((e) => console.warn(`Skipped ${cleanBt} (${c.name}):`, e?.message));
+        }
         count++;
       }
 
@@ -788,18 +641,11 @@ export default function AdminRolesPage() {
         if (officer.currentBtId) {
           const cleanBt = normalizeBtId(officer.currentBtId);
           if (cleanBt) {
-            const matched = findRegisteredUserByBtId(cleanBt);
-            const resolvedName = officer.name || nameLookupMap.get(cleanBt) || matched?.name || "";
-            await saveAdminAccessToFirestore({
-              btId: cleanBt,
-              uid: matched?.uid || cleanBt,
+            await mutateAccessControlViaApi({
+              operation: "GRANT_ASSIGNMENT",
+              targetIdentifier: cleanBt,
               role: officer.role,
-              name: resolvedName || undefined,
-              active: true,
-              grantedBy: user?.email || "owner",
-              grantedAt: now,
-              updatedAt: now,
-            });
+            }).catch((e) => console.warn(`Skipped officer ${cleanBt}:`, e?.message));
             count++;
           }
         }
@@ -1258,6 +1104,7 @@ export default function AdminRolesPage() {
               <option value="PROTOCOL_OFFICER">Protocol Officer</option>
               <option value="CHIEF_EDITOR">Chief Editor</option>
               <option value="PUBLIC_RELATIONS_OFFICER">Public Relations Officer</option>
+              <option value="ADMIN">Council Admin (Operational)</option>
               <option value="OWNER">Owner (Full Governance)</option>
             </select>
           </div>

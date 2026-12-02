@@ -65,7 +65,8 @@ import {
   type BtIdValidationResult
 } from "@/lib/departmentsStore";
 import { FACULTY_DESIGNATIONS, FACULTY_TITLES } from "@/components/auth/ProfileSetupModal";
-import { isOwnerEmail } from "@/types/rbac";
+const isOwnerUserRecord = (u?: Partial<RegisteredUserRecord> | null) =>
+  Boolean(u && (u.role === "OWNER" || u.adminAccess?.role === "OWNER"));
 import { 
   School, 
   MapPin, 
@@ -180,7 +181,7 @@ export default function AdminUsersPage() {
   const openEditModal = (u: RegisteredUserRecord) => {
     const isFaculty = u.role === "FACULTY" || u.userType === "FACULTY" || Boolean(u.employeeId);
     const isExternal = isExternalUser(u);
-    const isOwner = u.role === "OWNER" || u.adminAccess?.role === "OWNER" || isOwnerEmail(u.email);
+    const isOwner = isOwnerUserRecord(u);
 
     const initialUserType: "JDCOEM_STUDENT" | "FACULTY" | "EXTERNAL_STUDENT" = 
       isFaculty ? "FACULTY" : (isExternal ? "EXTERNAL_STUDENT" : "JDCOEM_STUDENT");
@@ -447,7 +448,7 @@ export default function AdminUsersPage() {
 
   const handleRoleToggle = (user: RegisteredUserRecord) => {
     const isFaculty = user.role === "FACULTY" || user.userType === "FACULTY";
-    const isOwner = user.role === "OWNER" || user.adminAccess?.role === "OWNER" || isOwnerEmail(user.email);
+    const isOwner = isOwnerUserRecord(user);
     const isAdmin = user.role === "COUNCIL_ADMIN";
 
     let newRole: "STUDENT" | "COUNCIL_ADMIN" | "FACULTY" | "OWNER";
@@ -519,7 +520,7 @@ export default function AdminUsersPage() {
   }, [users]);
 
   const adminUsers = useMemo(() => {
-    return users.filter((u) => !u.isDeleted && u.status !== "deleted" && (u.role === "COUNCIL_ADMIN" || u.role === "OWNER" || u.adminAccess?.role === "OWNER" || isOwnerEmail(u.email)));
+    return users.filter((u) => !u.isDeleted && u.status !== "deleted" && (u.role === "COUNCIL_ADMIN" || isOwnerUserRecord(u)));
   }, [users]);
 
   const deletedUsers = useMemo(() => {
@@ -566,7 +567,7 @@ export default function AdminUsersPage() {
       } else if (categoryFilter === "EXTERNAL_STUDENTS") {
         matchesCategory = !u.isDeleted && u.status !== "deleted" && isExternalUser(u);
       } else if (categoryFilter === "COUNCIL_ADMIN") {
-        matchesCategory = !u.isDeleted && u.status !== "deleted" && (u.role === "COUNCIL_ADMIN" || u.role === "OWNER" || u.adminAccess?.role === "OWNER" || isOwnerEmail(u.email));
+        matchesCategory = !u.isDeleted && u.status !== "deleted" && (u.role === "COUNCIL_ADMIN" || isOwnerUserRecord(u));
       } else if (categoryFilter === "FLAGGED_IDS") {
         matchesCategory = !u.isDeleted && u.status !== "deleted" && !isExternalUser(u) && u.role !== "FACULTY" && u.userType !== "FACULTY" && validateStudentBtId(u.btId, u.department).isFlagged;
       }
@@ -1155,7 +1156,7 @@ export default function AdminUsersPage() {
                           ) : (
                             <Badge
                               variant={
-                                u.role === "OWNER" || u.adminAccess?.role === "OWNER" || isOwnerEmail(u.email)
+                                isOwnerUserRecord(u)
                                   ? "purple"
                                   : u.role === "COUNCIL_ADMIN"
                                   ? "orange"
@@ -1167,7 +1168,7 @@ export default function AdminUsersPage() {
                               }
                               size="sm"
                             >
-                              {u.role === "OWNER" || u.adminAccess?.role === "OWNER" || isOwnerEmail(u.email)
+                              {isOwnerUserRecord(u)
                                 ? (isFaculty ? "Faculty (Owner)" : "Owner")
                                 : u.role === "COUNCIL_ADMIN"
                                 ? (isFaculty ? "Faculty (Admin)" : "Admin")
@@ -1435,7 +1436,7 @@ export default function AdminUsersPage() {
                   ) : (
                     <Badge 
                       variant={
-                        selectedUser.role === "OWNER" || selectedUser.adminAccess?.role === "OWNER" || isOwnerEmail(selectedUser.email)
+                        isOwnerUserRecord(selectedUser)
                           ? "purple"
                           : selectedUser.role === "COUNCIL_ADMIN" 
                           ? "orange" 
@@ -1447,7 +1448,7 @@ export default function AdminUsersPage() {
                       } 
                       size="sm"
                     >
-                      {selectedUser.role === "OWNER" || selectedUser.adminAccess?.role === "OWNER" || isOwnerEmail(selectedUser.email)
+                      {isOwnerUserRecord(selectedUser)
                         ? (selectedUser.userType === "FACULTY" || selectedUser.employeeId ? "Faculty (Owner)" : "Platform Owner")
                         : selectedUser.role === "COUNCIL_ADMIN" 
                         ? (selectedUser.userType === "FACULTY" || selectedUser.employeeId ? "Council Admin (Faculty)" : "Council Admin")
@@ -1676,7 +1677,7 @@ export default function AdminUsersPage() {
                   variant="primary"
                   size="sm"
                 >
-                  {selectedUser.role === "OWNER" || selectedUser.adminAccess?.role === "OWNER" || isOwnerEmail(selectedUser.email)
+                  {isOwnerUserRecord(selectedUser)
                     ? (selectedUser.userType === "FACULTY" || selectedUser.employeeId ? "Demote to Faculty" : "Demote to Student")
                     : selectedUser.role === "COUNCIL_ADMIN"
                     ? (selectedUser.userType === "FACULTY" || selectedUser.employeeId ? "Demote to Faculty" : "Demote to Student")
