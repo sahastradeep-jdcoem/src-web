@@ -351,13 +351,6 @@ function AdminCertificatesContent() {
       if (isMounted && remoteRegs) setAllRegistrations(remoteRegs as unknown as RegistrationRecord[]);
     });
 
-    const unsubCerts = subscribeToCertificates((remoteCerts) => {
-      if (isMounted && remoteCerts) {
-        setAllCertificates(remoteCerts);
-        setIsLoading(false);
-      }
-    });
-
     const handleLocalCertificatesUpdated = (e: Event) => {
       const detail = (e as CustomEvent<CertificateRecord[]>).detail;
       if (!isMounted || !Array.isArray(detail) || detail.length === 0) return;
@@ -383,11 +376,26 @@ function AdminCertificatesContent() {
       unsubEvents();
       unsubTenures();
       unsubRegs();
-      unsubCerts();
       window.removeEventListener("src_certificates_updated", handleLocalCertificatesUpdated);
       document.removeEventListener("mousedown", handleClickOutside);
     };
   }, []);
+
+  // Subscribe to certificates ONLY once Firebase Auth user is hydrated so /certificates never fails with PERMISSION_DENIED
+  useEffect(() => {
+    if (!user?.uid) return;
+    let active = true;
+    const unsubCerts = subscribeToCertificates((remoteCerts) => {
+      if (active && remoteCerts) {
+        setAllCertificates(remoteCerts);
+        setIsLoading(false);
+      }
+    });
+    return () => {
+      active = false;
+      unsubCerts();
+    };
+  }, [user?.uid]);
 
   // Comprehensive catalog of all events (live store + past tenure snapshots)
   const allKnownEvents = useMemo(() => {
@@ -876,7 +884,7 @@ function AdminCertificatesContent() {
   const [selectedEventCerts, setSelectedEventCerts] = useState<CertificateRecord[] | null>(null);
 
   useEffect(() => {
-    if (!currentEvent) {
+    if (!currentEvent || !user?.uid) {
       setSelectedEventCerts(null);
       return;
     }
@@ -890,7 +898,7 @@ function AdminCertificatesContent() {
       setSelectedEventCerts(null);
       unsub();
     };
-  }, [currentEvent?.id, currentEvent?.slug]);
+  }, [currentEvent?.id, currentEvent?.slug, user?.uid]);
 
   // Certificates for the current selected event (or all events ONLY if explicitly chosen)
   // Keeps performance lightning fast by not eagerly loading massive datasets when no event filter is set

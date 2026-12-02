@@ -230,7 +230,7 @@ export async function getAllCertificatesFromFirestore(): Promise<CertificateReco
 
     const [directRes, registryRes, partitionedRes] = await Promise.allSettled([
       db
-        ? getDocs(query(collection(db, CERTIFICATES_COLLECTION), orderBy("issuedAt", "desc"), limit(1000)))
+        ? getDocs(query(collection(db, CERTIFICATES_COLLECTION), limit(1000)))
         : Promise.resolve(null),
       getSiteContentFromFirestore<CertificateRecord[]>(REGISTRY_DOC_ID),
       getPartitionedCertBackupsFromSiteContent(),
@@ -982,7 +982,7 @@ export function subscribeToCertificates(
     });
 
   const colRef = collection(db, CERTIFICATES_COLLECTION);
-  const q = query(colRef, orderBy("issuedAt", "desc"), limit(500));
+  const q = query(colRef, limit(1000));
 
   return onSnapshot(
     q,
