@@ -291,11 +291,19 @@ export async function POST(req: NextRequest) {
         updatedDoc = nextDoc;
       } else if (operation === "REMOVE_CLUB") {
         if (!club) throw new Error("BAD_REQUEST: club is required for REMOVE_CLUB");
+        const targetKeys = new Set(
+          [club.id, club.slug, club.name]
+            .map((v) => String(v || "").trim().toLowerCase())
+            .filter(Boolean)
+        );
         const idx = assignments.findIndex((a) => a.role === "CLUB_OWNER");
         if (idx >= 0) {
-          const remaining = (assignments[idx].clubs || []).filter(
-            (c) => c.id !== club.id && c.slug !== club.slug
-          );
+          const remaining = (assignments[idx].clubs || []).filter((c) => {
+            const cId = String(c.id || "").trim().toLowerCase();
+            const cSlug = String(c.slug || "").trim().toLowerCase();
+            const cName = String(c.name || "").trim().toLowerCase();
+            return !targetKeys.has(cId) && !targetKeys.has(cSlug) && !targetKeys.has(cName);
+          });
           if (remaining.length > 0) {
             assignments[idx] = {
               ...assignments[idx],
@@ -374,10 +382,28 @@ export async function POST(req: NextRequest) {
         auditAction = role === "OWNER" ? "OWNER_DEMOTED" : "ACCESS_REVOKED";
       } else if (operation === "DEACTIVATE_USER" || operation === "REACTIVATE_USER") {
         const nextActive = operation === "REACTIVATE_USER";
+        if (nextActive && !assignments.some((a) => a.active === true)) {
+          for (let i = 0; i < assignments.length; i++) {
+            const entry = assignments[i];
+            if (entry.role === "CLUB_OWNER" && (!Array.isArray(entry.clubs) || entry.clubs.length === 0)) {
+              continue;
+            }
+            const { revokedBy: _rb, revokedAt: _ra, ...rest } = entry as AccessControlAssignment & {
+              revokedBy?: string;
+              revokedAt?: string;
+            };
+            assignments[i] = {
+              ...rest,
+              active: true,
+              grantedBy: caller.uid,
+              grantedAt: entry.grantedAt || now,
+            };
+          }
+        }
         const nextDoc = buildFlattenedFields({
           uid: target.uid,
           active: nextActive,
-          accessLevel: existing?.accessLevel || deriveAccessLevel(assignments),
+          accessLevel: deriveAccessLevel(assignments),
           assignments,
           email: target.email || existing?.email,
           name: target.name || existing?.name,

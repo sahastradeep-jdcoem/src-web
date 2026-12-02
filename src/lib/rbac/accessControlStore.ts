@@ -125,6 +125,28 @@ export async function getRecentAuditLogs(maxCount = 50): Promise<AdminAuditLogEn
   }
 }
 
+export function subscribeToRecentAuditLogs(
+  callback: (logs: AdminAuditLogEntry[]) => void,
+  maxCount = 50
+): () => void {
+  if (!db || !process.env.NEXT_PUBLIC_FIREBASE_API_KEY) return () => {};
+  const q = query(
+    collection(db, ADMIN_AUDIT_LOGS_COLLECTION),
+    orderBy("timestamp", "desc"),
+    limit(maxCount)
+  );
+  return onSnapshot(
+    q,
+    (snap) => {
+      const list = snap.docs.map((d) => ({ ...(d.data() as AdminAuditLogEntry), id: d.id }));
+      callback(list);
+    },
+    (err) => {
+      console.warn("[AUDIT_LOGS] Listener error:", err);
+    }
+  );
+}
+
 export interface AccessControlMutationRequest {
   operation:
     | "GRANT_ASSIGNMENT"

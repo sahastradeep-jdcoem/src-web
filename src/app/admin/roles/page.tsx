@@ -34,10 +34,9 @@ import {
   saveSiteContentToFirestore,
 } from "@/lib/firebase/firestore";
 import {
-  getAllAccessControlDocs,
   subscribeToAllAccessControlDocs,
+  subscribeToRecentAuditLogs,
   mutateAccessControlViaApi,
-  getRecentAuditLogs,
 } from "@/lib/rbac/accessControlStore";
 import { toAdminAccessAssignment, type AccessControlDocument, type AdminAuditLogEntry } from "@/types/rbac";
 import { 
@@ -132,17 +131,27 @@ export default function AdminRolesPage() {
     };
   }, []);
 
-  // Load latest data from Firestore and stores
+  const applyUpdatedAccessDoc = useCallback(
+    (doc?: AccessControlDocument | null) => {
+      if (!doc?.uid) return;
+      const projected = projectAccessDoc(doc);
+      setAssignments((prev) => {
+        const filtered = prev.filter((item) => item.uid !== doc.uid);
+        return projected ? [projected, ...filtered] : filtered;
+      });
+    },
+    [projectAccessDoc]
+  );
+
+  // Load reference rosters (clubs, council officers, users) separately from real-time RBAC listeners
   const loadData = useCallback(async () => {
     try {
-      const [remoteClubs, remoteCouncil, remoteHosting, remoteSpokespersons, remoteAssignments, remoteUsers, remoteAuditLogs] = await Promise.all([
+      const [remoteClubs, remoteCouncil, remoteHosting, remoteSpokespersons, remoteUsers] = await Promise.all([
         syncClubsFromFirestore(),
         syncCouncilMembersFromFirestore(),
         syncHostingCommitteeFromFirestore(),
         syncSpokespersonsFromFirestore(),
-        getAllAccessControlDocs(),
         getAllUsersFromFirestore(),
-        getRecentAuditLogs(30),
       ]);
 
       if (remoteClubs && remoteClubs.length > 0) setClubs(remoteClubs);
@@ -154,24 +163,17 @@ export default function AdminRolesPage() {
         ...(remoteSpokespersons && remoteSpokespersons.length > 0 ? remoteSpokespersons : getStoredSpokespersons()),
       ];
       setOfficers(combinedOfficers);
-      if (remoteAssignments && remoteAssignments.length > 0) {
-        const projected = remoteAssignments
-          .map(projectAccessDoc)
-          .filter((a): a is AdminAccessAssignment => Boolean(a));
-        setAssignments(projected);
-      }
       if (remoteUsers && remoteUsers.length > 0) setRegisteredUsers(remoteUsers);
-      if (Array.isArray(remoteAuditLogs)) setAuditLogs(remoteAuditLogs);
     } catch {
       setNotice({ message: "Notice: Synchronizing latest administrative datasets from Firestore.", type: "info" });
     }
-  }, [projectAccessDoc]);
+  }, []);
 
   const isAuthorizedAdmin = Boolean(isOwner);
 
   useEffect(() => {
     loadData();
-    const unsubscribe = subscribeToAllAccessControlDocs((remote) => {
+    const unsubscribeAccess = subscribeToAllAccessControlDocs((remote) => {
       if (Array.isArray(remote)) {
         const projected = remote
           .map(projectAccessDoc)
@@ -179,7 +181,15 @@ export default function AdminRolesPage() {
         setAssignments(projected);
       }
     });
-    return () => unsubscribe();
+    const unsubscribeAudit = subscribeToRecentAuditLogs((logs) => {
+      if (Array.isArray(logs)) {
+        setAuditLogs(logs);
+      }
+    }, 50);
+    return () => {
+      unsubscribeAccess();
+      unsubscribeAudit();
+    };
   }, [loadData, projectAccessDoc]);
 
   // Map of active assignments keyed by normalized BT ID
@@ -560,7 +570,7 @@ export default function AdminRolesPage() {
         message: res.message || `${ADMIN_ROLE_LABELS[role]} clearance granted to ${candidateName || cleanBt}.`,
         type: "success",
       });
-      await loadData();
+      applyUpdatedAccessDoc(res.accessControl);
     } catch (err: any) {
       setNotice({ message: err?.message || "Failed to grant role clearance.", type: "error" });
     } finally {
@@ -569,22 +579,31 @@ export default function AdminRolesPage() {
   };
 
   // Revoke role access (or remove a single club from multi-club owner)
-  const revokeAccess = async (cleanBt: string, uid?: string, slotKey?: string, clubIdOrSlugToRevoke?: string) => {
+  const revokeAccess = async (
+    cleanBt: string,
+    uid?: string,
+    slotKey?: string,
+    clubToRevoke?: string | { id: string; slug: string; name: string }
+  ) => {
     const currentBusyKey = slotKey || cleanBt;
     setBusyKey(currentBusyKey);
     try {
       const targetIdentifier = uid || cleanBt;
-      if (clubIdOrSlugToRevoke) {
+      if (clubToRevoke) {
+        const clubPayload =
+          typeof clubToRevoke === "string"
+            ? { id: clubToRevoke, slug: clubToRevoke, name: clubToRevoke }
+            : { id: clubToRevoke.id, slug: clubToRevoke.slug, name: clubToRevoke.name };
         const res = await mutateAccessControlViaApi({
           operation: "REMOVE_CLUB",
           targetIdentifier,
-          club: { id: clubIdOrSlugToRevoke, slug: clubIdOrSlugToRevoke, name: clubIdOrSlugToRevoke },
+          club: clubPayload,
         });
         setNotice({
           message: res.message || "Removed club access.",
           type: "success",
         });
-        await loadData();
+        applyUpdatedAccessDoc(res.accessControl);
         return;
       }
 
@@ -593,7 +612,7 @@ export default function AdminRolesPage() {
         targetIdentifier,
       });
       setNotice({ message: res.message || `Access revoked for ${cleanBt || uid}.`, type: "success" });
-      await loadData();
+      applyUpdatedAccessDoc(res.accessControl);
     } catch (err: any) {
       setNotice({ message: err?.message || "Failed to revoke role access.", type: "error" });
     } finally {
@@ -612,7 +631,7 @@ export default function AdminRolesPage() {
         targetIdentifier,
       });
       setNotice({ message: res.message || "Administrative access reactivated.", type: "success" });
-      await loadData();
+      applyUpdatedAccessDoc(res.accessControl);
     } catch (err: any) {
       setNotice({ message: err?.message || "Failed to reactivate administrative access.", type: "error" });
     } finally {
@@ -634,7 +653,7 @@ export default function AdminRolesPage() {
         targetIdentifier,
       });
       setNotice({ message: res.message || "Administrative access revoked.", type: "success" });
-      await loadData();
+      applyUpdatedAccessDoc(res.accessControl);
     } catch (err: any) {
       setNotice({ message: err?.message || "Failed to revoke administrative access.", type: "error" });
     } finally {
@@ -1295,7 +1314,11 @@ export default function AdminRolesPage() {
             {officerCandidates.map((officer) => {
               const cleanBt = normalizeBtId(officer.currentBtId);
               const activeGrant = cleanBt ? activeAssignmentsByBtId.get(cleanBt) : null;
-              const isGrantActive = activeGrant && activeGrant.role === officer.role;
+              const isGrantActive = Boolean(
+                activeGrant &&
+                  (activeGrant.role === officer.role ||
+                    activeGrant.assignments?.some((a) => a.active !== false && a.role === officer.role))
+              );
               const isBusy = busyKey === officer.key || busyKey === cleanBt;
 
               return (
@@ -1488,9 +1511,14 @@ export default function AdminRolesPage() {
                     {group.leaders.map((leader, lIdx) => {
                       const cleanBt = normalizeBtId(leader.currentBtId);
                       const activeGrant = cleanBt ? activeAssignmentsByBtId.get(cleanBt) : null;
+                      const hasClubOwnerRole = Boolean(
+                        activeGrant &&
+                          (activeGrant.role === "CLUB_OWNER" ||
+                            activeGrant.assignments?.some((a) => a.active !== false && a.role === "CLUB_OWNER"))
+                      );
                       const isActive = Boolean(
                         activeGrant &&
-                        activeGrant.role === "CLUB_OWNER" &&
+                        hasClubOwnerRole &&
                         activeGrant.active !== false &&
                         isEntityOwnedByClub(group.club, activeGrant)
                       );
@@ -1537,7 +1565,13 @@ export default function AdminRolesPage() {
 
                             {isActive ? (
                               <Button
-                                onClick={() => revokeAccess(cleanBt, activeGrant?.uid, leader.slotKey, group.club.id)}
+                                onClick={() =>
+                                  revokeAccess(cleanBt, activeGrant?.uid, leader.slotKey, {
+                                    id: group.club.id,
+                                    slug: group.club.slug,
+                                    name: group.club.name,
+                                  })
+                                }
                                 disabled={isLeaderBusy}
                                 size="sm"
                                 variant="danger"
