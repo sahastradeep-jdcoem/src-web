@@ -1080,13 +1080,17 @@ export default function AdminPaymentsPage() {
         reasons.push(`Duplicate 12-digit UTR (${resolved12Utr}) shared across ${utrUsageCounts.get(resolved12Utr)} passes`);
       }
 
+      const detailsVerifiedByLower = String((r as any).paymentDetails?.verifiedBy || "").toLowerCase();
       const isThirdPartyOrAdmin =
         fee <= 0 ||
         verifiedByLower.includes("cashfree") ||
         verifiedByLower.includes("instamojo") ||
         verifiedByLower.includes("admin") ||
         verifiedByLower.includes("treasurer") ||
-        verifiedByLower.includes("manual verification");
+        verifiedByLower.includes("manual") ||
+        detailsVerifiedByLower.includes("admin") ||
+        detailsVerifiedByLower.includes("treasurer") ||
+        detailsVerifiedByLower.includes("manual");
 
       if (!isThirdPartyOrAdmin && fee > 0) {
         const ledgerByPayId = payId ? verifiedUpiMap.get(payId) : undefined;
