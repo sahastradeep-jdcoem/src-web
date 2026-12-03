@@ -1057,6 +1057,27 @@ export default function AdminPaymentsPage() {
     );
 
     // Count occurrences of every 12-digit numeric UTR across all active PAID passes
+    // Determine the oldest timestamp covered by our bounded recent-history listeners (limit 150 signals / 100 sessions)
+    // so older legitimate passes outside the recent window are not falsely flagged as missing proof.
+    let oldestSignalMs = 0;
+    if (verifiedUpiMap.size >= 150) {
+      let minMs = Infinity;
+      verifiedUpiMap.forEach((v) => {
+        const ms = getTimestampMs(v.receivedAt || v.transactionTimestamp);
+        if (ms && ms < minMs) minMs = ms;
+      });
+      if (minMs < Infinity) oldestSignalMs = minMs;
+    }
+    let oldestSessionMs = 0;
+    if (completedSessionsMap.size >= 100) {
+      let minMs = Infinity;
+      completedSessionsMap.forEach((s) => {
+        const ms = getTimestampMs(s.paidAt || s.transactionTimestamp);
+        if (ms && ms < minMs) minMs = ms;
+      });
+      if (minMs < Infinity) oldestSessionMs = minMs;
+    }
+
     for (const r of allPaid) {
       const utr = String(r.paymentId || (r as any).paymentDetails?.bankUtr || "").trim();
       if (/^\d{12}$/.test(utr)) {
@@ -1105,7 +1126,14 @@ export default function AdminPaymentsPage() {
         const matchedSession = r.orderId ? completedSessionsMap.get(r.orderId) : undefined;
 
         if (!matchedLedger && !matchedSession) {
-          reasons.push("No PayHook signal or checkout proof in ledger");
+          const regTimeMs = getTimestampMs(r.paidAt || r.registeredAt || r.createdAt) || 0;
+          const isOutsideRecentWindow =
+            (verifiedUpiMap.size === 0 && completedSessionsMap.size === 0) ||
+            (oldestSignalMs > 0 && regTimeMs > 0 && regTimeMs < oldestSignalMs) ||
+            (oldestSessionMs > 0 && regTimeMs > 0 && regTimeMs < oldestSessionMs);
+          if (!isOutsideRecentWindow) {
+            reasons.push("No PayHook signal or checkout proof in ledger");
+          }
         } else {
           const claimedOwner = matchedLedger?.claimedByRegistrationId || matchedLedger?.matchedRegistrationId;
           if (claimedOwner && claimedOwner !== r.id && claimedOwner !== r.registrationId) {
