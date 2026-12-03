@@ -796,7 +796,7 @@ export function RegistrationWizard({ event }: RegistrationWizardProps) {
       setLookupSuccess(`Verified: ${memberName} (${found.department || "Student"}) added to squad!`);
       setTimeout(() => setLookupSuccess(null), 3000);
     } catch (err) {
-      setLookupError("Error connecting to member registry. Please try again.");
+      setLookupError("Unable to verify BT ID right now due to a connection issue. Please tap Verify & Add again.");
     } finally {
       setIsVerifyingTeammate(false);
     }

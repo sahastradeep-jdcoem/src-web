@@ -1480,34 +1480,68 @@ export async function lookupUserByBtId(btId: string): Promise<RegisteredUserReco
   const localMatch = findRegisteredUserByBtId(cleanBtId);
   if (localMatch) return localMatch;
 
-  // 2. Query Firestore targeted by BT ID (1 targeted read instead of downloading all users!)
+  const cacheAndReturn = (rawUser: any): RegisteredUserRecord => {
+    const mappedRecord: RegisteredUserRecord = {
+      uid: rawUser.uid,
+      email: rawUser.email || "",
+      displayName: rawUser.displayName || rawUser.name || cleanBtId,
+      photoURL: rawUser.photoURL ?? null,
+      btId: cleanBtId,
+      department: rawUser.department,
+      year: rawUser.year,
+      phone: rawUser.phone,
+      role: (rawUser.role as any) || "STUDENT",
+      isCollegeStudent: rawUser.isCollegeStudent ?? true,
+      profileCompleted: rawUser.profileCompleted ?? true,
+      createdAt: rawUser.createdAt || new Date().toISOString(),
+    };
+    const current = getStoredUsers();
+    if (!current.some((u) => u.btId && u.btId.trim().toUpperCase() === cleanBtId)) {
+      const updated = [...current, mappedRecord];
+      safeStorageSet(USERS_STORAGE_KEY, updated);
+    }
+    return mappedRecord;
+  };
+
+  // 2. Primary: Server-side firebase-admin lookup (immune to client auth hydration/WebChannel issues)
+  let serverError: Error | null = null;
+  if (typeof window !== "undefined") {
+    try {
+      const res = await fetch("/api/users/lookup-btid", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ btId: cleanBtId }),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        if (data?.found && data?.user) {
+          return cacheAndReturn(data.user);
+        }
+        if (data?.found === false) {
+          return null;
+        }
+      } else if (res.status !== 400 && res.status !== 404) {
+        serverError = new Error(`Server lookup returned ${res.status}`);
+      }
+    } catch (err: any) {
+      serverError = err instanceof Error ? err : new Error("Network error during BT ID lookup");
+    }
+  }
+
+  // 3. Fallback: Client Firestore targeted query
   try {
     const remoteUser = await findUserByBtIdInFirestore(cleanBtId);
     if (remoteUser) {
-      const mappedRecord: RegisteredUserRecord = {
-        uid: remoteUser.uid,
-        email: remoteUser.email || "",
-        displayName: remoteUser.displayName || remoteUser.name || cleanBtId,
-        photoURL: remoteUser.photoURL ?? null,
-        btId: cleanBtId,
-        department: remoteUser.department,
-        year: remoteUser.year,
-        phone: remoteUser.phone,
-        role: (remoteUser.role as any) || "STUDENT",
-        isCollegeStudent: remoteUser.isCollegeStudent ?? true,
-        profileCompleted: remoteUser.profileCompleted ?? true,
-        createdAt: remoteUser.createdAt || new Date().toISOString(),
-      };
-      // Merge into local cache so subsequent checks take 0 reads
-      const current = getStoredUsers();
-      if (!current.some((u) => u.btId && u.btId.trim().toUpperCase() === cleanBtId)) {
-        const updated = [...current, mappedRecord];
-        safeStorageSet(USERS_STORAGE_KEY, updated);
-      }
-      return mappedRecord;
+      return cacheAndReturn(remoteUser);
     }
   } catch (e) {
     console.warn("Firestore lookup fallback", e);
+    if (serverError) throw serverError;
+    throw e;
+  }
+
+  if (serverError) {
+    throw serverError;
   }
 
   return null;
