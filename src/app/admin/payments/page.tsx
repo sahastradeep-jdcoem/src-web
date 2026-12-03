@@ -168,17 +168,15 @@ function getApprovalBadgeInfo(r: any, verifiedUpiMap: Map<string, any>) {
     };
   }
 
-  // 3. Explicit Admin / Human Manual Approval: (Admin)
-  const isExplicitManual = verifiedBy.includes("admin") || verifiedBy.includes("treasurer") || verifiedBy.includes("manual verification");
-  if (isExplicitManual) {
-    return {
-      source: "Admin",
-      modeLabel,
-      modeStyle,
-      sourceBadgeText: "(Admin)",
-      sourceBadgeStyle: "bg-amber-50 text-amber-800 border-amber-200/80",
-    };
-  }
+  const paymentDetailsVerifiedBy = String(r.paymentDetails?.verifiedBy || "").toLowerCase();
+  const isManualAdminApproval = Boolean(
+    verifiedBy.includes("admin") ||
+    verifiedBy.includes("treasurer") ||
+    verifiedBy.includes("manual") ||
+    paymentDetailsVerifiedBy.includes("admin") ||
+    paymentDetailsVerifiedBy.includes("treasurer") ||
+    paymentDetailsVerifiedBy.includes("manual")
+  );
 
   // Find corresponding signals in verifiedUpiMap if any
   const primarySignal = paymentId ? verifiedUpiMap.get(paymentId) : null;
@@ -239,6 +237,17 @@ function getApprovalBadgeInfo(r: any, verifiedUpiMap: Map<string, any>) {
   } else if (orderId.startsWith("IM_") || verifiedBy.includes("instamojo")) {
     source = "Instamojo";
     sourceBadgeStyle = "bg-slate-100 text-slate-700 border-slate-200/80";
+  }
+
+  if (isManualAdminApproval) {
+    const finalSource = source ? `Admin, ${source}` : "Admin";
+    return {
+      source: finalSource,
+      modeLabel,
+      modeStyle,
+      sourceBadgeText: `(${finalSource})`,
+      sourceBadgeStyle: "bg-amber-50 text-amber-800 border-amber-200/80",
+    };
   }
 
   return {
@@ -2947,7 +2956,7 @@ export default function AdminPaymentsPage() {
                 </button>
               </div>
               <p className="text-[10px] text-slate-400">
-                Marks payment badge as <span className="font-semibold text-amber-800 bg-amber-50 px-1 py-0.5 rounded border border-amber-200">(Admin, Manual)</span> in payments ledger.
+                Marks payment badge as <span className="font-semibold text-amber-800 bg-amber-50 px-1 py-0.5 rounded border border-amber-200">{`(Admin, ${approveSourceInput})`}</span> in payments ledger.
               </p>
             </div>
 
