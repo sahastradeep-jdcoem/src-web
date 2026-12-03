@@ -135,6 +135,43 @@ function getPaymentDepartmentShort(deptName?: string | null): string {
   return trimmed;
 }
 
+function getShortPositionLabel(designation?: string | null, rbacRole?: string | null): string {
+  const raw = String(designation || "").trim();
+  const lower = raw.toLowerCase();
+  const role = String(rbacRole || "").trim().toUpperCase();
+
+  // Map long SRC designations to short forms
+  if (lower.includes("technical affairs secretary") || lower === "tas") return "TAS";
+  if (lower.includes("public relations officer") || lower === "pro") return "PRO";
+  if (lower.includes("deputy protocol officer") || lower === "dpo") return "DPO";
+  if (lower.includes("protocol officer") || lower === "po") return "PO";
+  if (lower.includes("chief editor") || lower === "ce") return "CE";
+  if ((lower.includes("cultural") && lower.includes("coordinator")) || lower === "cec") return "CEC";
+  if ((lower.includes("discipline") && lower.includes("coordinator")) || lower === "dec") return "DEC";
+  if (lower.includes("treasurer")) return "Treasurer";
+  if (lower.includes("vice president") || lower === "vp") return "VP";
+  if (lower.includes("president")) return "President";
+  if (lower.includes("mentor")) return "Mentor";
+  if (lower.includes("general secretary")) return "GS";
+  if (lower.includes("secretary")) return "Secretary";
+
+  // Keep concise custom positions (1-2 words, <= 14 chars) or abbreviate longer ones
+  if (raw && !["student", "faculty", "member", "admin", "owner", "council officer"].includes(lower)) {
+    const words = raw.split(/\s+/).filter(Boolean);
+    if (words.length <= 2 && raw.length <= 14) return raw;
+    const initials = words.map((w) => w[0]?.toUpperCase() || "").join("");
+    if (initials.length >= 2) return initials;
+  }
+
+  // Fallback to RBAC role if designation wasn't set
+  if (role === "TREASURER") return "Treasurer";
+  if (role === "PROTOCOL_OFFICER") return "PO";
+  if (role === "PUBLIC_RELATIONS_OFFICER") return "PRO";
+  if (role === "CHIEF_EDITOR") return "CE";
+
+  return "Admin";
+}
+
 function getApprovalBadgeInfo(r: any, verifiedUpiMap: Map<string, any>) {
   const verifiedBy = String(r.verifiedBy || "").toLowerCase();
   const paymentId = String(r.paymentId || "").trim();
@@ -240,12 +277,22 @@ function getApprovalBadgeInfo(r: any, verifiedUpiMap: Map<string, any>) {
   }
 
   if (isManualAdminApproval) {
-    const finalSource = source ? `Admin, ${source}` : "Admin";
+    // Extract SRC position from verifiedBy (e.g. "Treasurer (Admin Manual)" -> "Treasurer")
+    const rawVer = String(r.verifiedBy || r.paymentDetails?.verifiedBy || "").trim();
+    const posMatch = rawVer.match(/^(.+?)\s*\(Admin Manual\)$/i);
+    let positionLabel = posMatch ? posMatch[1].trim() : "";
+    if (!positionLabel || /paytm|sms|statement|bank|manual|admin/i.test(positionLabel)) {
+      if (rawVer.toLowerCase().includes("treasurer")) {
+        positionLabel = "Treasurer";
+      } else {
+        positionLabel = "Admin";
+      }
+    }
     return {
-      source: finalSource,
+      source: positionLabel,
       modeLabel,
       modeStyle,
-      sourceBadgeText: `(${finalSource})`,
+      sourceBadgeText: `(${positionLabel})`,
       sourceBadgeStyle: "bg-amber-50 text-amber-800 border-amber-200/80",
     };
   }
@@ -395,7 +442,6 @@ export default function AdminPaymentsPage() {
 
   const [approveTargetRecord, setApproveTargetRecord] = useState<RegistrationRecord | null>(null);
   const [approveUtrInput, setApproveUtrInput] = useState<string>("");
-  const [approveSourceInput, setApproveSourceInput] = useState<"Paytm" | "SMS">("Paytm");
   const [isApproving, setIsApproving] = useState(false);
   const [isReconciling, setIsReconciling] = useState(false);
   const autoReconciledRef = useRef(false);
@@ -1662,7 +1708,8 @@ export default function AdminPaymentsPage() {
     setIsApproving(true);
     try {
       const nowIso = new Date().toISOString();
-      const verifiedByStr = `${approveSourceInput} (Manual)`;
+      const positionLabel = getShortPositionLabel(user?.designationBadge, adminAccess?.role);
+      const verifiedByStr = `${positionLabel} (Admin Manual)`;
       await updateRegistrationPaymentStatus(docId, "PAID", verifiedByStr);
       if (regTicketId !== docId) {
         await updateRegistrationPaymentStatus(regTicketId, "PAID", verifiedByStr);
@@ -2929,39 +2976,6 @@ export default function AdminPaymentsPage() {
 
             <div className="space-y-1.5">
               <label className="text-xs font-bold text-slate-700 uppercase tracking-wider block">
-                Verification Source
-              </label>
-              <div className="grid grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  onClick={() => setApproveSourceInput("Paytm")}
-                  className={`py-2 px-3 rounded-xl border text-xs font-bold transition-all cursor-pointer ${
-                    approveSourceInput === "Paytm"
-                      ? "bg-blue-50 border-blue-500 text-blue-700 ring-2 ring-blue-500/20 shadow-xs"
-                      : "bg-white border-slate-200 text-slate-600 hover:bg-slate-50"
-                  }`}
-                >
-                  Paytm Statement
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setApproveSourceInput("SMS")}
-                  className={`py-2 px-3 rounded-xl border text-xs font-bold transition-all cursor-pointer ${
-                    approveSourceInput === "SMS"
-                      ? "bg-emerald-50 border-emerald-500 text-emerald-700 ring-2 ring-emerald-500/20 shadow-xs"
-                      : "bg-white border-slate-200 text-slate-600 hover:bg-slate-50"
-                  }`}
-                >
-                  Bank SMS
-                </button>
-              </div>
-              <p className="text-[10px] text-slate-400">
-                Marks payment badge as <span className="font-semibold text-amber-800 bg-amber-50 px-1 py-0.5 rounded border border-amber-200">{`(Admin, ${approveSourceInput})`}</span> in payments ledger.
-              </p>
-            </div>
-
-            <div className="space-y-1.5">
-              <label className="text-xs font-bold text-slate-700 uppercase tracking-wider block">
                 12-Digit Bank Reference (UTR)
               </label>
               <input
@@ -2972,7 +2986,7 @@ export default function AdminPaymentsPage() {
                 className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 font-mono text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
               />
               <p className="text-[10px] text-slate-400">
-                Confirm this UTR matches your {approveSourceInput === "Paytm" ? "Paytm for Business statement" : "Bank SMS alert"}.
+                Confirm this UTR matches your Paytm / Bank statement.
               </p>
             </div>
 
