@@ -3,6 +3,7 @@ export const dynamic = "force-dynamic";
 
 import { NextRequest, NextResponse } from "next/server";
 import { createHmac, timingSafeEqual } from "node:crypto";
+import { buildBoundSignal } from "@/lib/payments/boundSignal";
 import { 
   db,
   collection, 
@@ -405,6 +406,15 @@ export async function POST(req: NextRequest) {
                       "paymentDetails.bankUtr": utr,
                       "paymentDetails.amount": finalPaidAmt,
                       "paymentDetails.verifiedAt": now,
+                      "paymentDetails.boundSignal": buildBoundSignal({
+                        utr,
+                        bankUtr: utr,
+                        source: existingData?.source || existingData?.sender || "Google Messages (SMS)",
+                        amount: finalPaidAmt,
+                        payerName: existingPayer || null,
+                        matchedAt: now,
+                        sessionId: pendingCandidate.data()?.orderId || null,
+                      }),
                     });
                     healedRegId = pendingCandidate.id;
                     healedStudent = locked;
@@ -834,6 +844,17 @@ export async function POST(req: NextRequest) {
                     verifiedBy: preserveManual
                       ? "Auto-Gateway (Manual UTR Verified via Bank SMS)"
                       : "Auto-Gateway (Paytm + Bank SMS Merged)",
+                    "paymentDetails.boundSignal": buildBoundSignal({
+                      utr: String(utr || ""),
+                      bankUtr: utr,
+                      syntheticUtr: prevSynthUtr || rData.paymentDetails?.syntheticUtr || null,
+                      source: "SMS & Paytm",
+                      amount: Number(amount || rData.amountPaid || 0),
+                      payerName: payerName || rData.payerName || null,
+                      matchedAt: now,
+                      sessionId: matchedOrderId || rData.orderId || null,
+                      existing: rData.paymentDetails?.boundSignal || null,
+                    }),
                   };
                   if (preserveManual) {
                     regMergePayload.isManualUtr = true;
@@ -1527,6 +1548,17 @@ export async function POST(req: NextRequest) {
                     "paymentDetails.reconciledFromBankSms": true,
                     "paymentDetails.syntheticUtrReplaced": rData.paymentId || rData.utr || null,
                     "paymentDetails.bankPayer": payerName || null,
+                    "paymentDetails.boundSignal": buildBoundSignal({
+                      utr: String(utr || ""),
+                      bankUtr: utr,
+                      syntheticUtr: rData.paymentId || rData.utr || null,
+                      source: "SMS & Paytm",
+                      amount: Number(amount || rData.amountPaid || 0),
+                      payerName: payerName || rData.payerName || null,
+                      matchedAt: now,
+                      sessionId: matchedOrderId || null,
+                      existing: rData.paymentDetails?.boundSignal || null,
+                    }),
                   }, { merge: true });
                 }
 
@@ -1788,6 +1820,17 @@ export async function POST(req: NextRequest) {
                 verifiedBy: regData.isManualUtr
                   ? "Auto-Gateway (Student UTR • SMS & Paytm)"
                   : "Auto-Gateway (SRC PayHook - SMS & Paytm)",
+                "paymentDetails.boundSignal": buildBoundSignal({
+                  utr: String(regData.paymentId || utr),
+                  bankUtr: existingVerifiedBankUtr || existingManualUtr || null,
+                  syntheticUtr: utr,
+                  source: "SMS & Paytm",
+                  amount: Number(amount || regData.amountPaid || 0),
+                  payerName: payerName || regData.payerName || null,
+                  matchedAt: now,
+                  sessionId: matchedOrderId || regData.orderId || null,
+                  existing: regData.paymentDetails?.boundSignal || null,
+                }),
               }
             : {
                 paymentStatus: "PAID",
@@ -1805,6 +1848,17 @@ export async function POST(req: NextRequest) {
                 "paymentDetails.payerName": payerName || null,
                 "paymentDetails.isFriendPayment": Boolean(isFriendPayment),
                 "paymentDetails.verifiedAt": now,
+                "paymentDetails.boundSignal": buildBoundSignal({
+                  utr: String(finalPaymentId || utr || ""),
+                  bankUtr: isSyntheticUtr ? (existingManualUtr || null) : utr,
+                  syntheticUtr: isSyntheticUtr ? utr : null,
+                  source: sourceAppName || (isSyntheticUtr ? "Paytm Notification" : "Google Messages (SMS)"),
+                  amount: Number(amount || regData.amountPaid || 0),
+                  payerName: payerName || null,
+                  matchedAt: now,
+                  sessionId: matchedOrderId || regData.orderId || null,
+                  existing: regData.paymentDetails?.boundSignal || null,
+                }),
               };
 
           if (!isAlreadyPaidViaBankSms) {
@@ -1969,6 +2023,17 @@ export async function POST(req: NextRequest) {
                       isFriendPayment: Boolean(isFriendPayment),
                       verifiedAt: now,
                       ...(isSyntheticUtr ? { syntheticUtr: utr, gatewaySignalId: utr } : { bankUtr: utr }),
+                      boundSignal: buildBoundSignal({
+                        utr: String(utr || ""),
+                        bankUtr: isSyntheticUtr ? null : utr,
+                        syntheticUtr: isSyntheticUtr ? utr : null,
+                        source: sourceAppName || (isSyntheticUtr ? "Paytm Notification" : "Google Messages (SMS)"),
+                        amount: finalAmt,
+                        payerName: payerName || null,
+                        matchedAt: now,
+                        sessionId: matchedOrderId,
+                        sessionAmount: Number(sessData.receivedAmount || sessData.amount || 0) || null,
+                      }),
                     },
                   })
                 );

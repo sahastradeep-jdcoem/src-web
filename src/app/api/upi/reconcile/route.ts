@@ -21,6 +21,7 @@ import {
   type RegistrationForMatching,
 } from "@/lib/payments";
 import { atomicFinalizePayment } from "@/lib/payments/atomicFinalizer";
+import { buildBoundSignal } from "@/lib/payments/boundSignal";
 import { verifyCallerAuth, checkRateLimit } from "@/lib/firebase/authServer";
 
 export const runtime = "nodejs";
@@ -351,6 +352,15 @@ export async function POST(req: NextRequest) {
             ...(isSynth
               ? { "paymentDetails.syntheticUtr": best.utr, "paymentDetails.gatewaySignalId": best.utr }
               : { "paymentDetails.bankUtr": best.utr }),
+            "paymentDetails.boundSignal": buildBoundSignal({
+              utr: best.utr,
+              source: ledger.source || ledger.sender || (isSynth ? "Paytm Notification" : "Google Messages (SMS)"),
+              amount: payAmt,
+              payerName: best.payerName || null,
+              matchedAt: nowIso,
+              sessionId: orderId,
+              existing: reg.paymentDetails?.boundSignal || null,
+            }),
           });
 
           await syncWebhookLogsForMatch(best.utr, reg.id, orderId, studentName, eventName);

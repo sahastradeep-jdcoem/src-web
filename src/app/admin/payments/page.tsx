@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useRef, useMemo, useCallback } from "react";
+import { buildBoundSignal } from "@/lib/payments/boundSignal";
 import { 
   CreditCard, 
   Search, 
@@ -223,7 +224,8 @@ function getApprovalBadgeInfo(r: any, verifiedUpiMap: Map<string, any>) {
     Array.from(verifiedUpiMap.values()).find((v: any) => v.matchedRegistrationId === r.id || v.claimedByRegistrationId === r.id);
 
   const upiSignal = primarySignal || synthSignal || fallbackSignal;
-  const signalSource = String(upiSignal?.source || "").toLowerCase();
+  const boundSignal = r.paymentDetails?.boundSignal;
+  const signalSource = String(upiSignal?.source || boundSignal?.source || "").toLowerCase();
   const primarySource = String(primarySignal?.source || "").toLowerCase();
   const synthSource = String(synthSignal?.source || "").toLowerCase();
 
@@ -235,12 +237,14 @@ function getApprovalBadgeInfo(r: any, verifiedUpiMap: Map<string, any>) {
     primarySource.includes("messages") ||
     verifiedBy.includes("sms") ||
     r.paymentDetails?.reconciledFromBankSms ||
+    Boolean(boundSignal?.bankUtr) ||
     (/^\d{12}$/.test(paymentId) && primarySignal && !primarySignal.utr?.startsWith("AUTO-PTM-") && !primarySource.includes("paytm"))
   );
 
   const hasPaytmSignal = Boolean(
     paymentId.startsWith("AUTO-PTM-") ||
     synthUtr.startsWith("AUTO-PTM-") ||
+    Boolean(boundSignal?.syntheticUtr) ||
     r.paymentDetails?.reconciledWithPaytm ||
     Boolean(r.paymentDetails?.syntheticUtrReplaced) ||
     synthSource.includes("paytm") ||
@@ -674,43 +678,83 @@ export default function AdminPaymentsPage() {
     };
   }, []);
 
-  // Dual-Subscription for verified incoming UPI payments ledger
+  // Dual-Subscription for verified incoming UPI payments ledger:
+  // 1) Actionable UNCLAIMED queue (never crowded out by historical MATCHED signals)
+  // 2) Newest 50 recent signals (for live recent inspection & pre-backfill passes)
   useEffect(() => {
-    let unsub: (() => void) | null = null;
+    let unsubUnclaimed: (() => void) | null = null;
+    let unsubRecent: (() => void) | null = null;
     let cancelled = false;
+    const unclaimedDocs = new Map<string, any>();
+    const recentDocs = new Map<string, any>();
+
+    const normalizeSignal = (data: any) => ({
+      utr: String(data.utr).trim(),
+      amount: Number(data.amount || 0),
+      status: data.status || "UNCLAIMED",
+      receivedAt: data.receivedAt,
+      transactionTimestamp: data.transactionTimestamp || (data.notificationTimestamp ? new Date(data.notificationTimestamp).toISOString() : data.receivedAt),
+      payerName: data.payerName,
+      matchedOrderId: data.matchedOrderId,
+      matchedRegistrationId: data.matchedRegistrationId,
+      claimedByOrderId: data.claimedByOrderId,
+      claimedByRegistrationId: data.claimedByRegistrationId,
+      source: data.source || data.sender || "",
+    });
+
+    const emitMergedMap = () => {
+      const merged = new Map<string, any>();
+      recentDocs.forEach((v, k) => merged.set(k, v));
+      unclaimedDocs.forEach((v, k) => merged.set(k, v));
+      // Sort descending by receivedAt so UI drawers always show newest first
+      const sortedEntries = Array.from(merged.entries()).sort((a, b) => {
+        const ta = new Date(a[1].receivedAt || a[1].transactionTimestamp || 0).getTime();
+        const tb = new Date(b[1].receivedAt || b[1].transactionTimestamp || 0).getTime();
+        return tb - ta;
+      });
+      setVerifiedUpiMap(new Map(sortedEntries));
+    };
+
     (async () => {
       try {
         const { db } = await import("@/lib/firebase/config");
-        const { collection, query, limit, orderBy } = await import("firebase/firestore");
+        const { collection, query, where, limit, orderBy } = await import("firebase/firestore");
         const { subscribeWithRecovery } = await import("@/lib/firebase/resilientSnapshot");
         if (db && !cancelled) {
-          const q = query(collection(db, "verified_upi_payments"), orderBy("receivedAt", "desc"), limit(150));
-          unsub = subscribeWithRecovery(
-            q,
+          const qUnclaimed = query(collection(db, "verified_upi_payments"), where("status", "==", "UNCLAIMED"), limit(150));
+          const qRecent = query(collection(db, "verified_upi_payments"), orderBy("receivedAt", "desc"), limit(50));
+
+          unsubUnclaimed = subscribeWithRecovery(
+            qUnclaimed,
             (snap) => {
-              const map = new Map<string, { utr: string; amount: number; status: string; receivedAt?: string; transactionTimestamp?: string; payerName?: string; matchedOrderId?: string; matchedRegistrationId?: string; claimedByOrderId?: string; claimedByRegistrationId?: string; source?: string }>();
+              unclaimedDocs.clear();
               snap.forEach((d) => {
                 const data = d.data();
                 if (data?.utr) {
-                  map.set(String(data.utr).trim(), {
-                    utr: String(data.utr).trim(),
-                    amount: Number(data.amount || 0),
-                    status: data.status || "UNCLAIMED",
-                    receivedAt: data.receivedAt,
-                    transactionTimestamp: data.transactionTimestamp || (data.notificationTimestamp ? new Date(data.notificationTimestamp).toISOString() : data.receivedAt),
-                    payerName: data.payerName,
-                    matchedOrderId: data.matchedOrderId,
-                    matchedRegistrationId: data.matchedRegistrationId,
-                    claimedByOrderId: data.claimedByOrderId,
-                    claimedByRegistrationId: data.claimedByRegistrationId,
-                    source: data.source || data.sender || "",
-                  });
+                  unclaimedDocs.set(String(data.utr).trim(), normalizeSignal(data));
                 }
               });
-              setVerifiedUpiMap(map);
+              emitMergedMap();
             },
             {
-              onError: (err) => console.warn("Notice: verified_upi_payments subscription warning (will auto-recover):", err),
+              onError: (err) => console.warn("Notice: unclaimed verified_upi_payments subscription warning:", err),
+            }
+          );
+
+          unsubRecent = subscribeWithRecovery(
+            qRecent,
+            (snap) => {
+              recentDocs.clear();
+              snap.forEach((d) => {
+                const data = d.data();
+                if (data?.utr) {
+                  recentDocs.set(String(data.utr).trim(), normalizeSignal(data));
+                }
+              });
+              emitMergedMap();
+            },
+            {
+              onError: (err) => console.warn("Notice: recent verified_upi_payments subscription warning:", err),
             }
           );
         }
@@ -720,7 +764,8 @@ export default function AdminPaymentsPage() {
     })();
     return () => {
       cancelled = true;
-      if (unsub) unsub();
+      if (unsubUnclaimed) unsubUnclaimed();
+      if (unsubRecent) unsubRecent();
     };
   }, []);
 
@@ -851,8 +896,9 @@ export default function AdminPaymentsPage() {
         || upiByRegIdMap.get(r.id)
         || (r.registrationId ? upiByRegIdMap.get(r.registrationId) : null);
       const signalAmt = Number(upiSignal?.amount || 0);
+      const boundSignalAmt = Number((r as any).paymentDetails?.boundSignal?.sessionAmount || (r as any).paymentDetails?.boundSignal?.amount || 0);
 
-      const gatewayActualAmount = sessionAmt > 0 ? sessionAmt : (signalAmt > 0 ? signalAmt : 0);
+      const gatewayActualAmount = sessionAmt > 0 ? sessionAmt : (signalAmt > 0 ? signalAmt : boundSignalAmt);
 
       if (gatewayActualAmount > 0 && Math.abs((r.amountPaid || 0) - gatewayActualAmount) > 0.005) {
         return {
@@ -1057,12 +1103,14 @@ export default function AdminPaymentsPage() {
     );
 
     // Count occurrences of every 12-digit numeric UTR across all active PAID passes
-    // Determine the oldest timestamp covered by our bounded recent-history listeners (limit 150 signals / 100 sessions)
-    // so older legitimate passes outside the recent window are not falsely flagged as missing proof.
+    // Determine the oldest timestamp covered by our bounded recent-history listeners (limit 50 recent signals / 100 sessions)
+    // so older pre-backfill passes outside the recent window are not falsely flagged as missing proof.
     let oldestSignalMs = 0;
-    if (verifiedUpiMap.size >= 150) {
+    const recentMatchedCount = Array.from(verifiedUpiMap.values()).filter((v) => v.status !== "UNCLAIMED").length;
+    if (recentMatchedCount >= 40 || verifiedUpiMap.size >= 50) {
       let minMs = Infinity;
       verifiedUpiMap.forEach((v) => {
+        if (v.status === "UNCLAIMED") return;
         const ms = getTimestampMs(v.receivedAt || v.transactionTimestamp);
         if (ms && ms < minMs) minMs = ms;
       });
@@ -1124,8 +1172,10 @@ export default function AdminPaymentsPage() {
 
         const matchedLedger = ledgerByBankUtr || ledgerByPayId || ledgerBySynth || ledgerByLink;
         const matchedSession = r.orderId ? completedSessionsMap.get(r.orderId) : undefined;
+        const boundSignal = (r as any).paymentDetails?.boundSignal;
+        const hasBoundSignal = Boolean(boundSignal && boundSignal.utr);
 
-        if (!matchedLedger && !matchedSession) {
+        if (!matchedLedger && !matchedSession && !hasBoundSignal) {
           const regTimeMs = getTimestampMs(r.paidAt || r.registeredAt || r.createdAt) || 0;
           const isOutsideRecentWindow =
             (verifiedUpiMap.size === 0 && completedSessionsMap.size === 0) ||
@@ -1143,7 +1193,14 @@ export default function AdminPaymentsPage() {
           if (sessOwner && sessOwner !== r.id && sessOwner !== r.registrationId) {
             reasons.push(`Checkout session belongs to another pass (${sessOwner.slice(-6)})`);
           }
-          const verifiedAmt = Number(matchedSession?.receivedAmount || matchedSession?.amount || matchedLedger?.amount || 0);
+          const verifiedAmt = Number(
+            matchedSession?.receivedAmount ||
+            matchedSession?.amount ||
+            matchedLedger?.amount ||
+            boundSignal?.sessionAmount ||
+            boundSignal?.amount ||
+            0
+          );
           if (verifiedAmt > 0 && verifiedAmt + 1.0 < fee) {
             reasons.push(`Underpaid proof (Signal ₹${verifiedAmt} vs Fee ₹${fee})`);
           }
@@ -1376,6 +1433,17 @@ export default function AdminPaymentsPage() {
             payerName: verifiedPay.payerName || null,
             "paymentDetails.amount": verifiedPay.amount,
             "paymentDetails.utr": resolvedPaymentId,
+            "paymentDetails.boundSignal": buildBoundSignal({
+              utr: resolvedPaymentId,
+              bankUtr: hasValidManualUtr ? rawStudentManualUtr : (!isSynth && /^\d{12}$/.test(finalUtr) ? finalUtr : null),
+              syntheticUtr: isSynth ? finalUtr : null,
+              source: (verifiedPay as any).source || (isPaytmSignal ? "Paytm Notification" : "Google Messages (SMS)"),
+              amount: Number(verifiedPay.amount || targetRecord.amountPaid || 0),
+              payerName: verifiedPay.payerName || null,
+              matchedAt: nowIso,
+              sessionId: targetRecord.orderId || null,
+              existing: (targetRecord as any).paymentDetails?.boundSignal || null,
+            }),
           };
           if (isSynth) {
             updatePayload["paymentDetails.syntheticUtr"] = finalUtr;
@@ -1453,6 +1521,7 @@ export default function AdminPaymentsPage() {
             (suspiciousAuditMap.get(targetRecord.id) || duplicatesAuditMap.get(targetRecord.id)?.reasons || []).join("; ") ||
             "Manual Admin Audit Revert",
           "paymentDetails.paymentStatus": "PENDING",
+          "paymentDetails.boundSignal": null,
         });
 
         // Unlock verified_upi_payments ledger entry if it was claimed by this reverted registration

@@ -6,6 +6,7 @@ import {
   isValidFirestoreId,
   logPaymentAuditEvent,
 } from "./stateMachine";
+import { buildBoundSignal } from "./boundSignal";
 
 export interface AtomicFinalizeInput {
   utr: string;
@@ -203,6 +204,16 @@ export async function atomicFinalizePayment(
         isFriendPayment: Boolean(isFriendPayment),
         verifiedAt: nowIso,
         ...(isSynth ? { syntheticUtr: utr, gatewaySignalId: utr } : { bankUtr: utr }),
+        boundSignal: buildBoundSignal({
+          utr,
+          source: ledgerData?.source || sourceAppName,
+          amount: finalAmount,
+          payerName: payerName || ledgerData?.payerName || null,
+          matchedAt: ledgerData?.matchedAt || nowIso,
+          sessionId: orderId || null,
+          sessionAmount: sessSnap?.exists ? Number(sessSnap.data()?.receivedAmount || sessSnap.data()?.amount || 0) : null,
+          existing: regData?.paymentDetails?.boundSignal || null,
+        }),
       },
     };
     setDocFn(refs.regRef, regUpdate, true);

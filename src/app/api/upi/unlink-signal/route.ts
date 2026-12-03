@@ -151,6 +151,7 @@ export async function POST(req: NextRequest) {
         revertedFromUtr: targetUtr || null,
         revertedReason: `Signal ${targetUtr || rawLogId} unlinked by ${caller.email || "Admin"}`,
         "paymentDetails.paymentStatus": "PENDING",
+        "paymentDetails.boundSignal": null,
       });
 
       if (rData?.orderId && isValidFirestoreId(String(rData.orderId))) {
