@@ -1756,6 +1756,7 @@ export async function deleteRegistrationFromFirestore(id: string): Promise<boole
         }
       } catch {}
       await deleteDoc(docRef);
+      await deleteDoc(doc(db, "student_registrations", id)).catch(() => {});
       if (linkedOrderId) {
         await deleteDoc(doc(db, "active_checkout_sessions", linkedOrderId)).catch(() => {});
       }
@@ -1785,28 +1786,32 @@ export async function deleteRegistrationsForEvent(
 ): Promise<number> {
   let deletedCount = 0;
 
-  // 1. Query and delete from Firestore
-  try {
-    if (db && process.env.NEXT_PUBLIC_FIREBASE_API_KEY) {
-      const colRef = collection(db, REGISTRATIONS_COLLECTION);
-      const snapshot = await getDocs(colRef);
-      
-      for (const d of snapshot.docs) {
-        const data = d.data();
-        const matchesEvent =
-          (data.eventId && (data.eventId === eventId || (eventSlug && data.eventId === eventSlug))) ||
-          (data.eventSlug && eventSlug && data.eventSlug.toLowerCase().trim() === eventSlug.toLowerCase().trim()) ||
-          (data.eventTitle && eventName && data.eventTitle.toLowerCase().trim() === eventName.toLowerCase().trim()) ||
-          (data.eventName && eventName && data.eventName.toLowerCase().trim() === eventName.toLowerCase().trim());
+  // 1. Query and delete from Firestore (primary registrations + legacy student_registrations mirror)
+  if (db && process.env.NEXT_PUBLIC_FIREBASE_API_KEY) {
+    for (const collectionName of [REGISTRATIONS_COLLECTION, "student_registrations"]) {
+      try {
+        const colRef = collection(db, collectionName);
+        const snapshot = await getDocs(colRef);
 
-        if (matchesEvent) {
-          await deleteDoc(doc(db, REGISTRATIONS_COLLECTION, d.id));
-          deletedCount++;
+        for (const d of snapshot.docs) {
+          const data = d.data();
+          const matchesEvent =
+            (data.eventId && (data.eventId === eventId || (eventSlug && data.eventId === eventSlug))) ||
+            (data.eventSlug && eventSlug && data.eventSlug.toLowerCase().trim() === eventSlug.toLowerCase().trim()) ||
+            (data.eventTitle && eventName && data.eventTitle.toLowerCase().trim() === eventName.toLowerCase().trim()) ||
+            (data.eventName && eventName && data.eventName.toLowerCase().trim() === eventName.toLowerCase().trim());
+
+          if (matchesEvent) {
+            await deleteDoc(doc(db, collectionName, d.id));
+            if (collectionName === REGISTRATIONS_COLLECTION) {
+              deletedCount++;
+            }
+          }
         }
+      } catch (error) {
+        console.warn(`Firestore cascade delete error for ${collectionName}:`, error);
       }
     }
-  } catch (error) {
-    console.warn("Firestore cascade delete error for event registrations:", error);
   }
 
   // 2. Clean up local storage
