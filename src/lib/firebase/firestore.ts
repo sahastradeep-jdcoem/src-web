@@ -2518,6 +2518,11 @@ export async function saveEventToFirestore(event: EventItem): Promise<void> {
       if (!event.registrationCloseTime || event.noRegistrationRequired || event.isParentFest) {
         firestorePayload.registrationCloseTime = deleteField();
       }
+      if (!event.isCancelled && event.status !== "Cancelled") {
+        firestorePayload.isCancelled = deleteField();
+        firestorePayload.cancelledAt = deleteField();
+        firestorePayload.cancellationNotice = deleteField();
+      }
 
       const eventDocRef = doc(db, EVENTS_COLLECTION, docId);
       await setDoc(eventDocRef, firestorePayload, { merge: true });

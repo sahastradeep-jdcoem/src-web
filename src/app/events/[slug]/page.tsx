@@ -309,51 +309,7 @@ export default function EventDetailPage() {
     );
   }
 
-  if (event.isCancelled || event.status === "Cancelled") {
-    return (
-      <div className="min-h-[70vh] bg-[#F8FAFC] flex flex-col items-center justify-center p-6 text-center space-y-6">
-        <div className="p-4 rounded-3xl bg-rose-50 border border-rose-200 text-rose-600">
-          <AlertCircle className="w-10 h-10 mx-auto" />
-        </div>
-        <div className="space-y-3 max-w-lg">
-          <Badge variant="rose" size="md">Event Officially Cancelled</Badge>
-          <h1 className="font-heading font-extrabold text-2xl text-[#0F172A] uppercase">
-            {event.name}
-          </h1>
-          <div className="p-4 rounded-2xl bg-white border border-rose-200 text-left space-y-1.5 shadow-xs">
-            <span className="text-[10px] font-bold text-rose-600 uppercase tracking-widest block font-sans">
-              Official Cancellation Notice:
-            </span>
-            <p className="text-xs text-slate-700 leading-relaxed font-medium">
-              &quot;{event.cancellationNotice || "This event has been officially cancelled by the Student Representative Council (SRC) administration."}&quot;
-            </p>
-            {event.cancelledAt && (
-              <p className="text-[10px] text-slate-400 font-mono pt-1">
-                Notice date: {new Date(event.cancelledAt).toLocaleDateString("en-IN", { dateStyle: "long" })}
-              </p>
-            )}
-          </div>
-          <p className="text-xs text-slate-500 leading-relaxed font-sans">
-            Registrations are closed. Registered delegates will find their pass status updated on their student dashboard.
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center justify-center gap-3">
-          <Link
-            href="/events"
-            className="px-6 py-3 rounded-2xl bg-[#17458F] text-white text-xs font-bold uppercase tracking-wider transition-all hover:bg-[#123670] shadow-sm"
-          >
-            &larr; Explore Other Events
-          </Link>
-          <Link
-            href="/dashboard"
-            className="px-6 py-3 rounded-2xl bg-white border border-slate-200 text-slate-700 text-xs font-bold uppercase tracking-wider transition-all hover:bg-slate-50 shadow-2xs"
-          >
-            Go to Student Passes
-          </Link>
-        </div>
-      </div>
-    );
-  }
+  const isCancelledEvent = Boolean(event.isCancelled || event.status === "Cancelled");
 
   const isParentDatesComingSoon = Boolean(
     parentEvent && (
@@ -371,7 +327,7 @@ export default function EventDetailPage() {
   const isCompleted = effectiveStatus === "Completed";
   const isRegistrationClosedStatus = effectiveStatus === "Registration Closed";
   const isDeadlinePassed = isRegistrationDeadlinePassed(event);
-  const isRegistrationOpen = (effectiveStatus === "Registration Open" || isDatesComingSoonOpen) && !isDeadlinePassed && !isCompleted;
+  const isRegistrationOpen = !isCancelledEvent && (effectiveStatus === "Registration Open" || isDatesComingSoonOpen) && !isDeadlinePassed && !isCompleted;
   const isDateComingSoon = isComingSoon || isDatesComingSoonOpen || isParentDatesComingSoon || Boolean(
     !event.date ||
     /\b(coming soon|to be announced|tba|to be decided|tbd)\b/i.test(event.date)
@@ -419,9 +375,14 @@ export default function EventDetailPage() {
           </div>
 
           <div className="space-y-3">
-            {(event.parentEventName || event.subEventBadge || event.tagline) && (
-              <div className="flex flex-wrap items-center gap-2">
-                {event.parentEventName && (
+            <div className="flex flex-wrap items-center gap-2">
+              {isCancelledEvent && (
+                <span className="inline-flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider px-3 py-1 rounded-full bg-rose-600 text-white border border-rose-400/50 shadow-md">
+                  <AlertCircle className="w-3.5 h-3.5" />
+                  <span>Event Cancelled</span>
+                </span>
+              )}
+              {event.parentEventName && (
                   <Link
                     href={`/events/${event.parentEventSlug || event.parentEventId}`}
                     className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider px-3 py-1 rounded-full bg-white/20 hover:bg-white/30 text-white border border-white/30 backdrop-blur-xs transition-colors shadow-xs"
@@ -442,7 +403,6 @@ export default function EventDetailPage() {
                   </span>
                 )}
               </div>
-            )}
 
             <h1 className="font-heading font-extrabold text-4xl sm:text-6xl text-white tracking-tight uppercase">
               {event.name}
@@ -510,6 +470,37 @@ export default function EventDetailPage() {
 
       {/* 2. MAIN CONTENT & STICKY REGISTRATION PANEL */}
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-12">
+        {isCancelledEvent && (
+          <div className="mb-10 p-5 sm:p-6 rounded-3xl bg-rose-50 border border-rose-200 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="flex items-start gap-3.5">
+              <div className="w-10 h-10 rounded-2xl bg-rose-100 text-rose-600 flex items-center justify-center shrink-0 mt-0.5">
+                <AlertCircle className="w-5 h-5" />
+              </div>
+              <div className="space-y-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <Badge variant="rose" size="sm">Event Officially Cancelled</Badge>
+                  {event.cancelledAt && (
+                    <span className="text-[11px] font-mono text-rose-700/80">
+                      Notice date: {new Date(event.cancelledAt).toLocaleDateString("en-IN", { dateStyle: "long" })}
+                    </span>
+                  )}
+                </div>
+                <p className="text-sm font-bold text-rose-950">
+                  {event.cancellationNotice || "This event has been officially cancelled by the Student Representative Council (SRC) administration."}
+                </p>
+                <p className="text-xs text-rose-800/80 font-medium">
+                  Registrations are closed. Registered delegates can check their pass status on their Student Dashboard.
+                </p>
+              </div>
+            </div>
+            <Link
+              href="/dashboard"
+              className="px-4 py-2.5 rounded-xl bg-white hover:bg-rose-100/60 border border-rose-200 text-rose-800 text-xs font-bold uppercase tracking-wider shrink-0 text-center transition-colors"
+            >
+              Student Passes
+            </Link>
+          </div>
+        )}
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-12 items-start">
           
           {/* Left 2 Columns: Detailed Sections */}
@@ -1041,8 +1032,10 @@ export default function EventDetailPage() {
             ) : (
               <div className="p-6 sm:p-8 rounded-3xl bg-white border border-slate-200 shadow-sm space-y-6">
                 <div className="space-y-2">
-                  <Badge variant={event.noRegistrationRequired ? "success" : isRegistrationOpen ? "orange" : isUpcoming ? "warning" : "slate"} size="md">
-                    {event.noRegistrationRequired
+                  <Badge variant={isCancelledEvent ? "rose" : event.noRegistrationRequired ? "success" : isRegistrationOpen ? "orange" : isUpcoming ? "warning" : "slate"} size="md">
+                    {isCancelledEvent
+                      ? "Event Cancelled"
+                      : event.noRegistrationRequired
                       ? "Open Attendance"
                       : isDatesComingSoonOpen
                       ? "Dates Coming Soon • Registrations Open"
@@ -1080,8 +1073,10 @@ export default function EventDetailPage() {
                   )}
                   <div className="flex justify-between items-center py-1 border-b border-slate-100">
                     <span className="text-slate-500">Registration:</span>
-                    <span className="font-bold text-[#E78023]">
-                      {event.noRegistrationRequired
+                    <span className={cn("font-bold", isCancelledEvent ? "text-rose-600" : "text-[#E78023]")}>
+                      {isCancelledEvent
+                        ? "Cancelled"
+                        : event.noRegistrationRequired
                         ? "Not Required (Walk-in)"
                         : (isDatesComingSoonOpen || isDateComingSoon)
                         ? (isDeadlinePassed ? "Closed (Deadline Passed)" : "Open (Dates Coming Soon)")
@@ -1126,7 +1121,17 @@ export default function EventDetailPage() {
                 </div>
 
                 {/* Action Button */}
-                {event.noRegistrationRequired ? (
+                {isCancelledEvent ? (
+                  <div className="space-y-2">
+                    <div className="w-full py-3.5 px-4 rounded-2xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-bold uppercase tracking-wider text-center flex items-center justify-center gap-2">
+                      <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+                      <span>Event Cancelled • Registration Closed</span>
+                    </div>
+                    <p className="text-[11px] text-slate-500 text-center font-medium leading-relaxed">
+                      This event has been officially cancelled. New registrations are disabled.
+                    </p>
+                  </div>
+                ) : event.noRegistrationRequired ? (
                   <div className="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-950 space-y-2 text-center">
                     <div className="flex items-center justify-center gap-1.5 font-bold text-xs uppercase tracking-wider text-emerald-800">
                       <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
@@ -1392,7 +1397,12 @@ export default function EventDetailPage() {
         ) : (
           <div className="w-full flex items-center gap-2">
             <div className="flex-1 py-3 px-3 rounded-xl bg-slate-100 text-slate-700 text-xs font-bold uppercase tracking-wider text-center flex items-center justify-center gap-1.5 min-h-[44px]">
-              {isComingSoon ? (
+              {isCancelledEvent ? (
+                <>
+                  <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+                  <span className="text-rose-700">Event Cancelled</span>
+                </>
+              ) : isComingSoon ? (
                 <>
                   <Sparkles className="w-4 h-4 text-amber-600 shrink-0" />
                   <span className="text-amber-800">Coming Soon</span>

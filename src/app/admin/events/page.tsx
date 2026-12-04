@@ -51,6 +51,7 @@ import {
   sortEventsByDate,
   isRegistrationDeadlinePassed,
   isEventRegistrationFull,
+  isEventCompletedByDate,
   parseDateStringToTimestamp,
   getEventEffectiveStatus,
   resolveTenureForEvent,
@@ -1092,6 +1093,35 @@ export default function AdminEventsPage() {
     }
   };
 
+  const handleUncancelEvent = (evt: EventItem) => {
+    if (isScopedEventManager && !canUserManageEvent(evt, adminAccess, user?.btId, eventsList)) {
+      showNotice("You can only restore events assigned to your club or BT ID.");
+      return;
+    }
+
+    const restoredStatus: EventStatus = evt.noRegistrationRequired
+      ? "Upcoming"
+      : isEventCompletedByDate(evt)
+      ? "Completed"
+      : "Registration Open";
+
+    const updated = eventsList.map((e) =>
+      e.id === evt.id || e.slug === evt.slug
+        ? {
+            ...e,
+            status: restoredStatus,
+            isCancelled: false,
+            cancelledAt: undefined,
+            cancellationNotice: undefined,
+          }
+        : e
+    );
+
+    setEventsList(updated);
+    saveStoredEvents(updated);
+    showNotice(`Restored "${evt.name}" (${restoredStatus}). Event is no longer cancelled.`);
+  };
+
   const showNotice = (msg: string) => {
     setNotice(msg);
     setTimeout(() => setNotice(null), 3500);
@@ -1667,6 +1697,17 @@ export default function AdminEventsPage() {
                   </div>
 
                   <div className="flex items-center gap-1">
+                    {isCancelled && (
+                      <button
+                        type="button"
+                        onClick={() => handleUncancelEvent(evt)}
+                        className="h-8 px-2.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-xs font-semibold transition-all inline-flex items-center gap-1.5 cursor-pointer shadow-2xs"
+                        title="Uncancel and restore this event"
+                      >
+                        <Undo2 className="w-3.5 h-3.5" />
+                        <span>Uncancel</span>
+                      </button>
+                    )}
                     {!isCancelled && (
                       <>
                         <button
