@@ -546,10 +546,13 @@ export default function AdminEventsPage() {
       return;
     }
     const nextLive = evt.isLive === false; // false → true, undefined/true → false
+    const isCancelledEvt = Boolean(evt.isCancelled || evt.status === "Cancelled");
     const updatedEvent: EventItem = {
       ...evt,
       isLive: nextLive,
-      status: !nextLive
+      status: isCancelledEvt
+        ? "Cancelled"
+        : !nextLive
         ? "draft"
         : (evt.status === "draft" ? "Upcoming" : evt.status),
     };
@@ -1600,7 +1603,16 @@ export default function AdminEventsPage() {
                   {/* Status & Fee Bar */}
                   <div className="pt-3 border-t border-slate-100 flex items-center justify-between gap-2">
                     <div>
-                      {evt.isLive === false || evt.status === "draft" ? (
+                      {isCancelled ? (
+                        <div className="flex items-center gap-1.5">
+                          <Badge variant="rose" size="sm">Cancelled</Badge>
+                          {evt.isLive === false && (
+                            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-amber-50 text-amber-700 border border-amber-300">
+                              Unlisted
+                            </span>
+                          )}
+                        </div>
+                      ) : evt.isLive === false || evt.status === "draft" ? (
                         <div className="flex items-center gap-1.5">
                           <span className="px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider bg-amber-50 text-amber-700 border border-amber-300">
                             📝 Draft
@@ -1701,6 +1713,23 @@ export default function AdminEventsPage() {
                   </div>
 
                   <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => handleToggleLive(evt)}
+                      className={cn(
+                        "h-8 w-8 rounded-lg border transition-all inline-flex items-center justify-center cursor-pointer shadow-2xs",
+                        evt.isLive === false || evt.status === "draft"
+                          ? "bg-amber-50 hover:bg-amber-100 text-amber-700 border-amber-200"
+                          : "bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border-emerald-200"
+                      )}
+                      title={evt.isLive === false || evt.status === "draft" ? "Event is unlisted — click to publish live" : "Event is live — click to unlist from public view"}
+                    >
+                      {evt.isLive === false || evt.status === "draft" ? (
+                        <EyeOff className="w-3.5 h-3.5" />
+                      ) : (
+                        <Eye className="w-3.5 h-3.5" />
+                      )}
+                    </button>
                     {isCancelled && (
                       <button
                         type="button"
@@ -1714,23 +1743,6 @@ export default function AdminEventsPage() {
                     )}
                     {!isCancelled && (
                       <>
-                        <button
-                          type="button"
-                          onClick={() => handleToggleLive(evt)}
-                          className={cn(
-                            "h-8 w-8 rounded-lg border transition-all inline-flex items-center justify-center cursor-pointer shadow-2xs",
-                            evt.isLive === false || evt.status === "draft"
-                              ? "bg-amber-50 hover:bg-amber-100 text-amber-700 border-amber-200"
-                              : "bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border-emerald-200"
-                          )}
-                          title={evt.isLive === false || evt.status === "draft" ? "Event is unlisted — click to publish live" : "Event is live — click to unlist from public view"}
-                        >
-                          {evt.isLive === false || evt.status === "draft" ? (
-                            <EyeOff className="w-3.5 h-3.5" />
-                          ) : (
-                            <Eye className="w-3.5 h-3.5" />
-                          )}
-                        </button>
                         <button
                           onClick={() => handleStartEdit(evt)}
                           className="h-8 w-8 rounded-lg bg-white hover:bg-slate-100 text-slate-700 hover:text-[#17458F] border border-slate-200 transition-all inline-flex items-center justify-center cursor-pointer shadow-2xs"
