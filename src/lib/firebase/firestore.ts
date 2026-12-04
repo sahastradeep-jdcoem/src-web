@@ -1015,8 +1015,24 @@ export async function checkExistingStudentRegistration(
 
   if (!cleanEmail && !cleanBtId) return null;
 
-  const isEventMatch = (r: any): boolean => {
+  const isHubFormSubmission = (r: any): boolean => {
     if (!r) return false;
+    const id = String(r.id || r.registrationId || "").trim().toLowerCase();
+    const eventId = String(r.eventId || "").trim().toLowerCase();
+    const eventTitle = String(r.eventTitle || r.eventName || "").trim().toLowerCase();
+    const paymentId = String(r.paymentId || "").trim();
+    return Boolean(
+      id.startsWith("hub_sub_") ||
+      id.startsWith("hub_poll_") ||
+      eventId.startsWith("hub_") ||
+      eventTitle.startsWith("[hub]") ||
+      paymentId === "FREE_HUB_SUBMISSION" ||
+      r.customAnswers?.isHubSubmission === true
+    );
+  };
+
+  const isEventMatch = (r: any): boolean => {
+    if (!r || isHubFormSubmission(r)) return false;
     const rEventId = (r.eventId || "").trim().toLowerCase();
     const rEventSlug = (r.eventSlug || "").trim().toLowerCase();
     const rEventName = (r.eventName || r.eventTitle || "").trim().toLowerCase();
@@ -1049,7 +1065,16 @@ export async function checkExistingStudentRegistration(
   };
 
   const isStudentMatch = (r: any): boolean => {
-    if (!r || r.status === "CANCELLED" || r.paymentStatus === "FAILED") return false;
+    if (
+      !r ||
+      isHubFormSubmission(r) ||
+      r.status === "CANCELLED" ||
+      r.paymentStatus === "FAILED" ||
+      r.paymentStatus === "REFUNDED" ||
+      r.refundStatus === "PROCESSED"
+    ) {
+      return false;
+    }
 
     const rEmail = (r.email || "").trim().toLowerCase();
     const rBtId = (r.btId || "").trim().toUpperCase();

@@ -50,11 +50,22 @@ export async function POST(req: NextRequest) {
         const { db } = await import("@/lib/firebase/config");
         const { collection, query, where, getDocs, limit } = await import("@/lib/firebase/serverDb");
         if (db && process.env.NEXT_PUBLIC_FIREBASE_API_KEY) {
-          const isEventRecordMatch = (data: any): boolean => {
-            if (!data || data.status === "CANCELLED" || data.paymentStatus === "FAILED") return false;
+          const isEventRecordMatch = (data: any, docId?: string): boolean => {
+            if (!data || data.status === "CANCELLED" || data.paymentStatus === "FAILED" || data.paymentStatus === "REFUNDED" || data.refundStatus === "PROCESSED") return false;
+            const idLower = String(docId || data.id || data.registrationId || "").trim().toLowerCase();
             const rId = String(data.eventId || "").trim().toLowerCase();
             const rSlug = String(data.eventSlug || "").trim().toLowerCase();
             const rName = String(data.eventName || data.eventTitle || "").trim().toLowerCase();
+            if (
+              idLower.startsWith("hub_sub_") ||
+              idLower.startsWith("hub_poll_") ||
+              rId.startsWith("hub_") ||
+              rName.startsWith("[hub]") ||
+              data.paymentId === "FREE_HUB_SUBMISSION" ||
+              data.customAnswers?.isHubSubmission === true
+            ) {
+              return false;
+            }
             if (cleanEventId && (rId === cleanEventId || rSlug === cleanEventId)) return true;
             if (cleanEventName && rName && rName === cleanEventName) return true;
             return false;
@@ -138,7 +149,7 @@ export async function POST(req: NextRequest) {
             if (res.status === "fulfilled" && res.value?.docs) {
               const found = res.value.docs.find((d: any) => {
                 const data = d.data();
-                return isEventRecordMatch(data) && isStudentMatch(data);
+                return isEventRecordMatch(data, d.id) && isStudentMatch(data);
               });
               if (found) {
                 return NextResponse.json(
