@@ -24,8 +24,7 @@ import {
   MessageSquare,
   Sparkles,
   Inbox,
-  Pencil,
-  Loader2
+  Pencil
 } from "lucide-react";
 import { 
   getStoredListings, 
@@ -38,7 +37,6 @@ import {
   saveStoredListingResponse,
   deleteStoredListingResponse,
   deleteListingPermanentlyFromFirestore,
-  purgeOrphanedListingDataFromFirestore,
   RESPONSES_STORAGE_KEY,
   getPollStats
 } from "@/lib/listingsStore";
@@ -71,7 +69,6 @@ export default function AdminListingsPage() {
   const [eventsList, setEventsList] = useState<EventItem[]>([]);
   const [clubsList, setClubsList] = useState<any[]>([]);
   const [pendingUploads, setPendingUploads] = useState(0);
-  const [isPurgingOrphans, setIsPurgingOrphans] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
 
   const scopedClubsList = useMemo(() => isClubOwner
@@ -307,29 +304,6 @@ export default function AdminListingsPage() {
     setListingToDelete(null);
     await deleteListingPermanentlyFromFirestore(item, updated);
     showToast(`Permanently deleted "${item.title}" and all its Firebase data.`);
-  };
-
-  const handlePurgeOrphanedData = async () => {
-    if (isClubOwner || isPurgingOrphans) return;
-    setIsPurgingOrphans(true);
-    try {
-      const latestListings = (await syncListingsFromFirestore()) || listings;
-      const result = await purgeOrphanedListingDataFromFirestore(latestListings);
-      const total = result.deletedHubResponses + result.deletedLegacyRegs + result.deletedLegacySiteContent;
-      if (total === 0) {
-        showToast("Firebase is clean — no orphaned past Hub listing data found.");
-      } else {
-        showToast(
-          `Purged ${result.deletedHubResponses} responses, ${result.deletedLegacyRegs} legacy docs, and ${result.deletedLegacySiteContent} archive entries.`
-        );
-      }
-      const freshResponses = await syncListingResponsesFromFirestore();
-      if (freshResponses) setResponses(freshResponses);
-    } catch {
-      showToast("Could not complete orphaned data cleanup. Please try again.");
-    } finally {
-      setIsPurgingOrphans(false);
-    }
   };
 
   const handleToggleStatus = (item: ListingItem) => {
@@ -705,18 +679,6 @@ export default function AdminListingsPage() {
         </div>
 
         <div className="flex items-center gap-2 sm:gap-2.5 flex-wrap">
-          {!isClubOwner && (
-            <button
-              type="button"
-              onClick={handlePurgeOrphanedData}
-              disabled={isPurgingOrphans}
-              title="Scan Firebase for responses or ballots from previously deleted Hub listings and purge them"
-              className="h-9 px-3.5 rounded-xl border border-rose-200 bg-rose-50/70 hover:bg-rose-100 text-rose-700 text-xs font-semibold tracking-normal flex items-center gap-1.5 transition-all shadow-2xs cursor-pointer disabled:opacity-50"
-            >
-              {isPurgingOrphans ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Trash2 className="w-3.5 h-3.5" />}
-              <span>{isPurgingOrphans ? "Purging..." : "Clean Orphaned Data"}</span>
-            </button>
-          )}
           <Link
             href="/hub"
             target="_blank"
