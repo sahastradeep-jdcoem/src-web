@@ -26,6 +26,7 @@ import { getStoredUsers, RegisteredUserRecord } from "./usersStore";
 
 export const LISTINGS_STORAGE_KEY = "src_listings_v1";
 export const RESPONSES_STORAGE_KEY = "src_listing_responses_v1";
+export const HUB_RESPONSES_COLLECTION = "hub_responses";
 
 // Helper: Compact listings to keep LocalStorage strictly below 5MB quota
 export function compactListingsDataset(listings: ListingItem[]): ListingItem[] {
@@ -414,53 +415,11 @@ export function voteOnListingPoll(
     };
     saveStoredListingResponse(ballotRecord);
 
-    // CRITICAL: Guaranteed persistence in users/{voterId} (owner write) AND registrations (create: true)
+    // Persist user's votedPolls to users/{voterId} (ballot itself is already written to hub_responses via saveStoredListingResponse)
     if (voterId) {
-      // 1. Write to student user profile in Firestore
       saveUserProfileToFirestore(voterId, {
         votedPolls: { ...votedMap, [listingId]: optionId },
       }).catch((e) => console.warn("User profile votedPolls save notice:", e));
-
-      // 2. Write ballot to registrations collection in Firestore (create permitted for all students)
-      if (db && process.env.NEXT_PUBLIC_FIREBASE_API_KEY) {
-        const regDocRef = doc(db, "registrations", `hub_poll_${listingId}_${voterId}`);
-        setDoc(regDocRef, {
-          id: `hub_poll_${listingId}_${voterId}`,
-          eventId: listingId,
-          eventTitle: `[POLL BALLOT] ${target.title}`,
-          leaderName: isAnon ? "Anonymous Voter" : (voterInfo?.userName || "Campus Student"),
-          email: isAnon ? "" : (voterInfo?.userEmail || ""),
-          phone: "",
-          college: "JDCOEM",
-          department: voterInfo?.userDepartment || "",
-          year: voterInfo?.userYear || "",
-          btId: isAnon ? "" : (voterInfo?.btId || ""),
-          teamSize: 1,
-          status: "CONFIRMED",
-          paymentStatus: "FREE",
-          amountPaid: 0,
-          paymentId: "FREE_HUB_BALLOT",
-          registeredAt: new Date().toISOString(),
-          createdAt: serverTimestamp(),
-          qrPayload: `SRC:POLL:${listingId}:${optionId}`,
-          customAnswers: {
-            isHubBallot: true,
-            listingId: target.id,
-            listingSlug: target.slug,
-            listingType: "poll",
-            listingTitle: target.title,
-            optionId: optionId,
-            optionText: chosenOption.text,
-            voterId: voterId,
-            voterName: isAnon ? "Anonymous Voter" : (voterInfo?.userName || "Campus Student"),
-            voterEmail: isAnon ? null : (voterInfo?.userEmail || null),
-            voterDepartment: voterInfo?.userDepartment || "",
-            voterYear: voterInfo?.userYear || "",
-            voterBtId: isAnon ? null : (voterInfo?.btId || null),
-            isAnonymous: isAnon,
-          },
-        }).catch((e) => console.warn("Firestore registration poll ballot write notice:", e));
-      }
     }
   } catch (err) {
     console.warn("Failed to persist ballot response record:", err);
@@ -728,123 +687,49 @@ export async function saveStoredListingResponse(record: ListingResponseRecord): 
     } catch {}
   }
 
-  // 2. CRITICAL DUAL-WRITE: Guaranteed persistence to registrations collection
-  // Non-admin students have verified write access on registrations for free hub submissions
+  const finalRecord = targetIndex !== -1 ? updated[targetIndex] : resolved;
+
+  // 2. Single-write persistence to dedicated /hub_responses/{id} collection
+  // (No dual-write to /registrations and no 1MB site_content/listing_responses array rewrite)
   const firestoreDb = db;
-  if (firestoreDb && process.env.NEXT_PUBLIC_FIREBASE_API_KEY && resolved.listingType !== "poll" && !resolved.id.startsWith("hub_poll_")) {
-    const rawId = resolved.ticketCode || resolved.id;
-    const regDocId = rawId.startsWith("hub_sub_") ? rawId : `hub_sub_${rawId}`;
-    const regDocRef = doc(firestoreDb, "registrations", regDocId);
-    const regPayload = cleanUndefined({
-      id: regDocId,
-      eventId: resolved.listingId,
-      eventTitle: `[HUB] ${resolved.listingTitle || "Form Submission"}`,
-      leaderName: resolved.userName || "Applicant",
-      email: (resolved.userEmail || "").trim(),
-      phone: "",
-      college: "JDCOEM",
-      department: resolved.userDepartment || "",
-      year: resolved.userYear || "",
-      btId: resolved.btId || "",
-      teamSize: 1,
-      status: resolved.status ? (resolved.status === "approved" ? "CONFIRMED" : resolved.status.toUpperCase()) : "PENDING",
-      paymentStatus: "FREE",
-      amountPaid: 0,
-      paymentId: "FREE_HUB_SUBMISSION",
-      registeredAt: resolved.createdAt || new Date().toISOString(),
-      createdAt: serverTimestamp(),
-      ticketCode: resolved.ticketCode || "",
-      isPass: false,
-      customAnswers: {
-        isHubSubmission: true,
-        isPass: false,
-        responseId: resolved.id,
-        listingId: resolved.listingId,
-        listingSlug: resolved.listingSlug || "",
-        listingType: resolved.listingType || "application",
-        listingTitle: resolved.listingTitle || "",
-        userId: resolved.userId || null,
-        userName: resolved.userName || "Applicant",
-        userEmail: resolved.userEmail || null,
-        userDepartment: resolved.userDepartment || "",
-        userYear: resolved.userYear || "",
-        btId: resolved.btId || null,
-        isAnonymous: Boolean(resolved.isAnonymous),
-        answers: resolved.answers || {},
-        selectedOptionIds: resolved.selectedOptionIds || [],
-        submissionLink: resolved.submissionLink || null,
-        fileUrl: resolved.fileUrl || null,
-        ticketCode: resolved.ticketCode || "",
-        status: resolved.status || "pending",
-        adminFeedback: resolved.adminFeedback || "",
-        createdAt: resolved.createdAt || new Date().toISOString(),
-        updatedAt: resolved.updatedAt || new Date().toISOString(),
-      },
+  if (firestoreDb && process.env.NEXT_PUBLIC_FIREBASE_API_KEY) {
+    const docId = finalRecord.id;
+    const hubDocRef = doc(firestoreDb, HUB_RESPONSES_COLLECTION, docId);
+    const hubPayload = cleanUndefined({
+      ...finalRecord,
+      userEmail: finalRecord.userEmail ? finalRecord.userEmail.trim().toLowerCase() : undefined,
+      updatedAt: finalRecord.updatedAt || new Date().toISOString(),
     });
 
     try {
-      await setDoc(regDocRef, regPayload, { merge: true });
+      await setDoc(hubDocRef, hubPayload, { merge: true });
     } catch (e) {
-      console.warn("Firestore registration form submission write notice:", e);
+      console.warn("Firestore hub_responses write notice:", e);
     }
   }
-
-  // 3. Also attempt saveSiteContentToFirestore (works for admins; catch permission errors for students)
-  (async () => {
-    try {
-      const remote = await getSiteContentFromFirestore<ListingResponseRecord[]>("listing_responses");
-      const remoteList = Array.isArray(remote) ? remote : [];
-      const combined = mergeResponseLists(remoteList, updated, [record]);
-
-      await saveSiteContentToFirestore("listing_responses", combined);
-      const listingFiltered = combined.filter((r) => r.listingId === record.listingId);
-      await saveSiteContentToFirestore(`responses_${record.listingId}`, listingFiltered);
-
-      if (typeof window !== "undefined") {
-        try {
-          localStorage.setItem(RESPONSES_STORAGE_KEY, JSON.stringify(combined));
-          window.dispatchEvent(
-            new CustomEvent("src_listing_responses_updated", { detail: combined })
-          );
-        } catch {}
-      }
-    } catch {
-      // Permission denied for non-admins on site_content is expected; doc is safely in registrations
-    }
-  })();
 }
 
 export async function syncListingResponsesFromFirestore(): Promise<ListingResponseRecord[] | null> {
   try {
-    const remote = await getSiteContentFromFirestore<ListingResponseRecord[]>("listing_responses");
-    const remoteList = Array.isArray(remote) ? remote : [];
     const local = getStoredListingResponses();
-    const fromRegistrations: ListingResponseRecord[] = [];
+    const fromHubCollection: ListingResponseRecord[] = [];
 
-    // CRITICAL: Query registrations collection specifically for hub_poll_* and hub_sub_* records
-    // so submissions and ballots by non-admin students are immediately synchronized without downloading all event tickets
     const firestoreDb = db;
     if (firestoreDb && process.env.NEXT_PUBLIC_FIREBASE_API_KEY) {
       try {
-        const hubRegsQuery = query(
-          collection(firestoreDb, "registrations"),
-          where(documentId(), ">=", "hub_"),
-          where(documentId(), "<=", "hub_\uf8ff")
-        );
-        const regSnap = await getDocs(hubRegsQuery);
-
-        regSnap.docs.forEach((d) => {
-          const parsed = parseRegistrationToResponseRecord(d.id, d.data());
-          if (parsed) {
-            fromRegistrations.push(parsed);
+        const snap = await getDocs(collection(firestoreDb, HUB_RESPONSES_COLLECTION));
+        snap.docs.forEach((d) => {
+          const data = d.data() as ListingResponseRecord;
+          if (data) {
+            fromHubCollection.push(resolveResponseWithUserProfile({ ...data, id: data.id || d.id }));
           }
         });
       } catch (e) {
-        console.warn("Notice querying registrations collection:", e);
+        console.warn("Notice querying hub_responses collection:", e);
       }
     }
 
-    const merged = mergeResponseLists(local, remoteList, fromRegistrations);
+    const merged = mergeResponseLists(local, fromHubCollection);
 
     if (typeof window !== "undefined") {
       try {
@@ -863,94 +748,200 @@ export async function syncListingResponsesFromFirestore(): Promise<ListingRespon
   return null;
 }
 
+/**
+ * Scoped listener for a specific student's Hub submissions (used on /dashboard & /hub).
+ * Reads only documents matching `userEmail`, avoiding full-collection downloads.
+ */
+export function subscribeToUserHubResponses(
+  userEmail: string | null | undefined,
+  callback: (responses: ListingResponseRecord[]) => void
+): () => void {
+  const cleanEmail = (userEmail || "").trim().toLowerCase();
+  if (!cleanEmail || !db || !process.env.NEXT_PUBLIC_FIREBASE_API_KEY) {
+    return () => {};
+  }
+
+  const q = query(
+    collection(db, HUB_RESPONSES_COLLECTION),
+    where("userEmail", "==", cleanEmail)
+  );
+
+  const unsub = onSnapshot(
+    q,
+    (snap) => {
+      const items = snap.docs
+        .map((d) => resolveResponseWithUserProfile({ ...(d.data() as ListingResponseRecord), id: d.data()?.id || d.id }))
+        .sort((a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime());
+      callback(items);
+    },
+    (err) => {
+      console.warn("Notice: user hub_responses subscription warning:", err);
+    }
+  );
+
+  const handleLocal = () => {
+    const local = getStoredListingResponses().filter(
+      (r) => (r.userEmail || "").trim().toLowerCase() === cleanEmail
+    );
+    if (local.length > 0) callback(local);
+  };
+  if (typeof window !== "undefined") {
+    window.addEventListener("src_listing_responses_updated", handleLocal);
+  }
+
+  return () => {
+    unsub();
+    if (typeof window !== "undefined") {
+      window.removeEventListener("src_listing_responses_updated", handleLocal);
+    }
+  };
+}
+
+/**
+ * Scoped listener for a single Hub listing (/hub/[slug]).
+ * Polls query by `listingId`; non-poll forms query by `listingId` + `userEmail` so students only read their own record.
+ */
+export function subscribeToListingHubResponses(
+  listingId: string,
+  listingType: string | undefined,
+  userEmail: string | null | undefined,
+  callback: (responses: ListingResponseRecord[]) => void
+): () => void {
+  if (!listingId || !db || !process.env.NEXT_PUBLIC_FIREBASE_API_KEY) {
+    return () => {};
+  }
+
+  const cleanEmail = (userEmail || "").trim().toLowerCase();
+  const isPoll = listingType === "poll";
+
+  if (!isPoll && !cleanEmail) {
+    return () => {};
+  }
+
+  const q = isPoll
+    ? query(collection(db, HUB_RESPONSES_COLLECTION), where("listingId", "==", listingId))
+    : query(
+        collection(db, HUB_RESPONSES_COLLECTION),
+        where("listingId", "==", listingId),
+        where("userEmail", "==", cleanEmail)
+      );
+
+  const unsub = onSnapshot(
+    q,
+    (snap) => {
+      const items = snap.docs
+        .map((d) => resolveResponseWithUserProfile({ ...(d.data() as ListingResponseRecord), id: d.data()?.id || d.id }))
+        .sort((a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime());
+      callback(items);
+    },
+    (err) => {
+      console.warn("Notice: listing hub_responses subscription warning:", err);
+    }
+  );
+
+  return () => unsub();
+}
+
+/**
+ * Scoped listener for all public Poll ballots (used on /hub for live poll tallies).
+ */
+export function subscribeToPollHubResponses(
+  callback: (responses: ListingResponseRecord[]) => void
+): () => void {
+  if (!db || !process.env.NEXT_PUBLIC_FIREBASE_API_KEY) {
+    return () => {};
+  }
+
+  const q = query(
+    collection(db, HUB_RESPONSES_COLLECTION),
+    where("listingType", "==", "poll")
+  );
+
+  const unsub = onSnapshot(
+    q,
+    (snap) => {
+      const items = snap.docs
+        .map((d) => resolveResponseWithUserProfile({ ...(d.data() as ListingResponseRecord), id: d.data()?.id || d.id }))
+        .sort((a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime());
+      callback(items);
+    },
+    (err) => {
+      console.warn("Notice: poll hub_responses subscription warning:", err);
+    }
+  );
+
+  return () => unsub();
+}
+
 export function subscribeToListingResponses(
   callback: (responses: ListingResponseRecord[]) => void
 ): () => void {
-  // 1. Listen to Firestore site_content snapshot
-  const unsubFirestore = subscribeToSiteContent<ListingResponseRecord[]>("listing_responses", (data) => {
-    if (data && Array.isArray(data)) {
-      const currentLocal = getStoredListingResponses();
-      const merged = mergeResponseLists(currentLocal, data);
-      callback(merged);
-    }
-  });
-
-  // 2. Listen to real-time registrations collection snapshots specifically for hub_poll_* and hub_sub_*
-  let unsubRegistrations: (() => void) | null = null;
+  // Single real-time listener on dedicated /hub_responses collection (for Admin Listings Console)
+  let unsubHub: (() => void) | null = null;
   let isDisposed = false;
   let retryTimer: ReturnType<typeof setTimeout> | null = null;
   let retryAttempt = 0;
   let authUnsub: (() => void) | null = null;
 
   const firestoreDb = db;
-  const attachHubRegistrations = () => {
-    if (isDisposed || unsubRegistrations || !firestoreDb || !process.env.NEXT_PUBLIC_FIREBASE_API_KEY) return;
+  const attachHubResponses = () => {
+    if (isDisposed || unsubHub || !firestoreDb || !process.env.NEXT_PUBLIC_FIREBASE_API_KEY) return;
     if (auth && !auth.currentUser) return;
     if (retryTimer) {
       clearTimeout(retryTimer);
       retryTimer = null;
     }
     try {
-      const hubRegsQuery = query(
-        collection(firestoreDb, "registrations"),
-        where(documentId(), ">=", "hub_"),
-        where(documentId(), "<=", "hub_\uf8ff")
-      );
-      unsubRegistrations = onSnapshot(
-        hubRegsQuery,
+      const hubQuery = collection(firestoreDb, HUB_RESPONSES_COLLECTION);
+      unsubHub = onSnapshot(
+        hubQuery,
         (snap) => {
           retryAttempt = 0;
-          const fromRegs: ListingResponseRecord[] = [];
-          snap.docs.forEach((d) => {
-            const parsed = parseRegistrationToResponseRecord(d.id, d.data());
-            if (parsed) {
-              fromRegs.push(parsed);
-            }
-          });
-          if (fromRegs.length > 0) {
-            const currentLocal = getStoredListingResponses();
-            const merged = mergeResponseLists(currentLocal, fromRegs);
-            if (typeof window !== "undefined") {
-              try {
-                localStorage.setItem(RESPONSES_STORAGE_KEY, JSON.stringify(merged));
-              } catch {}
-            }
-            callback(merged);
+          const fromHub: ListingResponseRecord[] = snap.docs.map((d) =>
+            resolveResponseWithUserProfile({ ...(d.data() as ListingResponseRecord), id: d.data()?.id || d.id })
+          );
+          const sorted = fromHub.sort(
+            (a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime()
+          );
+          if (typeof window !== "undefined") {
+            try {
+              localStorage.setItem(RESPONSES_STORAGE_KEY, JSON.stringify(sorted));
+            } catch {}
           }
+          callback(sorted);
         },
         (err) => {
-          console.warn("Notice: registrations snapshot subscription notice (will auto-recover):", err);
-          unsubRegistrations = null;
+          console.warn("Notice: hub_responses snapshot notice (will auto-recover):", err);
+          unsubHub = null;
           if (!isDisposed && !retryTimer) {
             const delay = Math.min(30000, 2000 * Math.pow(2, retryAttempt));
             retryAttempt = Math.min(retryAttempt + 1, 5);
             retryTimer = setTimeout(() => {
               retryTimer = null;
-              attachHubRegistrations();
+              attachHubResponses();
             }, delay);
           }
         }
       );
     } catch (e) {
-      console.warn("Failed to attach registrations real-time subscription:", e);
-      unsubRegistrations = null;
+      console.warn("Failed to attach hub_responses real-time subscription:", e);
+      unsubHub = null;
     }
   };
 
-  attachHubRegistrations();
+  attachHubResponses();
   if (auth) {
     authUnsub = onAuthStateChanged(auth, (fbUser) => {
       if (isDisposed) return;
       if (fbUser) {
-        attachHubRegistrations();
-      } else if (unsubRegistrations) {
-        unsubRegistrations();
-        unsubRegistrations = null;
+        attachHubResponses();
+      } else if (unsubHub) {
+        unsubHub();
+        unsubHub = null;
       }
     });
   }
 
-  // 3. Listen to local window events across tabs
   const handleLocalEvent = (e: any) => {
     if (e?.detail && Array.isArray(e.detail)) {
       callback(e.detail);
@@ -958,7 +949,7 @@ export function subscribeToListingResponses(
   };
 
   const handleRecovery = () => {
-    if (!isDisposed) attachHubRegistrations();
+    if (!isDisposed) attachHubResponses();
   };
 
   if (typeof window !== "undefined") {
@@ -969,11 +960,10 @@ export function subscribeToListingResponses(
 
   return () => {
     isDisposed = true;
-    unsubFirestore();
     if (retryTimer) clearTimeout(retryTimer);
     if (authUnsub) authUnsub();
-    if (unsubRegistrations) {
-      unsubRegistrations();
+    if (unsubHub) {
+      unsubHub();
     }
     if (typeof window !== "undefined") {
       window.removeEventListener("src_listing_responses_updated", handleLocalEvent);
@@ -983,7 +973,7 @@ export function subscribeToListingResponses(
   };
 }
 
-export function deleteStoredListingResponse(responseId: string, listingId: string): void {
+export function deleteStoredListingResponse(responseId: string, _listingId: string): void {
   const current = getStoredListingResponses();
   const target = current.find((r) => r.id === responseId);
   const updated = current.filter((r) => r.id !== responseId);
@@ -1002,24 +992,12 @@ export function deleteStoredListingResponse(responseId: string, listingId: strin
     } catch {}
   }
 
-  // Delete from registrations collection
   const firestoreDb = db;
   if (firestoreDb && process.env.NEXT_PUBLIC_FIREBASE_API_KEY) {
-    const regDocId = responseId.startsWith("hub_") ? responseId : `hub_sub_${responseId}`;
-    deleteDoc(doc(firestoreDb, "registrations", regDocId)).catch(() => {});
+    deleteDoc(doc(firestoreDb, HUB_RESPONSES_COLLECTION, responseId)).catch(() => {});
     if (target?.ticketCode) {
-      deleteDoc(doc(firestoreDb, "registrations", `hub_sub_${target.ticketCode}`)).catch(() => {});
+      deleteDoc(doc(firestoreDb, HUB_RESPONSES_COLLECTION, `hub_sub_${target.ticketCode}`)).catch(() => {});
     }
   }
-
-  // Cloud Sync site_content
-  saveSiteContentToFirestore("listing_responses", updated).catch((err) => {
-    console.warn("Direct write for global response deletion failed, enqueuing:", err);
-  });
-  saveSiteContentToFirestore(`responses_${listingId}`, updated.filter((r) => r.listingId === listingId)).catch((err) => {
-    console.warn("Direct write for per-listing response deletion failed:", err);
-  });
-
-  enqueueCloudWrite("listing_responses", updated, "Delete Listing Response");
 }
 

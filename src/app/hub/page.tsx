@@ -30,9 +30,9 @@ import {
   syncListingsFromFirestore,
   voteOnListingPoll, 
   getStoredVotedPolls,
-  syncListingResponsesFromFirestore,
   getStoredListingResponses,
-  subscribeToListingResponses,
+  subscribeToPollHubResponses,
+  subscribeToUserHubResponses,
   getPollStats
 } from "@/lib/listingsStore";
 import { ListingItem, ListingPillar, ListingResponseRecord } from "@/types/listings";
@@ -114,28 +114,41 @@ export default function StudentHubPage() {
       setIsLoading(false);
     });
 
-    // 2. Fetch fresh hub responses in parallel without blocking UI
-    syncListingResponsesFromFirestore().then((res) => {
-      if (res && Array.isArray(res)) {
-        setResponses(res);
-        if (user?.uid) {
-          const userVotes = res.filter(
-            (r) => r.listingType === "poll" && (r.userId === user.uid || (r.userEmail && r.userEmail === user.email))
-          );
-          if (userVotes.length > 0) {
-            const map: Record<string, string> = { ...getStoredVotedPolls(user.uid) };
-            userVotes.forEach((r) => {
-              if (r.listingId && r.selectedOptionIds?.[0]) {
-                map[r.listingId] = r.selectedOptionIds[0];
-              }
-            });
-            setVotedPolls(map);
-          }
+    // 2. Scoped real-time subscriptions (only polls + current user's own submissions)
+    let pollResponses: ListingResponseRecord[] = [];
+    let userResponses: ListingResponseRecord[] = [];
+    const emitMerged = () => {
+      const map = new Map<string, ListingResponseRecord>();
+      pollResponses.forEach((r) => map.set(r.id, r));
+      userResponses.forEach((r) => map.set(r.id, r));
+      const merged = Array.from(map.values());
+      setResponses(merged);
+      if (user?.uid) {
+        const userVotes = merged.filter(
+          (r) => r.listingType === "poll" && (r.userId === user.uid || (r.userEmail && r.userEmail === user.email))
+        );
+        if (userVotes.length > 0) {
+          const vMap: Record<string, string> = { ...getStoredVotedPolls(user.uid) };
+          userVotes.forEach((r) => {
+            if (r.listingId && r.selectedOptionIds?.[0]) {
+              vMap[r.listingId] = r.selectedOptionIds[0];
+            }
+          });
+          setVotedPolls(vMap);
         }
       }
+    };
+
+    const unsubPolls = subscribeToPollHubResponses((updated) => {
+      pollResponses = updated;
+      emitMerged();
+    });
+    const unsubUserHub = subscribeToUserHubResponses(user?.email, (updated) => {
+      userResponses = updated;
+      emitMerged();
     });
 
-    // 3. Real-time subscriptions
+    // 3. Real-time listings subscription
     const unsubListings = subscribeToListings((updated) => {
       if (updated && Array.isArray(updated)) {
         setListings(updated);
@@ -143,17 +156,12 @@ export default function StudentHubPage() {
       }
     });
 
-    const unsubResponses = subscribeToListingResponses((updated) => {
-      if (updated && Array.isArray(updated)) {
-        setResponses(updated);
-      }
-    });
-
     return () => {
       unsubListings();
-      unsubResponses();
+      unsubPolls();
+      unsubUserHub();
     };
-  }, []);
+  }, [user?.uid, user?.email]);
 
   const showToast = (msg: string) => {
     setFeedbackNotice(msg);

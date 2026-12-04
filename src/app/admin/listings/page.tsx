@@ -101,7 +101,6 @@ export default function AdminListingsPage() {
         setInspectingListing((prev) => prev ? data.find((l) => l.id === prev.id || l.slug === prev.slug) || prev : null);
       }
     });
-    syncListingResponsesFromFirestore().then((data) => { if (data && Array.isArray(data)) setResponses(data); });
 
     const unsubListings = subscribeToListings((data) => {
       if (data && Array.isArray(data)) {
@@ -110,8 +109,7 @@ export default function AdminListingsPage() {
       }
     });
 
-    // CRITICAL: Subscribe to real-time Firestore updates for listing responses
-    // so submissions from Sanskruti's laptop (or any device) appear immediately
+    // Single real-time listener on /hub_responses (initial snapshot + live updates)
     const unsubResponses = subscribeToListingResponses((data) => {
       if (data && Array.isArray(data)) setResponses(data);
     });
@@ -410,19 +408,18 @@ export default function AdminListingsPage() {
     try {
       localStorage.setItem(RESPONSES_STORAGE_KEY, JSON.stringify(remainingResponses));
     } catch {}
-    saveSiteContentToFirestore("listing_responses", remainingResponses).catch(() => {});
 
-    // Delete any hub_poll_* documents in registrations collection for this poll
+    // Delete any poll ballot documents in /hub_responses for this poll
     const firestoreDb = db;
     if (firestoreDb) {
       const pollBallotsToDelete = responses.filter(
         (r) =>
           ((Boolean(r.listingId && item.id) && r.listingId === item.id) ||
            (Boolean(r.listingSlug && item.slug) && r.listingSlug === item.slug)) &&
-          r.id?.startsWith("hub_poll_")
+          (r.listingType === "poll" || r.id?.startsWith("hub_poll_"))
       );
       pollBallotsToDelete.forEach((b) => {
-        deleteDoc(doc(firestoreDb, "registrations", b.id)).catch(() => {});
+        deleteDoc(doc(firestoreDb, "hub_responses", b.id)).catch(() => {});
       });
     }
 

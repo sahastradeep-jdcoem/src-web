@@ -51,8 +51,7 @@ import {
   saveStoredListingResponse,
   getStoredVotedPolls,
   getStoredListingResponses,
-  syncListingResponsesFromFirestore,
-  subscribeToListingResponses,
+  subscribeToListingHubResponses,
   getPollStats
 } from "@/lib/listingsStore";
 import { ListingItem, ListingResponseRecord } from "@/types/listings";
@@ -105,16 +104,17 @@ export default function ListingDetailPage() {
     }
   }, [user]);
 
+  // Scoped real-time listener for this specific listing (poll votes or current student's submission)
+  useEffect(() => {
+    if (!listing?.id) return;
+    const unsub = subscribeToListingHubResponses(listing.id, listing.type, user?.email, (updated) => {
+      setAllResponses(updated);
+    });
+    return () => unsub();
+  }, [listing?.id, listing?.type, user?.email]);
+
   useEffect(() => {
     setAllResponses(getStoredListingResponses());
-
-    syncListingResponsesFromFirestore().then((res) => {
-      if (res) setAllResponses(res);
-    });
-
-    const unsubResponses = subscribeToListingResponses((updated) => {
-      if (updated) setAllResponses(updated);
-    });
 
     if (typeof window !== "undefined") {
       const urlParams = new URLSearchParams(window.location.search);
@@ -177,7 +177,6 @@ export default function ListingDetailPage() {
 
     return () => {
       unsubListings();
-      unsubResponses();
     };
   }, [slug]);
 

@@ -8,7 +8,7 @@ import {
 } from "./firebase/firestore";
 import { enqueueCloudWrite, isSessionSyncFresh, markSessionSynced } from "./dataSyncEngine";
 import { db } from "./firebase/config";
-import { doc, setDoc, updateDoc, collection, getDocs } from "firebase/firestore";
+import { doc, setDoc, updateDoc, collection, getDocs, query, where } from "firebase/firestore";
 import { getStoredUsers, USERS_STORAGE_KEY } from "./usersStore";
 import { getStoredListingResponses, RESPONSES_STORAGE_KEY } from "./listingsStore";
 import { getStoredCouncilMembers, saveStoredCouncilMembers } from "./councilStore";
@@ -281,51 +281,27 @@ export async function cascadeDepartmentRename(oldDeptName: string, newDeptName: 
     console.warn("Error cascading department rename across users:", e);
   }
 
-  // 2. Cascade to Listing Responses
+  // 2. Cascade to Hub Responses (/hub_responses)
   try {
-    const responses = (await getSiteContentFromFirestore<any[]>("listing_responses")) || getStoredListingResponses();
-    let responsesModified = false;
-    const updatedResponses = responses.map((r) => {
-      if (r.userDepartment && r.userDepartment.trim().toLowerCase() === cleanOld.toLowerCase()) {
+    if (db && process.env.NEXT_PUBLIC_FIREBASE_API_KEY) {
+      const firestoreDb = db;
+      const hubSnap = await getDocs(
+        query(collection(firestoreDb, "hub_responses"), where("userDepartment", "==", cleanOld))
+      );
+      for (const d of hubSnap.docs) {
         responsesCount++;
-        responsesModified = true;
-        return {
-          ...r,
-          userDepartment: cleanNew,
-          updatedAt: new Date().toISOString(),
-        };
-      }
-      return r;
-    });
-
-    if (responsesModified && typeof window !== "undefined") {
-      try {
-        localStorage.setItem(RESPONSES_STORAGE_KEY, JSON.stringify(updatedResponses));
-        window.dispatchEvent(new CustomEvent("src_listing_responses_updated", { detail: updatedResponses }));
-      } catch {}
-
-      saveSiteContentToFirestore("listing_responses", updatedResponses).catch(() => {});
-      if (db && process.env.NEXT_PUBLIC_FIREBASE_API_KEY) {
-        const firestoreDb = db;
-        updatedResponses.forEach((rec) => {
-          if (rec.userDepartment === cleanNew && rec.listingType !== "poll") {
-            const expectedDocId = `hub_sub_${rec.ticketCode || rec.id}`;
-            const regDocRef = doc(firestoreDb, "registrations", expectedDocId);
-            setDoc(
-              regDocRef,
-              cleanUndefined({
-                department: cleanNew,
-                "customAnswers.userDepartment": cleanNew,
-                updatedAt: new Date().toISOString(),
-              }),
-              { merge: true }
-            ).catch(() => {});
-          }
-        });
+        setDoc(
+          doc(firestoreDb, "hub_responses", d.id),
+          cleanUndefined({
+            userDepartment: cleanNew,
+            updatedAt: new Date().toISOString(),
+          }),
+          { merge: true }
+        ).catch(() => {});
       }
     }
   } catch (e) {
-    console.warn("Error cascading department rename across listing responses:", e);
+    console.warn("Error cascading department rename across hub responses:", e);
   }
 
   // 3. Cascade to Council Members

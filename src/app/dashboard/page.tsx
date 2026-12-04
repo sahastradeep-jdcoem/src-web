@@ -69,8 +69,7 @@ import { RegistrationRecord, EventItem } from "@/types";
 import { ListingItem, ListingResponseRecord } from "@/types/listings";
 import { 
   getStoredListingResponses,
-  syncListingResponsesFromFirestore,
-  subscribeToListingResponses,
+  subscribeToUserHubResponses,
   getStoredListings,
   syncListingsFromFirestore,
   subscribeToListings
@@ -768,11 +767,7 @@ export default function StudentDashboardPage() {
     };
 
     updateResponses();
-    syncListingResponsesFromFirestore().then((res) => {
-      if (res && isCurrent) updateResponses(res);
-    });
-
-    const unsubHub = subscribeToListingResponses((remoteResponses) => {
+    const unsubHub = subscribeToUserHubResponses(user?.email, (remoteResponses) => {
       if (remoteResponses && isCurrent) updateResponses(remoteResponses);
     });
 

@@ -400,5 +400,31 @@ service cloud.firestore {
       );
       allow delete: if isAdmin() || resource.data.status in ['RELEASED', 'EXPIRED'];
     }
+
+    // =========================================================================
+    // 10. Engagement Hub Responses & Poll Ballots (/hub_responses/{respId})
+    // =========================================================================
+    match /hub_responses/{respId} {
+      allow get: if true;
+
+      allow list: if isAdmin() ||
+        hasCapability('events_manage') ||
+        hasCapability('club_registrations') ||
+        resource.data.listingType == 'poll' ||
+        (isAuthenticated() && request.auth.token.email != null && resource.data.userEmail == request.auth.token.email);
+
+      allow create, update: if isAdmin() ||
+        hasCapability('events_manage') ||
+        hasCapability('club_registrations') ||
+        isAuthenticated() ||
+        ('userEmail' in request.resource.data && request.resource.data.userEmail is string && request.resource.data.userEmail.size() > 0) ||
+        request.resource.data.listingType == 'poll' ||
+        request.resource.data.isAnonymous == true;
+
+      allow delete: if isAdmin() ||
+        hasCapability('events_manage') ||
+        hasCapability('club_registrations') ||
+        (isAuthenticated() && request.auth.token.email != null && resource.data.userEmail == request.auth.token.email);
+    }
   }
 }
