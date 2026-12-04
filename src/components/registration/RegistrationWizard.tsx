@@ -1596,11 +1596,27 @@ export function RegistrationWizard({ event }: RegistrationWizardProps) {
   const handleConfirmRegistration = async () => {
     if (isSubmitting) return;
     let latestCount = activeRegCount;
+    let serverIsFull = false;
     if (typeof event.maxRegistrations === "number" && event.maxRegistrations > 0) {
-      latestCount = await getEventActiveRegistrationCount(event.id, event.slug);
-      setActiveRegCount(latestCount);
+      try {
+        const capRes = await fetch(
+          `/api/events/capacity?slug=${encodeURIComponent(event.slug || "")}&id=${encodeURIComponent(event.id || "")}`,
+          { cache: "no-store" }
+        );
+        if (capRes.ok) {
+          const capJson = await capRes.json();
+          if (typeof capJson.activeCount === "number") {
+            latestCount = capJson.activeCount;
+            setActiveRegCount(capJson.activeCount);
+          }
+          if (capJson.isFull) serverIsFull = true;
+        }
+      } catch {
+        latestCount = await getEventActiveRegistrationCount(event.id, event.slug);
+        setActiveRegCount(latestCount);
+      }
     }
-    const effectiveStatus = getEventEffectiveStatus(event, latestCount);
+    const effectiveStatus = serverIsFull ? "Registration Closed" : getEventEffectiveStatus(event, latestCount);
     const isCompleted = effectiveStatus === "Completed";
     const isDeadlinePassed = isRegistrationDeadlinePassed(event);
     const isAllowedToRegister = effectiveStatus === "Registration Open" || effectiveStatus === "Dates Coming Soon (Open)";

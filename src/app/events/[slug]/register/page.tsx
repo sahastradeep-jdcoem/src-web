@@ -51,7 +51,23 @@ export default function EventRegisterPage() {
       return;
     }
     const targetEvent = selectedSubEvent || event;
-    return subscribeToEventRegistrationCount(targetEvent.slug, targetEvent.id, setActiveRegCount);
+    let isMounted = true;
+    fetch(`/api/events/capacity?slug=${encodeURIComponent(targetEvent.slug || "")}&id=${encodeURIComponent(targetEvent.id || "")}`, {
+      cache: "no-store",
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (isMounted && data && typeof data.activeCount === "number") {
+          setActiveRegCount(data.activeCount);
+        }
+      })
+      .catch(() => {});
+
+    const unsub = subscribeToEventRegistrationCount(targetEvent.slug, targetEvent.id, setActiveRegCount);
+    return () => {
+      isMounted = false;
+      unsub();
+    };
   }, [event, selectedSubEvent]);
 
   // If user has a flagged BT ID, ensure notification is prominently shown when entering registration

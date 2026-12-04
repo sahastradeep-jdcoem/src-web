@@ -89,7 +89,23 @@ export default function EventDetailPage() {
       setActiveRegCount(undefined);
       return;
     }
-    return subscribeToEventRegistrationCount(event.slug, event.id, setActiveRegCount);
+    let isMounted = true;
+    fetch(`/api/events/capacity?slug=${encodeURIComponent(event.slug || "")}&id=${encodeURIComponent(event.id || "")}`, {
+      cache: "no-store",
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (isMounted && data && typeof data.activeCount === "number") {
+          setActiveRegCount(data.activeCount);
+        }
+      })
+      .catch(() => {});
+
+    const unsub = subscribeToEventRegistrationCount(event.slug, event.id, setActiveRegCount);
+    return () => {
+      isMounted = false;
+      unsub();
+    };
   }, [event?.slug, event?.id, event?.maxRegistrations]);
 
   useEffect(() => {

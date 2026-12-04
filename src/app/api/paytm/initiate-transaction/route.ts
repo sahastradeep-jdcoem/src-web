@@ -170,6 +170,76 @@ export async function POST(req: NextRequest) {
       const canonicalEvent =
         (await getEventFromFirestore(String(eventId)).catch(() => null)) ||
         mockEvents.find((e) => e.id === eventId || e.slug === eventId);
+      if (canonicalEvent) {
+        if (canonicalEvent.status === "Registration Closed" || canonicalEvent.status === "Cancelled" || canonicalEvent.isCancelled) {
+          return NextResponse.json(
+            {
+              success: false,
+              error: `Registrations for ${canonicalEvent.name || "this event"} are closed.`,
+            },
+            { status: 409 }
+          );
+        }
+
+        // Server-side response cap check (prevents exceeding maxRegistrations under concurrency)
+        if (typeof canonicalEvent.maxRegistrations === "number" && canonicalEvent.maxRegistrations > 0) {
+          try {
+            const { db } = await import("@/lib/firebase/config");
+            const { collection, query, where, getDocs, doc, updateDoc } = await import("@/lib/firebase/serverDb");
+            if (db && process.env.NEXT_PUBLIC_FIREBASE_API_KEY) {
+              const targetSlug = String(canonicalEvent.slug || "").trim();
+              const targetId = String(canonicalEvent.id || eventId || "").trim();
+              const capQueries: Promise<any>[] = [];
+              if (targetSlug) capQueries.push(getDocs(query(collection(db, "registrations"), where("eventSlug", "==", targetSlug))));
+              if (targetId) capQueries.push(getDocs(query(collection(db, "registrations"), where("eventId", "==", targetId))));
+
+              const capSnaps = await Promise.allSettled(capQueries);
+              const seenCapIds = new Set<string>();
+              let activeCount = 0;
+              for (const res of capSnaps) {
+                if (res.status === "fulfilled" && res.value?.docs) {
+                  for (const d of res.value.docs) {
+                    if (seenCapIds.has(d.id)) continue;
+                    seenCapIds.add(d.id);
+                    const data = d.data();
+                    const idLower = String(d.id || "").toLowerCase();
+                    if (
+                      data?.status !== "CANCELLED" &&
+                      data?.paymentStatus !== "FAILED" &&
+                      !idLower.startsWith("hub-") &&
+                      !data?.isTestPass
+                    ) {
+                      activeCount++;
+                    }
+                  }
+                }
+              }
+
+              if (activeCount >= canonicalEvent.maxRegistrations) {
+                try {
+                  const evDocId = String(canonicalEvent.id || eventId).trim();
+                  if (evDocId) {
+                    await updateDoc(doc(db, "events", evDocId), {
+                      status: "Registration Closed",
+                      updatedAt: new Date().toISOString(),
+                    });
+                  }
+                } catch {}
+                return NextResponse.json(
+                  {
+                    success: false,
+                    error: `Registrations are now closed — maximum response limit (${canonicalEvent.maxRegistrations}) reached for this event.`,
+                  },
+                  { status: 409 }
+                );
+              }
+            }
+          } catch (capErr) {
+            console.warn("Notice: server-side capacity check warning in initiate-transaction:", capErr);
+          }
+        }
+      }
+
       if (canonicalEvent && canonicalEvent.isPaid) {
         let expectedFee = Number(canonicalEvent.feeAmount || 0);
         if (teamType === "Team" && canonicalEvent.feePricingModel === "per_team" && canonicalEvent.teamFeeAmount) {
