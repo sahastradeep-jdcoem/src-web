@@ -409,7 +409,7 @@ export function CreateListingModal({
   // 4. Q&A Section State
   const [customQuestions, setCustomQuestions] = useState<CustomQuestion[]>([]);
   const [allowResponseEditing, setAllowResponseEditing] = useState(true);
-  const [requiresApproval, setRequiresApproval] = useState(true);
+  const [requiresApproval, setRequiresApproval] = useState(false);
   const [isAcceptingResponses, setIsAcceptingResponses] = useState(true);
   const [whatsappGroupUrl, setWhatsappGroupUrl] = useState("");
   const [whatsappGroupName, setWhatsappGroupName] = useState("");
@@ -510,6 +510,7 @@ export function CreateListingModal({
       setCoverImage("https://images.unsplash.com/photo-1523240795612-9a054b0db644?q=80&w=1200&auto=format&fit=crop");
       setCustomQuestions([]);
       setAllowResponseEditing(true);
+      setRequiresApproval(false);
       setIsAcceptingResponses(true);
       setWhatsappGroupUrl("");
       setWhatsappGroupName("");

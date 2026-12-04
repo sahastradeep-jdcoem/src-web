@@ -134,7 +134,7 @@ export function CreateSrcFormModal({
   // Response Controls
   const [isAcceptingResponses, setIsAcceptingResponses] = useState(true);
   const [allowResponseEditing, setAllowResponseEditing] = useState(true);
-  const [requiresApproval, setRequiresApproval] = useState(true);
+  const [requiresApproval, setRequiresApproval] = useState(false);
 
   // Dynamic Custom Questions
   const [formFields, setFormFields] = useState<SrcFormField[]>([]);
@@ -179,7 +179,7 @@ export function CreateSrcFormModal({
       setCoverImage("");
       setIsAcceptingResponses(true);
       setAllowResponseEditing(true);
-      setRequiresApproval(true);
+      setRequiresApproval(false);
       setWhatsappGroupUrl("");
       setWhatsappGroupName("");
       setFormFields([
