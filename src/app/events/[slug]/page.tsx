@@ -486,7 +486,7 @@ export default function EventDetailPage() {
                   )}
                 </div>
                 <p className="text-sm font-bold text-rose-950">
-                  {event.cancellationNotice || "This event has been officially cancelled by the Student Representative Council (SRC) administration."}
+                  {event.cancellationNotice || "This event has been cancelled by the SRC JDCOEM administration."}
                 </p>
                 <p className="text-xs text-rose-800/80 font-medium">
                   Registrations are closed. Registered delegates can check their pass status on their Student Dashboard.

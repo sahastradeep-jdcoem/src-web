@@ -194,7 +194,7 @@ export default function EventRegisterPage() {
               Cancellation Notice:
             </span>
             <p className="text-xs text-slate-700 leading-relaxed font-medium">
-              &quot;{event.cancellationNotice || "This event has been officially cancelled by the SRC administration. Registrations are closed."}&quot;
+              &quot;{event.cancellationNotice || "This event has been cancelled by the SRC JDCOEM administration. Registrations are closed."}&quot;
             </p>
           </div>
           <p className="text-xs text-slate-500 leading-relaxed font-sans">
