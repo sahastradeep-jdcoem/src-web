@@ -1571,17 +1571,59 @@ export default function AdminRegistrationsPage() {
 
   const handleIndividualRefund = async (record: RegistrationRecord) => {
     if (isScopedEventManager && !isRegistrationOwned(record)) {
-      alert("You can only process refunds for events assigned to your club or BT ID.");
+      alert("You can only mark refunds for events assigned to your club or BT ID.");
       return;
     }
-    if (!record.paymentId || record.paymentId === "N/A" || record.paymentId.includes("Free")) {
-      alert("No valid payment ID found for this registration.");
+    const regId = record.registrationId || record.id;
+    const amountNum = record.amountPaid ?? 0;
+    if (!confirm(`Mark ₹${amountNum.toFixed(2)} as Refunded for ${record.participantName}?\n\nPlease ensure you have already sent the refund manually via UPI/bank. This will void the delegate pass and display its status as Refunded.`)) {
       return;
     }
 
-    alert("Automated Cashfree gateway refunds have been removed. Please process refunds manually via UPI/bank.");
-    return;
-
+    setRefundingId(record.id);
+    try {
+      const adminEmail = user?.email || "SRC Admin / Treasurer";
+      const nowIso = new Date().toISOString();
+      const refundId = `MAN-REF-${Date.now().toString().slice(-6)}`;
+      const payload = {
+        refundId,
+        refundStatus: "PROCESSED" as const,
+        refundAmount: amountNum,
+        refundedAt: nowIso,
+        refundNote: "Refunded manually via UPI / Bank",
+        refundInitiatedBy: adminEmail,
+        refundMode: "MANUAL_UPI",
+        cancellationReason: "Refunded manually via UPI / Bank",
+        cancelledBy: adminEmail,
+      };
+      const ok = await updateRegistrationRefundInFirestore(record.id, payload);
+      if (regId && regId !== record.id) {
+        await updateRegistrationRefundInFirestore(regId, payload);
+      }
+      if (ok) {
+        setRegistrations((prev) =>
+          prev.map((r) =>
+            r.id === record.id || r.registrationId === regId
+              ? { ...r, ...payload, status: "CANCELLED", paymentStatus: "REFUNDED", cancelledAt: nowIso }
+              : r
+          )
+        );
+        if (selectedRecord && (selectedRecord.id === record.id || selectedRecord.registrationId === regId)) {
+          setSelectedRecord((prev) =>
+            prev ? { ...prev, ...payload, status: "CANCELLED", paymentStatus: "REFUNDED", cancelledAt: nowIso } : null
+          );
+        }
+        setCheckInNotice(`Marked ₹${amountNum.toFixed(2)} as Refunded for ${record.participantName}.`);
+        setTimeout(() => setCheckInNotice(null), 5000);
+      } else {
+        alert("Could not update refund status in database. Please check connection.");
+      }
+    } catch (err: any) {
+      console.error("Mark as refunded error:", err);
+      alert(err?.message || "Failed to mark registration as refunded.");
+    } finally {
+      setRefundingId(null);
+    }
   };
 
   const handleApprovePayment = async (record: RegistrationRecord) => {
@@ -1693,7 +1735,7 @@ export default function AdminRegistrationsPage() {
 
   const handleBulkRefund = async () => {
     if (isScopedEventManager && currentSelectedEventObj && !canUserManageEvent(currentSelectedEventObj, adminAccess, user?.btId, allKnownEvents)) {
-      alert("You can only process refunds for events assigned to your club or BT ID.");
+      alert("You can only mark refunds for events assigned to your club or BT ID.");
       return;
     }
     const eligible = metrics.eligibleForRefund;
@@ -1702,9 +1744,45 @@ export default function AdminRegistrationsPage() {
       return;
     }
 
-    alert("Automated Cashfree gateway bulk refunds have been removed. Please process refunds manually via UPI/bank.");
-    return;
+    if (!confirm(`Mark ${eligible.length} cancelled paid registration(s) as Refunded?\n\nPlease ensure refunds are sent manually via UPI/bank. All selected passes will display as Refunded.`)) {
+      return;
+    }
 
+    const adminEmail = user?.email || "SRC Admin / Treasurer";
+    const nowIso = new Date().toISOString();
+    let updatedCount = 0;
+
+    for (let i = 0; i < eligible.length; i++) {
+      const reg = eligible[i];
+      const regId = reg.registrationId || reg.id;
+      const refundAmount = Number(reg.amountPaid) || 0;
+      const payload = {
+        refundId: `MAN-BULK-${Date.now().toString().slice(-6)}-${i + 1}`,
+        refundStatus: "PROCESSED" as const,
+        refundAmount,
+        refundedAt: nowIso,
+        refundNote: "Refunded manually via UPI / Bank",
+        refundInitiatedBy: adminEmail,
+        refundMode: "MANUAL_UPI",
+        cancellationReason: reg.cancellationReason || "Refunded manually via UPI / Bank",
+        cancelledBy: adminEmail,
+      };
+      const ok = await updateRegistrationRefundInFirestore(reg.id, payload);
+      if (regId && regId !== reg.id) {
+        await updateRegistrationRefundInFirestore(regId, payload);
+      }
+      if (ok) updatedCount++;
+    }
+
+    setRegistrations((prev) =>
+      prev.map((r) =>
+        eligible.some((e) => e.id === r.id)
+          ? { ...r, refundStatus: "PROCESSED", paymentStatus: "REFUNDED", status: "CANCELLED", refundedAt: nowIso, refundMode: "MANUAL_UPI" }
+          : r
+      )
+    );
+    setCheckInNotice(`Marked ${updatedCount} registration(s) as Refunded.`);
+    setTimeout(() => setCheckInNotice(null), 5000);
   };
 
   const handleClearAll = () => {
@@ -3389,20 +3467,20 @@ export default function AdminRegistrationsPage() {
                               <span>Check In</span>
                             </button>
                           )}
-                          {/* Individual Refund action for cancelled paid pass */}
-                          {r.status === "CANCELLED" && ((r.amountPaid && r.amountPaid > 0) || r.paymentStatus === "PAID") && r.refundStatus !== "PROCESSED" && r.paymentId && r.paymentId !== "N/A" && (
+                          {/* Individual Mark as Refunded action for cancelled paid pass */}
+                          {r.status === "CANCELLED" && ((r.amountPaid && r.amountPaid > 0) || r.paymentStatus === "PAID") && r.refundStatus !== "PROCESSED" && r.paymentStatus !== "REFUNDED" && (
                             <button
                               onClick={() => handleIndividualRefund(r)}
                               disabled={refundingId === r.id}
-                              className="px-2.5 py-1 rounded-lg bg-blue-50 hover:bg-blue-100 text-[#17458F] text-[11px] font-bold border border-blue-200 transition-colors cursor-pointer flex items-center gap-1 disabled:opacity-50"
-                              title={`Initiate Refund of ₹${r.amountPaid} via Paytm`}
+                              className="px-2.5 py-1 rounded-lg bg-purple-50 hover:bg-purple-100 text-purple-700 text-[11px] font-bold border border-purple-200 transition-colors cursor-pointer flex items-center gap-1 disabled:opacity-50"
+                              title={`Mark ₹${r.amountPaid} as Refunded`}
                             >
                               {refundingId === r.id ? (
                                 <RefreshCw className="w-3 h-3 animate-spin" />
                               ) : (
                                 <Banknote className="w-3 h-3" />
                               )}
-                              <span>{refundingId === r.id ? "Refunding..." : `Refund ₹${r.amountPaid}`}</span>
+                              <span>{refundingId === r.id ? "Updating..." : `Mark Refunded`}</span>
                             </button>
                           )}
                           <button
@@ -3606,24 +3684,24 @@ export default function AdminRegistrationsPage() {
                   </span>
                 )}
 
-                {/* Refund Action button inside inspection modal if paid and not yet refunded */}
-                {((selectedRecord.amountPaid && selectedRecord.amountPaid > 0) || selectedRecord.paymentStatus === "PAID") && selectedRecord.refundStatus !== "PROCESSED" && selectedRecord.paymentId && selectedRecord.paymentId !== "N/A" && (
+                {/* Mark as Refunded button inside inspection modal if paid and not yet refunded */}
+                {((selectedRecord.amountPaid && selectedRecord.amountPaid > 0) || selectedRecord.paymentStatus === "PAID") && selectedRecord.refundStatus !== "PROCESSED" && selectedRecord.paymentStatus !== "REFUNDED" && (
                   <div className="pt-2 border-t border-rose-200">
                     <button
                       type="button"
                       onClick={() => handleIndividualRefund(selectedRecord)}
                       disabled={refundingId === selectedRecord.id}
-                      className="w-full py-2 px-3 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-xs font-bold transition-all shadow-xs inline-flex items-center justify-center gap-2 cursor-pointer"
+                      className="w-full py-2 px-3 rounded-xl bg-purple-700 hover:bg-purple-800 disabled:opacity-50 text-white text-xs font-bold transition-all shadow-xs inline-flex items-center justify-center gap-2 cursor-pointer"
                     >
                       {refundingId === selectedRecord.id ? (
                         <>
                           <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                          <span>Processing Refund...</span>
+                          <span>Marking as Refunded...</span>
                         </>
                       ) : (
                         <>
                           <Banknote className="w-3.5 h-3.5" />
-                          <span>Issue Refund of ₹{selectedRecord.amountPaid} via Paytm</span>
+                          <span>Mark ₹{selectedRecord.amountPaid} as Refunded</span>
                         </>
                       )}
                     </button>

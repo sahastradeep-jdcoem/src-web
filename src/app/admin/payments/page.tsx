@@ -1863,20 +1863,71 @@ export default function AdminPaymentsPage() {
     }
   };
 
-  // Refund Payment Action (Strict 100% Full Ticket Refund)
+  // Mark Payment as Refunded Action (Manual UPI / Bank Refund + Void Pass)
   const handleRefundConfirm = async () => {
     if (!refundTargetRecord) return;
     if (isScopedEventManager && !isRegistrationOwned(refundTargetRecord)) {
-      alert("You can only refund payments for events assigned to your club or BT ID.");
+      alert("You can only mark refunds for events assigned to your club or BT ID.");
       return;
     }
     const regDocId = refundTargetRecord.id;
     const regTicketId = refundTargetRecord.registrationId || refundTargetRecord.id;
     const amountNum = refundTargetRecord.amountPaid ?? 0;
+    const adminEmail = auth?.currentUser?.email || "SRC Admin / Treasurer";
+    const nowIso = new Date().toISOString();
+    const refundId = `MAN-REF-${Date.now().toString().slice(-6)}`;
+    const reasonText = refundReasonInput.trim() || "Refunded manually via UPI / Bank";
 
-    alert("Automated Cashfree gateway refunds have been removed. Please process refunds manually via UPI/bank.");
-    return;
+    setIsRefunding(true);
+    try {
+      const payload = {
+        refundId,
+        refundStatus: "PROCESSED" as const,
+        refundAmount: amountNum,
+        refundedAt: nowIso,
+        refundNote: reasonText,
+        refundInitiatedBy: adminEmail,
+        refundMode: "MANUAL_UPI",
+        cancellationReason: reasonText,
+        cancelledBy: adminEmail,
+      };
 
+      const ok = await updateRegistrationRefundInFirestore(regDocId, payload);
+      if (regTicketId && regTicketId !== regDocId) {
+        await updateRegistrationRefundInFirestore(regTicketId, payload);
+      }
+
+      if (!ok) {
+        alert("Failed to update refund status in database. Please try again.");
+        return;
+      }
+
+      setRegistrations((prev) =>
+        prev.map((r) =>
+          r.id === regDocId || r.registrationId === regTicketId
+            ? {
+                ...r,
+                ...payload,
+                status: "CANCELLED",
+                paymentStatus: "REFUNDED",
+                cancelledAt: nowIso,
+              }
+            : r
+        )
+      );
+
+      setFeedbackNotice(
+        `Marked ₹${amountNum.toFixed(2)} as Refunded for ${refundTargetRecord.participantName}. Delegate pass has been voided.`
+      );
+      setTimeout(() => setFeedbackNotice(null), 6000);
+      setRefundTargetRecord(null);
+      setRefundReasonInput("");
+    } catch (err: any) {
+      console.error("Mark as refunded error:", err);
+      alert(err?.message || "Error marking payment as refunded. Please check your connection.");
+    } finally {
+      setIsRefunding(false);
+    }
   };
 
   // Cancel Event & Bulk Refund All Registrations
@@ -1922,9 +1973,7 @@ export default function AdminPaymentsPage() {
         console.warn("Cascade cancel error for free registrations:", e);
       }
 
-      // 3. Sequential rate-limited loop through all paid registrations eligible for refund
-      const idToken = auth?.currentUser ? await auth.currentUser.getIdToken() : "";
-
+      // 3. Sequential loop to mark all paid registrations as refunded for manual UPI/bank settlement
       for (let i = 0; i < eligibleForBulkRefund.length; i++) {
         const reg = eligibleForBulkRefund[i];
         setBulkRefundProgress({
@@ -1936,9 +1985,33 @@ export default function AdminPaymentsPage() {
         const refundAmount = Number(reg.amountPaid) || 0;
         const regDocId = reg.id;
         const regTicketId = reg.registrationId || reg.id;
+        const refundId = `MAN-BULK-${Date.now().toString().slice(-6)}-${i + 1}`;
 
-        // Automated Cashfree gateway refunds have been removed; mark for manual UPI/bank refund.
-        failedCount++;
+        try {
+          const payload = {
+            refundId,
+            refundStatus: "PROCESSED" as const,
+            refundAmount,
+            refundedAt: nowIso,
+            refundNote: `Event Cancelled: ${noticeText}`,
+            refundInitiatedBy: adminEmail,
+            refundMode: "MANUAL_UPI",
+            cancellationReason: `Event Cancelled: ${noticeText}`,
+            cancelledBy: adminEmail,
+          };
+          const ok = await updateRegistrationRefundInFirestore(regDocId, payload);
+          if (regTicketId && regTicketId !== regDocId) {
+            await updateRegistrationRefundInFirestore(regTicketId, payload);
+          }
+          if (ok) {
+            successCount++;
+            totalRefunded += refundAmount;
+          } else {
+            failedCount++;
+          }
+        } catch {
+          failedCount++;
+        }
       }
 
       // Refresh cached local registrations
@@ -2586,7 +2659,7 @@ export default function AdminPaymentsPage() {
                 </span>
               </h4>
               <p className="text-[11px] text-purple-800 leading-relaxed">
-                All refunded delegate passes are voided from entrance gates. Refunded amounts are strictly excluded from net revenue. Use &ldquo;Sync ARN&rdquo; on any row to reconcile live bank settlement status directly from Cashfree.
+                All refunded delegate passes are voided from entrance gates. Refunded amounts are strictly excluded from net revenue. Process refunds manually via your UPI app or bank, then mark them as refunded here.
               </p>
             </div>
           </div>
@@ -2907,8 +2980,8 @@ export default function AdminPaymentsPage() {
                                 </button>
                               </div>
                             ) : (
-                              <span className="text-[9px] font-mono text-amber-700 bg-amber-50 px-1.5 py-0.5 rounded border border-amber-200/60 block w-fit">
-                                ARN Pending Bank
+                              <span className="text-[9px] font-mono text-purple-700 bg-purple-50 px-1.5 py-0.5 rounded border border-purple-200/60 block w-fit">
+                                Manual UPI / Bank
                               </span>
                             )}
                           </div>
@@ -2924,20 +2997,6 @@ export default function AdminPaymentsPage() {
                       {/* Actions */}
                       <td className="py-3.5 px-4 text-right">
                         <div className="flex items-center justify-end gap-1.5">
-                          {/* Sync ARN (For Refunded records) */}
-                          {isRefunded && (
-                            <button
-                              type="button"
-                              onClick={() => handleCheckRefundStatus(r)}
-                              disabled={checkingStatusId === r.id}
-                              title="Reconcile live bank settlement status and ARN from Cashfree"
-                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-purple-50 hover:bg-purple-100 text-purple-700 border border-purple-200 text-[11px] font-bold transition-all cursor-pointer disabled:opacity-50"
-                            >
-                              <RefreshCw className={`w-3 h-3 ${checkingStatusId === r.id ? "animate-spin" : ""}`} />
-                              <span>Sync ARN</span>
-                            </button>
-                          )}
-
                           {/* Approve (For Pending) */}
                           {isPending && (
                             verifiedMatch ? (
@@ -2982,7 +3041,7 @@ export default function AdminPaymentsPage() {
                             </Button>
                           )}
 
-                          {/* Refund (For Paid records) */}
+                          {/* Mark as Refunded (For Paid records) */}
                           {isPaid && (
                             <Button
                               onClick={() => {
@@ -2994,7 +3053,7 @@ export default function AdminPaymentsPage() {
                               className="text-purple-700 border-purple-200 hover:bg-purple-50 font-bold text-[11px] px-2.5 py-1 h-auto"
                             >
                               <RotateCcw className="w-3 h-3 mr-1" />
-                              <span>Refund</span>
+                              <span>Mark Refunded</span>
                             </Button>
                           )}
 
@@ -3113,13 +3172,13 @@ export default function AdminPaymentsPage() {
         </Modal>
       )}
 
-      {/* REFUND MODAL */}
+      {/* MARK AS REFUNDED MODAL */}
       {refundTargetRecord && (
         <Modal
           isOpen={!!refundTargetRecord}
           onClose={() => setRefundTargetRecord(null)}
-          title="Issue Payment Refund"
-          subtitle="Reverses funds and immediately voids the student's entry pass"
+          title="Mark Payment as Refunded"
+          subtitle="Records manual UPI/bank refund and immediately voids the student's entry pass"
           maxWidth="md"
         >
           <div className="space-y-4 pt-2 text-left">
@@ -3141,14 +3200,14 @@ export default function AdminPaymentsPage() {
             <div className="p-3.5 rounded-2xl bg-purple-50/70 border border-purple-200 flex items-center justify-between">
               <div>
                 <span className="text-[10px] font-bold text-purple-900 uppercase tracking-wider block">
-                  Refund Amount (100% Full Ticket Refund)
+                  Refund Amount (100% Full Ticket)
                 </span>
                 <span className="font-heading font-black text-xl text-purple-950">
                   ₹{(refundTargetRecord.amountPaid ?? 0).toFixed(2)}
                 </span>
               </div>
               <span className="px-2.5 py-1 rounded-full text-[10px] font-bold bg-purple-200 text-purple-900">
-                Direct to Source
+                Manual UPI / Bank
               </span>
             </div>
 
@@ -3166,7 +3225,7 @@ export default function AdminPaymentsPage() {
             </div>
 
             <div className="p-3 rounded-xl bg-purple-50 border border-purple-200 text-purple-900 text-[11px] font-medium leading-relaxed">
-              💡 <strong>Note:</strong> Processing this refund will permanently void the delegate QR pass so it cannot be scanned at the entrance gate.
+              💡 <strong>Note:</strong> Paytm for Business does not support automated refunds from the website. Send the refund manually via UPI or bank, then confirm below to mark this pass as <strong>Refunded</strong> and void it at the entrance gate.
             </div>
 
             <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-slate-100">
@@ -3184,7 +3243,7 @@ export default function AdminPaymentsPage() {
                 className="bg-purple-700 hover:bg-purple-800 text-white"
               >
                 <RotateCcw className="w-4 h-4 mr-1.5" />
-                <span>Process Refund</span>
+                <span>Mark as Refunded</span>
               </Button>
             </div>
           </div>
@@ -3415,7 +3474,7 @@ export default function AdminPaymentsPage() {
                 </div>
 
                 <p className="text-xs text-slate-500">
-                  All processed refunds have been credited back to participants via Cashfree auto-refund, and their passes have been updated to <strong>CANCELLED / REFUNDED</strong>.
+                  All eligible paid passes have been marked as <strong>CANCELLED / REFUNDED</strong> in Firestore for manual UPI/bank settlement.
                 </p>
 
                 <div className="pt-2 flex justify-end">
@@ -3441,7 +3500,7 @@ export default function AdminPaymentsPage() {
                     Processing Bulk Event Refunds...
                   </h4>
                   <p className="text-xs text-slate-500 max-w-md mx-auto">
-                    Please do not close or refresh this tab. Communicating with Cashfree Gateway and recording audit receipts in Firestore.
+                    Please do not close or refresh this tab. Recording cancellation and refund audit statuses in Firestore.
                   </p>
                 </div>
 
@@ -3479,11 +3538,11 @@ export default function AdminPaymentsPage() {
                   <AlertTriangle className="w-5 h-5 text-rose-600 shrink-0 mt-0.5" />
                   <div className="text-xs space-y-1">
                     <span className="font-extrabold uppercase tracking-wide block">
-                      Critical Event Cancellation &amp; Direct Refund Action
+                      Critical Event Cancellation &amp; Mark Refunded Action
                     </span>
                     <p className="text-rose-900/90 leading-relaxed">
                       Marking <strong>{currentSelectedEventObj.name}</strong> as cancelled will update its public status to <span className="font-bold">Cancelled</span> across the portal.
-                      All eligible paid delegate registrations will receive automated 100% full Cashfree refunds directly to their original payment source.
+                      All eligible paid delegate registrations will be marked as <strong>Refunded</strong> (process payouts manually via UPI/bank).
                     </p>
                   </div>
                 </div>
@@ -3491,7 +3550,7 @@ export default function AdminPaymentsPage() {
                 {/* Scope Breakdown Card */}
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 p-4 rounded-2xl bg-slate-50 border border-slate-200 text-xs">
                   <div>
-                    <span className="text-[10px] uppercase font-bold text-slate-400 block tracking-wider">Eligible for Cashfree Refund</span>
+                    <span className="text-[10px] uppercase font-bold text-slate-400 block tracking-wider">Eligible to Mark Refunded</span>
                     <span className="font-heading font-black text-xl text-rose-700">
                       {eligibleForBulkRefund.length} <span className="text-xs font-normal text-slate-500">pass{eligibleForBulkRefund.length !== 1 ? "es" : ""}</span>
                     </span>
@@ -3537,7 +3596,7 @@ export default function AdminPaymentsPage() {
                       className="mt-0.5 w-4 h-4 rounded border-rose-300 text-rose-600 focus:ring-rose-500 cursor-pointer shrink-0"
                     />
                     <span>
-                      I understand this action is <strong>permanent and irreversible</strong>. It will immediately cancel the event, void all delegate passes at gate check-in, and initiate automated Cashfree bank refunds totaling <strong>₹{totalBulkRefundAmount.toLocaleString("en-IN")}</strong>.
+                      I understand this action is <strong>permanent and irreversible</strong>. It will immediately cancel the event, void all delegate passes at gate check-in, and mark paid passes totaling <strong>₹{totalBulkRefundAmount.toLocaleString("en-IN")}</strong> as Refunded for manual UPI/bank payout.
                     </span>
                   </label>
 
