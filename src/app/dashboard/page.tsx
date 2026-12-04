@@ -2765,7 +2765,8 @@ export default function StudentDashboardPage() {
                     );
 
                     const isCheckedIn = pass.status === "CHECKED_IN";
-                    const isCancelled = pass.status === "CANCELLED";
+                    const isEventCancelled = Boolean(matchedEvent?.isCancelled || matchedEvent?.status === "Cancelled");
+                    const isCancelled = pass.status === "CANCELLED" || isEventCancelled;
                     const isRefunded = pass.refundStatus === "PROCESSED" || pass.paymentStatus === "REFUNDED";
 
                     return (
@@ -2777,7 +2778,7 @@ export default function StudentDashboardPage() {
                             : isRefunded
                             ? "border-purple-200 bg-purple-50/20"
                             : isCancelled 
-                            ? "border-slate-200 opacity-60" 
+                            ? "border-rose-200 bg-rose-50/20" 
                             : "border-slate-200"
                         }`}
                       >
@@ -2815,7 +2816,7 @@ export default function StudentDashboardPage() {
                                     ? "bg-rose-100 text-rose-800"
                                     : "bg-orange-100 text-orange-900 border border-orange-300"
                                 }`}>
-                                  {isRefunded ? "Refund Completed" : isCheckedIn ? "Attended & Checked In" : isCancelled ? "Cancelled" : "Confirmed Pass"}
+                                  {isRefunded ? "Refund Completed" : isCheckedIn ? "Attended & Checked In" : isEventCancelled ? "Event Cancelled" : isCancelled ? "Cancelled" : "Confirmed Pass"}
                                 </span>
 
                                 <span className="text-[10px] font-bold uppercase text-slate-500 bg-slate-100 px-2 py-0.5 rounded">
@@ -2850,6 +2851,17 @@ export default function StudentDashboardPage() {
                                 <p className="text-[11px] text-slate-500 truncate pt-0.5">
                                   Squad: <strong className="text-slate-700">{pass.teamMembers.join(", ")}</strong>
                                 </p>
+                              )}
+
+                              {isCancelled && !isRefunded && (
+                                <div className="mt-2.5 p-3 rounded-2xl bg-rose-50/90 border border-rose-200 text-rose-950 text-xs space-y-1">
+                                  <div className="font-bold text-[11px] text-rose-800 uppercase tracking-wider">
+                                    {isEventCancelled ? "Event Officially Cancelled" : "Pass Cancelled"}
+                                  </div>
+                                  <p className="text-[11px] text-rose-800 leading-relaxed">
+                                    {matchedEvent?.cancellationNotice || pass.cancellationReason || "This event has been cancelled by the Student Representative Council (SRC) administration."}
+                                  </p>
+                                </div>
                               )}
 
                               {isRefunded && (
@@ -3399,6 +3411,7 @@ export default function StudentDashboardPage() {
           <div className="w-full min-w-0">
             {(() => {
               const modalEvent = findMatchingEvent(events, selectedTicket);
+              const isModalEventCancelled = Boolean(modalEvent?.isCancelled || modalEvent?.status === "Cancelled");
               return (
                 <TicketPass
                   registrationId={selectedTicket.id}
@@ -3412,7 +3425,8 @@ export default function StudentDashboardPage() {
                   teamName={selectedTicket.teamName}
                   teamMembers={selectedTicket.teamMembers}
                   ticketCode={selectedTicket.ticketCode}
-                  status={selectedTicket.status}
+                  status={isModalEventCancelled ? "CANCELLED" : selectedTicket.status}
+                  cancellationNotice={modalEvent?.cancellationNotice || selectedTicket.cancellationReason}
                   paymentStatus={selectedTicket.paymentStatus}
                   paymentId={selectedTicket.paymentId}
                   mode="dashboard"

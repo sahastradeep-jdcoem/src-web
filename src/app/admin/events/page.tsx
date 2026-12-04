@@ -61,6 +61,7 @@ import { getStoredClubs } from "@/lib/councilStore";
 import { 
   deleteRegistrationsForEvent, 
   cancelEventRegistrations,
+  restoreEventRegistrations,
   getEventFromFirestore,
   deleteEventPermanentlyFromFirestore,
   deleteActiveCheckoutSessionsForEvent,
@@ -1093,7 +1094,7 @@ export default function AdminEventsPage() {
     }
   };
 
-  const handleUncancelEvent = (evt: EventItem) => {
+  const handleUncancelEvent = async (evt: EventItem) => {
     if (isScopedEventManager && !canUserManageEvent(evt, adminAccess, user?.btId, eventsList)) {
       showNotice("You can only restore events assigned to your club or BT ID.");
       return;
@@ -1119,7 +1120,10 @@ export default function AdminEventsPage() {
 
     setEventsList(updated);
     saveStoredEvents(updated);
-    showNotice(`Restored "${evt.name}" (${restoredStatus}). Event is no longer cancelled.`);
+    const restoredCount = await restoreEventRegistrations(evt.id, evt.slug, evt.name);
+    showNotice(
+      `Restored "${evt.name}" (${restoredStatus}).${restoredCount > 0 ? ` ${restoredCount} pass${restoredCount === 1 ? "" : "es"} restored.` : ""}`
+    );
   };
 
   const showNotice = (msg: string) => {

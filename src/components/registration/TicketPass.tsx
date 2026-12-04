@@ -59,6 +59,7 @@ export interface TicketPassProps {
   parentEventName?: string;
   subEventBadge?: string;
   status?: string;
+  cancellationNotice?: string;
   paymentStatus?: string;
   paymentId?: string;
   mode?: "registration" | "dashboard";
@@ -80,6 +81,7 @@ export function TicketPass({
   parentEventName,
   subEventBadge,
   status = "CONFIRMED",
+  cancellationNotice,
   paymentStatus,
   paymentId,
   mode = "registration",
@@ -168,6 +170,11 @@ export function TicketPass({
                 <span className="text-[10px] sm:text-[11px] font-bold text-rose-800 tracking-wider block uppercase font-mono">
                   {paymentStatus === "REFUNDED" ? "Fee Refunded • Admission Inactivated" : "Accreditation Inactivated"}
                 </span>
+                {cancellationNotice && paymentStatus !== "REFUNDED" && (
+                  <p className="text-[10px] sm:text-xs font-medium text-rose-900 pt-1 leading-snug line-clamp-3">
+                    {cancellationNotice}
+                  </p>
+                )}
               </div>
             </div>
           )}

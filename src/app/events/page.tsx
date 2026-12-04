@@ -199,8 +199,6 @@ export default function EventsPage() {
           Boolean(e?.name && typeof e.name === "string" && e.name.trim().length > 0) &&
           e.isLive !== false &&
           e.status !== "draft" &&
-          !e.isCancelled &&
-          e.status !== "Cancelled" &&
           !isSubEvent(e, eventsList)
       )
       .filter((event) => {

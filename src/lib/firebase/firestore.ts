@@ -1923,6 +1923,88 @@ export async function cancelEventRegistrations(
 }
 
 /**
+ * Restore bulk-cancelled delegate passes when an event is uncancelled.
+ * Only restores passes cancelled by "SRC Council Administration" that have not been refunded.
+ */
+export async function restoreEventRegistrations(
+  eventId: string,
+  eventSlug?: string,
+  eventName?: string
+): Promise<number> {
+  let restoredCount = 0;
+
+  try {
+    if (db && process.env.NEXT_PUBLIC_FIREBASE_API_KEY) {
+      const colRef = collection(db, REGISTRATIONS_COLLECTION);
+      const snapshot = await getDocs(colRef);
+
+      for (const d of snapshot.docs) {
+        const data = d.data();
+        const matchesEvent =
+          (data.eventId && (data.eventId === eventId || (eventSlug && data.eventId === eventSlug))) ||
+          (data.eventSlug && eventSlug && data.eventSlug.toLowerCase().trim() === eventSlug.toLowerCase().trim()) ||
+          (data.eventTitle && eventName && data.eventTitle.toLowerCase().trim() === eventName.toLowerCase().trim()) ||
+          (data.eventName && eventName && data.eventName.toLowerCase().trim() === eventName.toLowerCase().trim());
+
+        if (
+          matchesEvent &&
+          data.status === "CANCELLED" &&
+          data.cancelledBy === "SRC Council Administration" &&
+          !data.refundStatus &&
+          data.paymentStatus !== "REFUNDED"
+        ) {
+          await updateDoc(doc(db, REGISTRATIONS_COLLECTION, d.id), {
+            status: "CONFIRMED",
+            cancellationReason: deleteField(),
+            cancelledAt: deleteField(),
+            cancelledBy: deleteField(),
+          });
+          restoredCount++;
+        }
+      }
+    }
+  } catch (error) {
+    console.warn("Firestore restore error for uncancelled event registrations:", error);
+  }
+
+  if (typeof window !== "undefined") {
+    try {
+      const local = JSON.parse(localStorage.getItem("src_local_registrations") || "[]");
+      const updated = local.map((r: any) => {
+        const matchesEvent =
+          r.id.toLowerCase().includes(eventId.toLowerCase()) ||
+          (r.eventId && (r.eventId === eventId || (eventSlug && r.eventId === eventSlug))) ||
+          (r.eventTitle && eventName && r.eventTitle.toLowerCase().trim() === eventName.toLowerCase().trim()) ||
+          (r.eventTitle && eventName && r.eventTitle.toLowerCase().includes(eventName.toLowerCase())) ||
+          (eventSlug && r.id.toLowerCase().includes(eventSlug.toLowerCase()));
+
+        if (
+          matchesEvent &&
+          r.status === "CANCELLED" &&
+          r.cancelledBy === "SRC Council Administration" &&
+          !r.refundStatus &&
+          r.paymentStatus !== "REFUNDED"
+        ) {
+          const copy = { ...r, status: "CONFIRMED" };
+          delete copy.cancellationReason;
+          delete copy.cancelledAt;
+          delete copy.cancelledBy;
+          return copy;
+        }
+        return r;
+      });
+
+      safeStorageSet("src_local_registrations", updated);
+      window.dispatchEvent(new CustomEvent("src_registrations_updated", { detail: updated }));
+    } catch (e) {
+      console.warn("Local storage update warning during event restore:", e);
+    }
+  }
+
+  return restoredCount;
+}
+
+/**
  * Record a refund for a registration in Firestore and local storage
  */
 export async function updateRegistrationRefundInFirestore(

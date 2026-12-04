@@ -27,14 +27,17 @@ export function EventCard({ event, featuredLayout = false }: EventCardProps) {
     /\b(coming soon|to be announced|tba|to be decided|tbd)\b/i.test(event.date)
   );
   const isUpcoming = effectiveStatus === "Upcoming";
+  const isCancelled = Boolean(event.isCancelled || effectiveStatus === "Cancelled");
   const isCompleted = effectiveStatus === "Completed";
   const isRegistrationClosedStatus = effectiveStatus === "Registration Closed";
   const isDeadlinePassed = isRegistrationDeadlinePassed(event);
-  const isRegistrationOpen = (effectiveStatus === "Registration Open" || isDatesComingSoonOpen) && !isDeadlinePassed && !isCompleted;
-  const isRegistrationClosed = ((effectiveStatus === "Registration Open" || isDatesComingSoonOpen) && isDeadlinePassed) || isCompleted || isRegistrationClosedStatus;
+  const isRegistrationOpen = !isCancelled && (effectiveStatus === "Registration Open" || isDatesComingSoonOpen) && !isDeadlinePassed && !isCompleted;
+  const isRegistrationClosed = isCancelled || ((effectiveStatus === "Registration Open" || isDatesComingSoonOpen) && isDeadlinePassed) || isCompleted || isRegistrationClosedStatus;
   const isInterCollege = !(event.targetAudience === "jdcoem_only" || event.isInterCollege === false);
 
-  const statusVariant = isDatesComingSoonOpen
+  const statusVariant = isCancelled
+    ? "rose"
+    : isDatesComingSoonOpen
     ? "orange"
     : isComingSoon
     ? "warning"
@@ -44,7 +47,9 @@ export function EventCard({ event, featuredLayout = false }: EventCardProps) {
     ? "orange"
     : "slate";
 
-  const statusLabel = isDatesComingSoonOpen
+  const statusLabel = isCancelled
+    ? "Event Cancelled"
+    : isDatesComingSoonOpen
     ? (isDeadlinePassed ? "Registration Closed" : "Dates TBA • Reg Open")
     : isComingSoon
     ? "Coming Soon"
