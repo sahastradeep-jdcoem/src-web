@@ -710,6 +710,9 @@ export async function deleteUserProfileFromFirestore(uid: string): Promise<boole
  * Fetch all registered student users from Firestore
  */
 export async function getAllUsersFromFirestore(): Promise<UserProfile[]> {
+  if (usersMux?.unsubscriber && usersMux.lastEmittedUsers) {
+    return usersMux.lastEmittedUsers;
+  }
   if (db && process.env.NEXT_PUBLIC_FIREBASE_API_KEY) {
     try {
       const usersRef = collection(db, USERS_COLLECTION);
@@ -1229,6 +1232,9 @@ export function isHubRecord(r: any): boolean {
  * Fetch all registrations from Firestore (strictly excluding hub submissions & poll ballots)
  */
 export async function getAllRegistrationsFromFirestore(): Promise<StudentRegistrationRecord[]> {
+  if (registrationsMux?.unsubscriber && registrationsMux.lastEmittedRegs) {
+    return registrationsMux.lastEmittedRegs;
+  }
   if (db && process.env.NEXT_PUBLIC_FIREBASE_API_KEY) {
     try {
       const colRef = collection(db, REGISTRATIONS_COLLECTION);
@@ -2288,6 +2294,11 @@ function ensureSiteContentMuxAttached(docId: string) {
   }
 }
 
+export function hasActiveSiteContentListener(docId: string): boolean {
+  const mux = siteContentMultiplexers.get(docId);
+  return Boolean(mux?.unsubFirestore && mux.lastData !== undefined);
+}
+
 /**
  * Subscribe to real-time changes of site content document with multiplexed single-listener sharing
  */
@@ -2715,6 +2726,9 @@ export async function deleteEventFromFirestore(eventIdOrSlug: string, eventSlug?
  * Filtering tombstones here guarantees zero resurrection from stale snapshots.
  */
 export async function getAllEventsFromFirestore(): Promise<EventItem[]> {
+  if (eventsMux && eventsMux.unsubscribers.length > 0 && eventsMux.lastEmittedEvents) {
+    return eventsMux.lastEmittedEvents;
+  }
   try {
     if (db && process.env.NEXT_PUBLIC_FIREBASE_API_KEY) {
       const mergedMap = new Map<string, EventItem>();
@@ -2792,7 +2806,7 @@ export async function getEventFromFirestore(eventIdOrSlug: string): Promise<Even
 
       // Lookup by slug in the same authoritative /events collection.
       try {
-        const slugQuery = query(collection(db, EVENTS_COLLECTION), where("slug", "==", eventIdOrSlug));
+        const slugQuery = query(collection(db, EVENTS_COLLECTION), where("slug", "==", eventIdOrSlug), limit(1));
         const slugSnap = await getDocs(slugQuery);
         if (!slugSnap.empty) {
           const firstDoc = slugSnap.docs[0];

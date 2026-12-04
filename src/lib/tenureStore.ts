@@ -28,6 +28,8 @@ import {
   isLocalWriteRecent,
   getLastLocalWriteTime,
   compactClubDataset,
+  isSessionSyncFresh,
+  markSessionSynced,
   compactCouncilDataset,
   MAX_SAFE_BASE64_LENGTH
 } from "./dataSyncEngine";
@@ -1192,11 +1194,16 @@ export async function syncTenuresFromFirestore(): Promise<CouncilTenure[]> {
     if (hasPendingWritesFor("council_tenures") || getLastLocalWriteTime("council_tenures") >= requestTime) {
       return getStoredTenures();
     }
+    if (isSessionSyncFresh("council_tenures", 60_000)) {
+      const cached = getStoredTenures();
+      if (cached.length > 0) return cached;
+    }
     const remote = await getSiteContentFromFirestore<CouncilTenure[]>("council_tenures");
     if (hasPendingWritesFor("council_tenures") || getLastLocalWriteTime("council_tenures") >= requestTime) {
       return getStoredTenures();
     }
     if (remote !== null && Array.isArray(remote) && remote.length > 0) {
+      markSessionSynced("council_tenures");
       const filtered = remote.filter((t: CouncilTenure) => t.id !== "tenure-2024-25" && !t.label.includes("2024"));
       const current = getStoredTenures();
       const merged = reconcileArrayDatasets(current, filtered);

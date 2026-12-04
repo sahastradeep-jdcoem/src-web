@@ -17,7 +17,9 @@ import {
   markLocalWrite,
   markLocalDelete,
   getLastLocalWriteTime,
-  purgePendingQueueFor
+  purgePendingQueueFor,
+  isSessionSyncFresh,
+  markSessionSynced
 } from "./dataSyncEngine";
 import { safeStorageSet } from "@/lib/safeStorage";
 
@@ -1367,8 +1369,8 @@ export async function syncEventsFromFirestore(): Promise<EventItem[]> {
       return inFlightSyncEventsPromise;
     }
 
-    // Throttle: If synced within the last 15 seconds and we have stored events, return cached data
-    if (Date.now() - lastSyncEventsTime < 15000) {
+    // Throttle: If synced within the last 60 seconds in this session and we have stored events, return cached data
+    if (Date.now() - lastSyncEventsTime < 60000 || isSessionSyncFresh("events", 60_000)) {
       const stored = getStoredEvents();
       if (stored.length > 0) return stored;
     }
@@ -1377,6 +1379,7 @@ export async function syncEventsFromFirestore(): Promise<EventItem[]> {
       try {
         const remote = await getAllEventsFromFirestore();
         lastSyncEventsTime = Date.now();
+        markSessionSynced("events");
 
         // Verify no local writes occurred while waiting for network response
         if (hasPendingWritesFor("events") || getLastLocalWriteTime("events") >= requestTime) {

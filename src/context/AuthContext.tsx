@@ -41,7 +41,6 @@ import {
 import { resolveCanonicalDepartmentName } from "@/lib/departmentsStore";
 import { 
   getStoredEvents, 
-  syncEventsFromFirestore, 
   subscribeToEvents, 
   hasAnyEventCoordinatorAccess 
 } from "@/lib/eventsStore";
@@ -847,9 +846,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     };
 
     evaluateAccess();
-    syncEventsFromFirestore().then((synced) => {
-      if (Array.isArray(synced)) evaluateAccess(synced);
-    }).catch(() => {});
 
     const unsubEvents = subscribeToEvents((remote) => {
       if (Array.isArray(remote)) evaluateAccess(remote);

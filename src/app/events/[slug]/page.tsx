@@ -43,7 +43,6 @@ import { ScheduleTimeline } from "@/components/events/ScheduleTimeline";
 import { PrizeCard } from "@/components/events/PrizeCard";
 import { EventRulesSection } from "@/components/events/EventRulesSection";
 import { useAuth } from "@/context/AuthContext";
-import { subscribeToEventRegistrationCount } from "@/lib/firebase/firestore";
 import { cn } from "@/lib/utils";
 import { isExternalUser } from "@/lib/usersStore";
 import { toast } from "@/lib/toastStore";
@@ -90,9 +89,7 @@ export default function EventDetailPage() {
       return;
     }
     let isMounted = true;
-    fetch(`/api/events/capacity?slug=${encodeURIComponent(event.slug || "")}&id=${encodeURIComponent(event.id || "")}`, {
-      cache: "no-store",
-    })
+    fetch(`/api/events/capacity?slug=${encodeURIComponent(event.slug || "")}&id=${encodeURIComponent(event.id || "")}`)
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
         if (isMounted && data && typeof data.activeCount === "number") {
@@ -101,10 +98,8 @@ export default function EventDetailPage() {
       })
       .catch(() => {});
 
-    const unsub = subscribeToEventRegistrationCount(event.slug, event.id, setActiveRegCount);
     return () => {
       isMounted = false;
-      unsub();
     };
   }, [event?.slug, event?.id, event?.maxRegistrations]);
 

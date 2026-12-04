@@ -364,10 +364,6 @@ function AdminCertificatesContent() {
     if (!isAuthReady || !isFirebaseAuthenticated || !user?.uid) return;
     let active = true;
 
-    getAllRegistrationsFromFirestore().then((regs) => {
-      if (active && regs) setAllRegistrations(regs as unknown as RegistrationRecord[]);
-    }).catch(() => {});
-
     getCertificateSettings(true).then((settings) => {
       if (active && settings?.defaultSignatories?.length > 0) {
         setSignatories(settings.defaultSignatories);

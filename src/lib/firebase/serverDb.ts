@@ -127,6 +127,17 @@ export async function getDocs(queryRef: any): Promise<ServerQuerySnapshot> {
   return (await ClientFS.getDocs(queryRef)) as unknown as ServerQuerySnapshot;
 }
 
+export async function getCountFromServer(queryRef: any): Promise<{ data: () => { count: number } }> {
+  const adminDb = getAdminDb();
+  if (adminDb && queryRef && typeof queryRef.count === "function") {
+    const snap = await queryRef.count().get();
+    const countVal = Number(snap?.data?.()?.count || 0);
+    return { data: () => ({ count: countVal }) };
+  }
+  const clientSnap = await ClientFS.getCountFromServer(queryRef);
+  return { data: () => ({ count: Number(clientSnap?.data?.()?.count || 0) }) };
+}
+
 export async function setDoc(docRef: any, data: any, options?: { merge?: boolean }) {
   const adminDb = getAdminDb();
   if (adminDb && docRef && typeof docRef.set === "function") {

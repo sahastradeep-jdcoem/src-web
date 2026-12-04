@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { getEventFromFirestore, getAllEventsFromFirestore } from "@/lib/firebase/firestore";
+import { getEventFromFirestore } from "@/lib/firebase/firestore";
 import { EventItem } from "@/types";
 import { DEFAULT_OG_IMAGES, DEFAULT_OG_IMAGE_URL } from "@/data/seoMetadata";
 
@@ -30,10 +30,6 @@ export async function generateMetadata({
 
   try {
     event = await getEventFromFirestore(slug);
-    if (!event) {
-      const all = await getAllEventsFromFirestore();
-      event = all.find((e) => e.slug === slug || e.id === slug) || null;
-    }
   } catch (err) {
     console.warn(`[events/[slug]/layout] Failed to load event for metadata (${slug}):`, err);
   }

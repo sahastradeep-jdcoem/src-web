@@ -125,12 +125,12 @@ export async function POST(req: NextRequest) {
 
           const dupQueries: Promise<any>[] = [];
           if (cleanEmail) {
-            dupQueries.push(getDocs(query(collection(db, "registrations"), where("email", "==", cleanEmail))));
-            dupQueries.push(getDocs(query(collection(db, "registrations"), where("allMemberEmails", "array-contains", cleanEmail))));
+            dupQueries.push(getDocs(query(collection(db, "registrations"), where("email", "==", cleanEmail), limit(10))));
+            dupQueries.push(getDocs(query(collection(db, "registrations"), where("allMemberEmails", "array-contains", cleanEmail), limit(10))));
           }
           if (cleanBt && cleanBt !== "STUDENT") {
-            dupQueries.push(getDocs(query(collection(db, "registrations"), where("btId", "==", cleanBt))));
-            dupQueries.push(getDocs(query(collection(db, "registrations"), where("allMemberBtIds", "array-contains", cleanBt))));
+            dupQueries.push(getDocs(query(collection(db, "registrations"), where("btId", "==", cleanBt), limit(10))));
+            dupQueries.push(getDocs(query(collection(db, "registrations"), where("allMemberBtIds", "array-contains", cleanBt), limit(10))));
           }
 
           const dupSnaps = await Promise.allSettled(dupQueries);
@@ -185,31 +185,67 @@ export async function POST(req: NextRequest) {
         if (typeof canonicalEvent.maxRegistrations === "number" && canonicalEvent.maxRegistrations > 0) {
           try {
             const { db } = await import("@/lib/firebase/config");
-            const { collection, query, where, getDocs, doc, updateDoc } = await import("@/lib/firebase/serverDb");
+            const { collection, query, where, getDocs, getCountFromServer, doc, updateDoc } = await import("@/lib/firebase/serverDb");
             if (db && process.env.NEXT_PUBLIC_FIREBASE_API_KEY) {
               const targetSlug = String(canonicalEvent.slug || "").trim();
               const targetId = String(canonicalEvent.id || eventId || "").trim();
-              const capQueries: Promise<any>[] = [];
-              if (targetSlug) capQueries.push(getDocs(query(collection(db, "registrations"), where("eventSlug", "==", targetSlug))));
-              if (targetId) capQueries.push(getDocs(query(collection(db, "registrations"), where("eventId", "==", targetId))));
 
-              const capSnaps = await Promise.allSettled(capQueries);
-              const seenCapIds = new Set<string>();
               let activeCount = 0;
-              for (const res of capSnaps) {
-                if (res.status === "fulfilled" && res.value?.docs) {
-                  for (const d of res.value.docs) {
-                    if (seenCapIds.has(d.id)) continue;
-                    seenCapIds.add(d.id);
-                    const data = d.data();
-                    const idLower = String(d.id || "").toLowerCase();
-                    if (
-                      data?.status !== "CANCELLED" &&
-                      data?.paymentStatus !== "FAILED" &&
-                      !idLower.startsWith("hub-") &&
-                      !data?.isTestPass
-                    ) {
-                      activeCount++;
+              let needsExactScan = false;
+              try {
+                const countQueries: Promise<number>[] = [];
+                if (targetSlug) {
+                  countQueries.push(
+                    getCountFromServer(query(collection(db, "registrations"), where("eventSlug", "==", targetSlug)))
+                      .then((s) => Number(s.data().count || 0))
+                      .catch(() => -1)
+                  );
+                }
+                if (targetId && targetId !== targetSlug) {
+                  countQueries.push(
+                    getCountFromServer(query(collection(db, "registrations"), where("eventId", "==", targetId)))
+                      .then((s) => Number(s.data().count || 0))
+                      .catch(() => -1)
+                  );
+                }
+                const counts = await Promise.all(countQueries);
+                if (counts.some((c) => c < 0)) {
+                  needsExactScan = true;
+                } else {
+                  const upperBound = counts.reduce((m, c) => Math.max(m, c), 0);
+                  if (upperBound < canonicalEvent.maxRegistrations) {
+                    activeCount = upperBound;
+                  } else {
+                    needsExactScan = true;
+                  }
+                }
+              } catch {
+                needsExactScan = true;
+              }
+
+              if (needsExactScan) {
+                const capQueries: Promise<any>[] = [];
+                if (targetSlug) capQueries.push(getDocs(query(collection(db, "registrations"), where("eventSlug", "==", targetSlug))));
+                if (targetId && targetId !== targetSlug) capQueries.push(getDocs(query(collection(db, "registrations"), where("eventId", "==", targetId))));
+
+                const capSnaps = await Promise.allSettled(capQueries);
+                const seenCapIds = new Set<string>();
+                activeCount = 0;
+                for (const res of capSnaps) {
+                  if (res.status === "fulfilled" && res.value?.docs) {
+                    for (const d of res.value.docs) {
+                      if (seenCapIds.has(d.id)) continue;
+                      seenCapIds.add(d.id);
+                      const data = d.data();
+                      const idLower = String(d.id || "").toLowerCase();
+                      if (
+                        data?.status !== "CANCELLED" &&
+                        data?.paymentStatus !== "FAILED" &&
+                        !idLower.startsWith("hub-") &&
+                        !data?.isTestPass
+                      ) {
+                        activeCount++;
+                      }
                     }
                   }
                 }

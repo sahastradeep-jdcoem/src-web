@@ -367,6 +367,43 @@ export function hasPendingWritesFor(docId: string): boolean {
   return queue.some((item) => item.docId === docId);
 }
 
+const sessionSyncTimestamps = new Map<string, number>();
+
+/**
+ * Returns true if `docId` was already synced in the current browser session within `ttlMs`
+ * and has no pending local writes. Prevents redundant Firestore reads across route transitions.
+ */
+export function isSessionSyncFresh(docId: string, ttlMs = 60_000): boolean {
+  if (typeof window === "undefined") return false;
+  if (hasPendingWritesFor(docId)) return false;
+  const now = Date.now();
+  const memTime = sessionSyncTimestamps.get(docId) || 0;
+  if (memTime && now - memTime < ttlMs) return true;
+  try {
+    const raw = sessionStorage.getItem(`src_sync_ts_${docId}`);
+    if (raw) {
+      const ts = parseInt(raw, 10) || 0;
+      if (ts && now - ts < ttlMs) {
+        sessionSyncTimestamps.set(docId, ts);
+        return true;
+      }
+    }
+  } catch {}
+  return false;
+}
+
+/**
+ * Records that `docId` was freshly synced from Firestore in this browser session.
+ */
+export function markSessionSynced(docId: string): void {
+  const now = Date.now();
+  sessionSyncTimestamps.set(docId, now);
+  if (typeof window === "undefined") return;
+  try {
+    sessionStorage.setItem(`src_sync_ts_${docId}`, String(now));
+  } catch {}
+}
+
 export interface RollingSnapshot {
   id: string;
   timestamp: string;

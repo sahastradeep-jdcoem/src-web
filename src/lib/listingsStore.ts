@@ -7,7 +7,7 @@ import {
   saveUserProfileToFirestore,
   cleanUndefined
 } from "./firebase/firestore";
-import { enqueueCloudWrite } from "./dataSyncEngine";
+import { enqueueCloudWrite, isSessionSyncFresh, markSessionSynced } from "./dataSyncEngine";
 import { db, auth } from "./firebase/config";
 import { onAuthStateChanged } from "firebase/auth";
 import { 
@@ -123,8 +123,13 @@ export async function saveStoredListings(listings: ListingItem[]): Promise<void>
 
 export async function syncListingsFromFirestore(): Promise<ListingItem[] | null> {
   try {
+    if (isSessionSyncFresh("listings", 60_000)) {
+      const cached = getStoredListings();
+      if (cached.length > 0) return cached;
+    }
     const remote = await getSiteContentFromFirestore<ListingItem[]>("listings");
     if (remote && Array.isArray(remote)) {
+      markSessionSynced("listings");
       // Purge any legacy hardcoded mock or deleted items if found in cloud
       let cleanRemote = remote.filter((l) => !MOCK_LISTING_IDS.has(l.id) && !MOCK_LISTING_IDS.has(l.slug));
 

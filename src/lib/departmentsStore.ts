@@ -6,7 +6,7 @@ import {
   subscribeToSiteContent,
   getAllUsersFromFirestore
 } from "./firebase/firestore";
-import { enqueueCloudWrite } from "./dataSyncEngine";
+import { enqueueCloudWrite, isSessionSyncFresh, markSessionSynced } from "./dataSyncEngine";
 import { db } from "./firebase/config";
 import { doc, setDoc, updateDoc, collection, getDocs } from "firebase/firestore";
 import { getStoredUsers, USERS_STORAGE_KEY } from "./usersStore";
@@ -91,8 +91,13 @@ export async function saveStoredDepartments(departments: string[]): Promise<void
 
 export async function syncDepartmentsFromFirestore(): Promise<string[]> {
   try {
+    if (isSessionSyncFresh("departments", 60_000)) {
+      const cached = getStoredDepartments();
+      if (cached.length > 0) return cached;
+    }
     const remote = await getSiteContentFromFirestore<string[]>("departments");
     if (remote !== null && Array.isArray(remote) && remote.length > 0) {
+      markSessionSynced("departments");
       if (typeof window !== "undefined") {
         try { localStorage.setItem("src_departments", JSON.stringify(remote)); } catch {}
         window.dispatchEvent(new CustomEvent("src_departments_updated", { detail: remote }));

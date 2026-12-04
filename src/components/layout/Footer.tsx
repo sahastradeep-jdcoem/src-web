@@ -11,7 +11,7 @@ import {
   MapPin, 
   ChevronRight
 } from "lucide-react";
-import { getCurrentTenure, subscribeToTenures, syncTenuresFromFirestore } from "@/lib/tenureStore";
+import { getCurrentTenure, subscribeToTenures } from "@/lib/tenureStore";
 
 function YoutubeIcon({ className = "w-4 h-4" }: { className?: string }) {
   return (
@@ -43,10 +43,6 @@ export default function Footer() {
     };
 
     updateLabel();
-
-    syncTenuresFromFirestore()
-      .then(() => updateLabel())
-      .catch(() => {});
 
     const unsubscribe = subscribeToTenures(() => updateLabel());
 

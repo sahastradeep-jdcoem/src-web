@@ -8,7 +8,7 @@ import { WhatsAppJoinCard } from "@/components/forms/WhatsAppJoinCard";
 import { Button } from "@/components/ui/Button";
 import { Badge } from "@/components/ui/Badge";
 import { Modal } from "@/components/ui/Modal";
-import { saveRegistrationToFirestore, checkExistingStudentRegistration, subscribeToEventRegistrationCount, getEventActiveRegistrationCount, StudentRegistrationRecord } from "@/lib/firebase/firestore";
+import { saveRegistrationToFirestore, checkExistingStudentRegistration, getEventActiveRegistrationCount, StudentRegistrationRecord } from "@/lib/firebase/firestore";
 import { db } from "@/lib/firebase/config";
 import { doc, onSnapshot, setDoc } from "firebase/firestore";
 import { useAuth } from "@/context/AuthContext";
@@ -289,7 +289,18 @@ export function RegistrationWizard({ event }: RegistrationWizardProps) {
       setActiveRegCount(undefined);
       return;
     }
-    return subscribeToEventRegistrationCount(event.slug, event.id, setActiveRegCount);
+    let isMounted = true;
+    fetch(`/api/events/capacity?slug=${encodeURIComponent(event.slug || "")}&id=${encodeURIComponent(event.id || "")}`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (isMounted && data && typeof data.activeCount === "number") {
+          setActiveRegCount(data.activeCount);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      isMounted = false;
+    };
   }, [event?.slug, event?.id, event?.maxRegistrations]);
   const [paymentConfig, setPaymentConfig] = useState<PaymentConfig>(() => getStoredPaymentConfig());
   const [customAnswers, setCustomAnswers] = useState<Record<string, any>>({});
@@ -1600,7 +1611,7 @@ export function RegistrationWizard({ event }: RegistrationWizardProps) {
     if (typeof event.maxRegistrations === "number" && event.maxRegistrations > 0) {
       try {
         const capRes = await fetch(
-          `/api/events/capacity?slug=${encodeURIComponent(event.slug || "")}&id=${encodeURIComponent(event.id || "")}`,
+          `/api/events/capacity?slug=${encodeURIComponent(event.slug || "")}&id=${encodeURIComponent(event.id || "")}&refresh=1`,
           { cache: "no-store" }
         );
         if (capRes.ok) {

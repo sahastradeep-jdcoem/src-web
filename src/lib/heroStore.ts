@@ -5,7 +5,7 @@ import {
   cleanUndefined,
   saveSiteContentToFirestore
 } from "./firebase/firestore";
-import { enqueueCloudWrite, hasPendingWritesFor } from "./dataSyncEngine";
+import { enqueueCloudWrite, hasPendingWritesFor, isSessionSyncFresh, markSessionSynced } from "./dataSyncEngine";
 
 const HERO_STORAGE_KEY = "src_hero_settings";
 const PRESETS_STORAGE_KEY = "src_hero_presets";
@@ -50,8 +50,12 @@ export async function saveStoredHeroSettings(settings: HeroSettings): Promise<vo
 
 export async function syncHeroSettingsFromFirestore(): Promise<HeroSettings> {
   try {
+    if (isSessionSyncFresh("hero_settings", 60_000)) {
+      return getStoredHeroSettings();
+    }
     const remote = await getSiteContentFromFirestore<HeroSettings>("hero_settings");
     if (remote) {
+      markSessionSynced("hero_settings");
       const merged = { ...DEFAULT_HERO_SETTINGS, ...remote };
       if (typeof window !== "undefined") {
         localStorage.setItem(HERO_STORAGE_KEY, JSON.stringify(merged));

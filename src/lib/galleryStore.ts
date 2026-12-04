@@ -6,7 +6,7 @@ import {
   cleanUndefined,
   saveSiteContentToFirestore
 } from "./firebase/firestore";
-import { enqueueCloudWrite, hasPendingWritesFor, reconcileArrayDatasets } from "./dataSyncEngine";
+import { enqueueCloudWrite, hasPendingWritesFor, reconcileArrayDatasets, isSessionSyncFresh, markSessionSynced } from "./dataSyncEngine";
 
 const GALLERY_STORAGE_KEY = "src_gallery_photos";
 
@@ -51,8 +51,13 @@ export async function saveStoredGalleryPhotos(photos: GalleryPhoto[]): Promise<v
 
 export async function syncGalleryFromFirestore(): Promise<GalleryPhoto[]> {
   try {
+    if (isSessionSyncFresh("gallery_photos", 60_000)) {
+      const cached = getStoredGalleryPhotos();
+      if (cached.length > 0) return cached;
+    }
     const remote = await getSiteContentFromFirestore<GalleryPhoto[]>("gallery_photos");
     if (remote !== null && Array.isArray(remote)) {
+      markSessionSynced("gallery_photos");
       // Remote Firestore state is strictly authoritative for items & deletions (Directive #9)
       const current = getStoredGalleryPhotos();
       const merged = reconcileArrayDatasets(current, remote);

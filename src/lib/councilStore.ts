@@ -22,7 +22,9 @@ import {
   compactPillarsDataset,
   markLocalWrite,
   getLastLocalWriteTime,
-  isLocalWriteRecent
+  isLocalWriteRecent,
+  isSessionSyncFresh,
+  markSessionSynced
 } from "./dataSyncEngine";
 import { formatLinkedinUrl } from "@/lib/utils";
 
@@ -823,12 +825,17 @@ export async function syncCouncilMembersFromFirestore(): Promise<TeamMember[]> {
     if (hasPendingWritesFor("council_team") || getLastLocalWriteTime("council_team") >= requestTime) {
       return getStoredCouncilMembers();
     }
+    if (isSessionSyncFresh("council_team", 60_000)) {
+      const cached = getStoredCouncilMembers();
+      if (cached.length > 0) return cached;
+    }
     const remote = await getSiteContentFromFirestore<TeamMember[]>("council_team");
     // Verify no local writes occurred while waiting for network response
     if (hasPendingWritesFor("council_team") || getLastLocalWriteTime("council_team") >= requestTime) {
       return getStoredCouncilMembers();
     }
     if (remote !== null && Array.isArray(remote)) {
+      markSessionSynced("council_team");
       const current = getStoredCouncilMembers();
       let merged = deduplicateTeamMembers(stripCategoryAndLevel(reconcileArrayDatasets(current, remote)));
       const { repaired, members } = repairCouncilSwapIfNeeded(merged);
@@ -908,11 +915,16 @@ export async function syncHostingCommitteeFromFirestore(): Promise<TeamMember[]>
     if (hasPendingWritesFor("hosting_committee") || getLastLocalWriteTime("hosting_committee") >= requestTime) {
       return getStoredHostingCommittee();
     }
+    if (isSessionSyncFresh("hosting_committee", 60_000)) {
+      const cached = getStoredHostingCommittee();
+      if (cached.length > 0) return cached;
+    }
     const remote = await getSiteContentFromFirestore<TeamMember[]>("hosting_committee");
     if (hasPendingWritesFor("hosting_committee") || getLastLocalWriteTime("hosting_committee") >= requestTime) {
       return getStoredHostingCommittee();
     }
     if (remote !== null && Array.isArray(remote) && remote.length > 0) {
+      markSessionSynced("hosting_committee");
       const current = getStoredHostingCommittee();
       const merged = stripCategoryAndLevel(reconcileArrayDatasets(current, remote));
       if (typeof window !== "undefined") {
@@ -981,8 +993,13 @@ export function saveStoredSpokespersons(members: TeamMember[]): void {
 export async function syncSpokespersonsFromFirestore(): Promise<TeamMember[]> {
   try {
     if (hasPendingWritesFor("spokespersons")) return getStoredSpokespersons();
+    if (isSessionSyncFresh("spokespersons", 60_000)) {
+      const cached = getStoredSpokespersons();
+      if (cached.length > 0) return cached;
+    }
     const remote = await getSiteContentFromFirestore<TeamMember[]>("spokespersons");
     if (remote !== null && Array.isArray(remote) && remote.length > 0) {
+      markSessionSynced("spokespersons");
       const cleaned = stripCategoryAndLevel(remote);
       if (typeof window !== "undefined") {
         localStorage.setItem("src_spokespersons", JSON.stringify(cleaned));
@@ -1264,11 +1281,16 @@ export async function syncClubsFromFirestore(): Promise<ClubItem[]> {
     if (hasPendingWritesFor("clubs") || getLastLocalWriteTime("clubs") >= requestTime || isLocalWriteRecent("clubs", 5000)) {
       return getStoredClubs();
     }
+    if (isSessionSyncFresh("clubs", 60_000)) {
+      const cached = getStoredClubs();
+      if (cached.length > 0) return cached;
+    }
     const remote = await getSiteContentFromFirestore<ClubItem[]>("clubs");
     if (hasPendingWritesFor("clubs") || getLastLocalWriteTime("clubs") >= requestTime || isLocalWriteRecent("clubs", 5000)) {
       return getStoredClubs();
     }
     if (remote !== null && Array.isArray(remote) && remote.length > 0) {
+      markSessionSynced("clubs");
       const current = getStoredClubs();
       const merged = reconcileArrayDatasets(current, remote);
 

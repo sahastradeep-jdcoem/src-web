@@ -29,7 +29,7 @@ import { useAuth } from "@/context/AuthContext";
 import { cn } from "@/lib/utils";
 import { isExternalUser } from "@/lib/usersStore";
 import { validateStudentBtId } from "@/lib/departmentsStore";
-import { checkExistingStudentRegistration, StudentRegistrationRecord, subscribeToEventRegistrationCount } from "@/lib/firebase/firestore";
+import { checkExistingStudentRegistration, StudentRegistrationRecord } from "@/lib/firebase/firestore";
 
 export default function EventRegisterPage() {
   const router = useRouter();
@@ -52,9 +52,7 @@ export default function EventRegisterPage() {
     }
     const targetEvent = selectedSubEvent || event;
     let isMounted = true;
-    fetch(`/api/events/capacity?slug=${encodeURIComponent(targetEvent.slug || "")}&id=${encodeURIComponent(targetEvent.id || "")}`, {
-      cache: "no-store",
-    })
+    fetch(`/api/events/capacity?slug=${encodeURIComponent(targetEvent.slug || "")}&id=${encodeURIComponent(targetEvent.id || "")}`)
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
         if (isMounted && data && typeof data.activeCount === "number") {
@@ -63,10 +61,8 @@ export default function EventRegisterPage() {
       })
       .catch(() => {});
 
-    const unsub = subscribeToEventRegistrationCount(targetEvent.slug, targetEvent.id, setActiveRegCount);
     return () => {
       isMounted = false;
-      unsub();
     };
   }, [event, selectedSubEvent]);
 

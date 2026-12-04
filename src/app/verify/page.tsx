@@ -17,11 +17,12 @@ import {
   Lock
 } from "lucide-react";
 import { 
-  getAllRegistrationsFromFirestore, 
   isTestPassRecord, 
   isHubRecord, 
   StudentRegistrationRecord 
 } from "@/lib/firebase/firestore";
+import { db } from "@/lib/firebase/config";
+import { collection, query, where, limit, getDocs, getCountFromServer } from "firebase/firestore";
 import { useAuth } from "@/context/AuthContext";
 import { Badge } from "@/components/ui/Badge";
 import { EventItem } from "@/types";
@@ -64,35 +65,64 @@ export default function GateScannerHubPage() {
   }, []);
 
   useEffect(() => {
+    if (!isAdmin && gatekeeperEvents.length === 0) {
+      setIsLoading(false);
+      return;
+    }
+
+    let isCurrent = true;
     const loadStats = async () => {
       try {
-        const rawLocal = JSON.parse(localStorage.getItem("src_local_registrations") || "[]");
-        const local = Array.isArray(rawLocal) 
-          ? rawLocal.filter((r: any) => !isTestPassRecord(r) && !isHubRecord(r) && !r?.id?.startsWith("hub_") && !r?.customAnswers?.isHubBallot && !r?.customAnswers?.isHubSubmission && !r?.eventTitle?.startsWith("[HUB]")) 
-          : [];
-        const cloud = await getAllRegistrationsFromFirestore();
-        const all: StudentRegistrationRecord[] = cloud && cloud.length > 0 ? cloud : local;
+        if (!db || !process.env.NEXT_PUBLIC_FIREBASE_API_KEY) {
+          const rawLocal = JSON.parse(localStorage.getItem("src_local_registrations") || "[]");
+          const local = Array.isArray(rawLocal)
+            ? rawLocal.filter((r: any) => !isTestPassRecord(r) && !isHubRecord(r))
+            : [];
+          const checkedInCount = local.filter((r: any) => r.status === "CHECKED_IN").length;
+          if (isCurrent) {
+            setStats({
+              total: local.length,
+              checkedIn: checkedInCount,
+              pending: Math.max(0, local.length - checkedInCount),
+            });
+            setRecentCheckedIn(local.filter((r: any) => r.status === "CHECKED_IN").slice(0, 5));
+          }
+          return;
+        }
 
-        const checkedInCount = all.filter((r) => r.status === "CHECKED_IN").length;
-        setStats({
-          total: all.length,
-          checkedIn: checkedInCount,
-          pending: Math.max(0, all.length - checkedInCount),
-        });
+        const regsCol = collection(db, "registrations");
+        const [totalSnap, checkedInSnap, recentSnap] = await Promise.all([
+          getCountFromServer(regsCol),
+          getCountFromServer(query(regsCol, where("status", "==", "CHECKED_IN"))),
+          getDocs(query(regsCol, where("status", "==", "CHECKED_IN"), limit(5))),
+        ]);
 
-        const recent = all
-          .filter((r) => r.status === "CHECKED_IN")
-          .slice(0, 5);
-        setRecentCheckedIn(recent);
+        const total = Number(totalSnap.data().count || 0);
+        const checkedIn = Number(checkedInSnap.data().count || 0);
+        const recent = recentSnap.docs
+          .map((d) => ({ id: d.id, ...d.data() } as StudentRegistrationRecord))
+          .filter((r) => !isTestPassRecord(r) && !isHubRecord(r));
+
+        if (isCurrent) {
+          setStats({
+            total,
+            checkedIn,
+            pending: Math.max(0, total - checkedIn),
+          });
+          setRecentCheckedIn(recent);
+        }
       } catch (e) {
         console.warn("Could not load registration stats", e);
       } finally {
-        setIsLoading(false);
+        if (isCurrent) setIsLoading(false);
       }
     };
 
     loadStats();
-  }, []);
+    return () => {
+      isCurrent = false;
+    };
+  }, [isAdmin, gatekeeperEvents.length]);
 
   const handleLookup = (e: React.FormEvent) => {
     e.preventDefault();
