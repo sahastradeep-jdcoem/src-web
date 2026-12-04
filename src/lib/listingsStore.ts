@@ -1001,3 +1001,201 @@ export function deleteStoredListingResponse(responseId: string, _listingId: stri
   }
 }
 
+function matchesListingRef(
+  recordListingId: string | undefined,
+  recordListingSlug: string | undefined,
+  targetId: string,
+  targetSlug?: string
+): boolean {
+  if (targetId && recordListingId === targetId) return true;
+  if (targetSlug && recordListingSlug && recordListingSlug === targetSlug) return true;
+  if (targetSlug && recordListingId === targetSlug) return true;
+  return false;
+}
+
+/**
+ * Permanently deletes a Hub listing and cascades deletion to all associated
+ * responses, poll ballots, and legacy Firestore mirrors.
+ */
+export async function deleteListingPermanentlyFromFirestore(
+  listing: ListingItem,
+  remainingListings: ListingItem[]
+): Promise<void> {
+  // 1. Persist updated listings array (removes listing from localStorage + /site_content/listings)
+  await saveStoredListings(remainingListings);
+
+  // 2. Remove matching responses from local cache & notify listeners
+  const currentResponses = getStoredListingResponses();
+  const filteredResponses = currentResponses.filter(
+    (r) => !matchesListingRef(r.listingId, r.listingSlug, listing.id, listing.slug)
+  );
+  if (typeof window !== "undefined") {
+    try {
+      localStorage.setItem(RESPONSES_STORAGE_KEY, JSON.stringify(filteredResponses));
+    } catch {}
+    try {
+      window.dispatchEvent(
+        new CustomEvent("src_listing_responses_updated", { detail: filteredResponses })
+      );
+    } catch {}
+  }
+
+  const firestoreDb = db;
+  if (!firestoreDb || !process.env.NEXT_PUBLIC_FIREBASE_API_KEY) return;
+
+  // 3. Delete all /hub_responses documents for this listing (by listingId and listingSlug)
+  const deletedDocIds = new Set<string>();
+  const hubQueries = [
+    query(collection(firestoreDb, HUB_RESPONSES_COLLECTION), where("listingId", "==", listing.id)),
+  ];
+  if (listing.slug) {
+    hubQueries.push(
+      query(collection(firestoreDb, HUB_RESPONSES_COLLECTION), where("listingSlug", "==", listing.slug))
+    );
+  }
+  for (const q of hubQueries) {
+    try {
+      const snap = await getDocs(q);
+      for (const d of snap.docs) {
+        if (!deletedDocIds.has(d.id)) {
+          deletedDocIds.add(d.id);
+          await deleteDoc(doc(firestoreDb, HUB_RESPONSES_COLLECTION, d.id)).catch(() => {});
+        }
+      }
+    } catch (err) {
+      console.warn("Notice cascade-deleting hub_responses:", err);
+    }
+  }
+
+  // 4. Clean up legacy /site_content/responses_<id> & /site_content/listing_responses
+  deleteDoc(doc(firestoreDb, "site_content", `responses_${listing.id}`)).catch(() => {});
+  try {
+    const legacyList = await getSiteContentFromFirestore<ListingResponseRecord[]>("listing_responses");
+    if (Array.isArray(legacyList)) {
+      const cleanedLegacy = legacyList.filter(
+        (r) => !matchesListingRef(r.listingId, r.listingSlug, listing.id, listing.slug)
+      );
+      if (cleanedLegacy.length !== legacyList.length) {
+        await saveSiteContentToFirestore("listing_responses", cleanedLegacy);
+      }
+    }
+  } catch {}
+
+  // 5. Clean up any legacy hub_sub_* / hub_poll_* docs in /registrations
+  try {
+    const legacyRegsQuery = query(
+      collection(firestoreDb, "registrations"),
+      where(documentId(), ">=", "hub_"),
+      where(documentId(), "<=", "hub_\uf8ff")
+    );
+    const regSnap = await getDocs(legacyRegsQuery);
+    for (const d of regSnap.docs) {
+      const data = d.data();
+      const recId = data?.customAnswers?.listingId || data?.eventId;
+      const recSlug = data?.customAnswers?.listingSlug;
+      if (matchesListingRef(recId, recSlug, listing.id, listing.slug)) {
+        await deleteDoc(doc(firestoreDb, "registrations", d.id)).catch(() => {});
+      }
+    }
+  } catch (err) {
+    console.warn("Notice cascade-deleting legacy hub registrations:", err);
+  }
+}
+
+/**
+ * Scans Firestore for orphaned Hub responses/ballots whose parent listing no longer exists
+ * and deletes them from /hub_responses, /registrations (legacy), and /site_content/listing_responses.
+ */
+export async function purgeOrphanedListingDataFromFirestore(
+  activeListings: ListingItem[]
+): Promise<{
+  deletedHubResponses: number;
+  deletedLegacyRegs: number;
+  deletedLegacySiteContent: number;
+}> {
+  const activeIds = new Set(activeListings.map((l) => l.id).filter(Boolean));
+  const activeSlugs = new Set(activeListings.map((l) => l.slug).filter(Boolean));
+
+  const isOrphaned = (listingId?: string, listingSlug?: string) => {
+    if (listingId && activeIds.has(listingId)) return false;
+    if (listingSlug && activeSlugs.has(listingSlug)) return false;
+    if (listingId && activeSlugs.has(listingId)) return false;
+    return true;
+  };
+
+  let deletedHubResponses = 0;
+  let deletedLegacyRegs = 0;
+  let deletedLegacySiteContent = 0;
+
+  // 1. Clean localStorage cache
+  const currentLocal = getStoredListingResponses();
+  const keptLocal = currentLocal.filter((r) => !isOrphaned(r.listingId, r.listingSlug));
+  if (typeof window !== "undefined" && keptLocal.length !== currentLocal.length) {
+    try {
+      localStorage.setItem(RESPONSES_STORAGE_KEY, JSON.stringify(keptLocal));
+    } catch {}
+    try {
+      window.dispatchEvent(
+        new CustomEvent("src_listing_responses_updated", { detail: keptLocal })
+      );
+    } catch {}
+  }
+
+  const firestoreDb = db;
+  if (!firestoreDb || !process.env.NEXT_PUBLIC_FIREBASE_API_KEY) {
+    return { deletedHubResponses, deletedLegacyRegs, deletedLegacySiteContent };
+  }
+
+  // 2. Purge orphaned /hub_responses docs
+  try {
+    const snap = await getDocs(collection(firestoreDb, HUB_RESPONSES_COLLECTION));
+    for (const d of snap.docs) {
+      const data = d.data() as ListingResponseRecord;
+      if (isOrphaned(data?.listingId, data?.listingSlug)) {
+        await deleteDoc(doc(firestoreDb, HUB_RESPONSES_COLLECTION, d.id));
+        deletedHubResponses++;
+      }
+    }
+  } catch (err) {
+    console.warn("Notice purging orphaned hub_responses:", err);
+  }
+
+  // 3. Purge orphaned legacy /registrations hub_* docs
+  try {
+    const legacyRegsQuery = query(
+      collection(firestoreDb, "registrations"),
+      where(documentId(), ">=", "hub_"),
+      where(documentId(), "<=", "hub_\uf8ff")
+    );
+    const regSnap = await getDocs(legacyRegsQuery);
+    for (const d of regSnap.docs) {
+      const data = d.data();
+      const recId = data?.customAnswers?.listingId || data?.eventId;
+      const recSlug = data?.customAnswers?.listingSlug;
+      if (isOrphaned(recId, recSlug)) {
+        await deleteDoc(doc(firestoreDb, "registrations", d.id));
+        deletedLegacyRegs++;
+      }
+    }
+  } catch (err) {
+    console.warn("Notice purging orphaned legacy hub registrations:", err);
+  }
+
+  // 4. Purge orphaned entries in /site_content/listing_responses
+  try {
+    const legacyList = await getSiteContentFromFirestore<ListingResponseRecord[]>("listing_responses");
+    if (Array.isArray(legacyList)) {
+      const cleaned = legacyList.filter((r) => !isOrphaned(r.listingId, r.listingSlug));
+      const diff = legacyList.length - cleaned.length;
+      if (diff > 0) {
+        await saveSiteContentToFirestore("listing_responses", cleaned);
+        deletedLegacySiteContent = diff;
+      }
+    }
+  } catch (err) {
+    console.warn("Notice purging orphaned legacy listing_responses:", err);
+  }
+
+  return { deletedHubResponses, deletedLegacyRegs, deletedLegacySiteContent };
+}
+
