@@ -2861,7 +2861,7 @@ export default function StudentDashboardPage() {
                                   <p className="text-[11px] text-rose-800 leading-relaxed">
                                     {(Boolean(matchedEvent?.isPaid) || pass.paymentStatus === "PAID" || (typeof pass.amountPaid === "number" && pass.amountPaid > 0))
                                       ? "This event has been cancelled by the SRC JDCOEM administration. Refund will be granted Soon!"
-                                      : (matchedEvent?.cancellationNotice || pass.cancellationReason || "This event has been cancelled by the SRC JDCOEM administration.")}
+                                      : "This event has been cancelled by the SRC JDCOEM administration."}
                                   </p>
                                 </div>
                               )}
