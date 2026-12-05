@@ -650,13 +650,6 @@ export default function ListingDetailPage() {
                   <span className="text-[10px] font-extrabold uppercase tracking-widest px-3 py-1 rounded-full bg-[#E78023] text-white">
                     {listing.type === "application" || listing.type === "forms" ? "FORMS" : listing.type.toUpperCase()}
                   </span>
-                  <span className={cn(
-                    "text-[10px] font-extrabold uppercase tracking-widest px-3 py-1 rounded-full text-white inline-flex items-center gap-1",
-                    isJdcoemOnly ? "bg-amber-600/90" : "bg-emerald-600/90"
-                  )}>
-                    {isJdcoemOnly ? <GraduationCap className="w-3 h-3" /> : <Globe className="w-3 h-3" />}
-                    <span>{isJdcoemOnly ? "JDCOEM Only" : "Inter-College"}</span>
-                  </span>
                   {(listing.status === "closed" || listing.isAcceptingResponses === false) && (
                     <span className="text-[10px] font-extrabold uppercase tracking-widest px-3 py-1 rounded-full bg-rose-600 text-white inline-flex items-center gap-1 shadow-xs">
                       <Lock className="w-3 h-3" />
@@ -674,13 +667,6 @@ export default function ListingDetailPage() {
               <div className="flex flex-wrap items-center gap-2">
                 <span className="text-[10px] font-extrabold uppercase tracking-widest px-3 py-1 rounded-full bg-[#E78023] text-white">
                   {listing.type === "application" || listing.type === "forms" ? "FORMS" : listing.type.toUpperCase()}
-                </span>
-                <span className={cn(
-                  "text-[10px] font-extrabold uppercase tracking-widest px-3 py-1 rounded-full text-white inline-flex items-center gap-1",
-                  isJdcoemOnly ? "bg-amber-600" : "bg-emerald-600"
-                )}>
-                  {isJdcoemOnly ? <GraduationCap className="w-3 h-3" /> : <Globe className="w-3 h-3" />}
-                  <span>{isJdcoemOnly ? "JDCOEM Only" : "Inter-College"}</span>
                 </span>
                 {(listing.status === "closed" || listing.isAcceptingResponses === false) && (
                   <span className="text-[10px] font-extrabold uppercase tracking-widest px-3 py-1 rounded-full bg-rose-600 text-white inline-flex items-center gap-1 shadow-xs">
@@ -711,15 +697,6 @@ export default function ListingDetailPage() {
                     <span>Accepting Responses</span>
                   </span>
                 )}
-                <span className={cn(
-                  "inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold border",
-                  isJdcoemOnly
-                    ? "bg-amber-50 text-amber-800 border-amber-200"
-                    : "bg-emerald-50 text-emerald-800 border-emerald-200"
-                )}>
-                  {isJdcoemOnly ? <GraduationCap className="w-3.5 h-3.5 text-amber-600" /> : <Globe className="w-3.5 h-3.5 text-emerald-600" />}
-                  <span>{isJdcoemOnly ? "JDCOEM Students Only" : "Open Inter-College"}</span>
-                </span>
                 <span className="flex items-center gap-1.5 text-slate-700 bg-slate-50 px-3 py-1 rounded-full border border-slate-200">
                   <Building className="w-4 h-4 text-[#17458F]" />
                   <span>Organized by {listing.organizer}</span>

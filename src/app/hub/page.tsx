@@ -410,14 +410,6 @@ export default function StudentHubPage() {
                       <span className="text-[10px] font-extrabold uppercase tracking-widest px-3 py-1 rounded-full bg-[#17458F] text-white">
                         {item.type === "application" || item.type === "forms" ? "FORMS" : item.type.toUpperCase()}
                       </span>
-                      <span className={cn(
-                        "text-[10px] font-extrabold uppercase tracking-wider px-2.5 py-0.5 rounded-full border",
-                        (item.targetAudience === "jdcoem_only" || item.isInterCollege === false)
-                          ? "bg-amber-50 text-amber-800 border-amber-200"
-                          : "bg-emerald-50 text-emerald-800 border-emerald-200"
-                      )}>
-                        {(item.targetAudience === "jdcoem_only" || item.isInterCollege === false) ? "🎓 JDCOEM Only" : "🌐 Inter-College"}
-                      </span>
                       {(item.status === "closed" || item.isAcceptingResponses === false) && (
                         <span className="text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-full border bg-rose-50 text-rose-700 border-rose-200">
                           Closed
