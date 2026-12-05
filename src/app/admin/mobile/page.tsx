@@ -205,7 +205,7 @@ export default function MobileAdminDashboardPage() {
 
   return (
     <MobileAdminShell
-      title="Mobile Admin"
+      title="Admin Console"
       subtitle={
         lastUpdated
           ? `Updated ${formatRelativeTime(lastUpdated)}`

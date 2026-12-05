@@ -4,6 +4,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle,
   CheckCircle2,
+  ChevronDown,
   Clock,
   Copy,
   CreditCard,
@@ -62,8 +63,11 @@ function formatDateTime(val?: string): string {
 }
 
 export default function MobilePaymentsPage() {
-  const { registrations, isSyncing } = useMobileAdmin();
+  const { registrations, events, isSyncing } = useMobileAdmin();
 
+  const [selectedEventSlug, setSelectedEventSlug] = useState<string>("");
+  const [isEventPickerOpen, setIsEventPickerOpen] = useState(false);
+  const [eventSearch, setEventSearch] = useState("");
   const [activeTab, setActiveTab] = useState<PaymentTab>("pending");
   const [searchInput, setSearchInput] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
@@ -82,10 +86,10 @@ export default function MobilePaymentsPage() {
 
   useEffect(() => {
     setVisibleCount(PAGE_SIZE);
-  }, [activeTab, debouncedSearch]);
+  }, [selectedEventSlug, activeTab, debouncedSearch]);
 
-  // Only paid/payable registrations (exclude FREE unless they have paymentId)
-  const payableRecords = useMemo(
+  // All payable registrations (across current tenure) for event picker counts
+  const allPayableRecords = useMemo(
     () =>
       registrations.filter(
         (r) =>
@@ -97,6 +101,43 @@ export default function MobilePaymentsPage() {
       ),
     [registrations]
   );
+
+  const eventPayCounts = useMemo(() => {
+    const map = new Map<string, number>();
+    allPayableRecords.forEach((r) => {
+      const slug = (r.eventSlug || "").toLowerCase();
+      if (slug) map.set(slug, (map.get(slug) || 0) + 1);
+    });
+    return map;
+  }, [allPayableRecords]);
+
+  // Event-scoped payable records (empty until an event is selected)
+  const payableRecords = useMemo(() => {
+    if (!selectedEventSlug) return [];
+    if (selectedEventSlug === "all") return allPayableRecords;
+    const target = selectedEventSlug.toLowerCase();
+    return allPayableRecords.filter(
+      (r) => (r.eventSlug || "").toLowerCase() === target || r.eventId === selectedEventSlug
+    );
+  }, [allPayableRecords, selectedEventSlug]);
+
+  const selectedEventLabel =
+    !selectedEventSlug
+      ? "Select an event..."
+      : selectedEventSlug === "all"
+      ? `All Events (${allPayableRecords.length})`
+      : events.find((e) => e.slug === selectedEventSlug || e.id === selectedEventSlug)?.name ||
+        selectedEventSlug;
+
+  const filteredEvents = useMemo(() => {
+    const q = eventSearch.trim().toLowerCase();
+    return events.filter(
+      (e) =>
+        !q ||
+        e.name.toLowerCase().includes(q) ||
+        (e.organizer || "").toLowerCase().includes(q)
+    );
+  }, [events, eventSearch]);
 
   // Duplicate UTR detection map
   const duplicateUtrMap = useMemo(() => {
@@ -243,7 +284,11 @@ export default function MobilePaymentsPage() {
   return (
     <MobileAdminShell
       title="Payments"
-      subtitle={`${stats.pending} awaiting verification`}
+      subtitle={
+        selectedEventSlug
+          ? `${stats.pending} awaiting verification`
+          : "Select an event to review payments"
+      }
     >
       <div className="space-y-4">
         {/* 4 Overview Cards */}
@@ -259,7 +304,7 @@ export default function MobilePaymentsPage() {
           >
             <p className="text-[11px] font-semibold text-slate-500">Awaiting Verification</p>
             <p className="font-heading font-extrabold text-xl text-[#E78023] tabular-nums mt-0.5">
-              {stats.pending}
+              {!selectedEventSlug ? "—" : stats.pending}
             </p>
           </button>
 
@@ -274,7 +319,7 @@ export default function MobilePaymentsPage() {
           >
             <p className="text-[11px] font-semibold text-slate-500">Verified Payments</p>
             <p className="font-heading font-extrabold text-xl text-emerald-700 tabular-nums mt-0.5">
-              {stats.verified}
+              {!selectedEventSlug ? "—" : stats.verified}
             </p>
           </button>
 
@@ -289,7 +334,7 @@ export default function MobilePaymentsPage() {
           >
             <p className="text-[11px] font-semibold text-slate-500">Rejected / Review</p>
             <p className="font-heading font-extrabold text-xl text-rose-700 tabular-nums mt-0.5">
-              {stats.flagged}
+              {!selectedEventSlug ? "—" : stats.flagged}
             </p>
           </button>
 
@@ -304,51 +349,98 @@ export default function MobilePaymentsPage() {
           >
             <p className="text-[11px] font-semibold text-slate-500">Duplicate Alerts</p>
             <p className="font-heading font-extrabold text-xl text-orange-700 tabular-nums mt-0.5">
-              {stats.duplicates}
+              {!selectedEventSlug ? "—" : stats.duplicates}
             </p>
           </button>
         </div>
 
-        {/* Search & Filter */}
-        <MobileSearchBar
-          value={searchInput}
-          onChange={setSearchInput}
-          placeholder="Search UTR, name, event, or Reg ID..."
-        />
-
-        <div className="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar">
-          {[
-            { id: "pending", label: `Pending (${stats.pending})` },
-            { id: "verified", label: `Verified (${stats.verified})` },
-            { id: "flagged", label: `Flagged (${stats.flagged})` },
-            { id: "duplicates", label: `Duplicates (${stats.duplicates})` },
-            { id: "all", label: `All (${payableRecords.length})` },
-          ].map((t) => (
-            <button
-              key={t.id}
-              type="button"
-              onClick={() => setActiveTab(t.id as PaymentTab)}
-              className={`min-h-[36px] px-3.5 rounded-full text-xs font-semibold whitespace-nowrap cursor-pointer ${
-                activeTab === t.id
-                  ? "bg-[#17458F] text-white"
-                  : "bg-white border border-slate-200 text-slate-600"
+        {/* Searchable Event Selector Trigger */}
+        <button
+          type="button"
+          onClick={() => setIsEventPickerOpen(true)}
+          className="w-full min-h-[46px] px-4 py-2.5 rounded-2xl bg-white border border-slate-200 flex items-center justify-between gap-3 text-left active:bg-slate-50 cursor-pointer"
+        >
+          <div className="min-w-0">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">
+              Event Filter
+            </span>
+            <span
+              className={`text-sm font-bold truncate block ${
+                selectedEventSlug ? "text-slate-900" : "text-slate-400"
               }`}
             >
-              {t.label}
-            </button>
-          ))}
-        </div>
+              {selectedEventLabel}
+            </span>
+          </div>
+          <ChevronDown className="w-4 h-4 text-slate-500 shrink-0" />
+        </button>
 
-        {/* List */}
-        {isSyncing && registrations.length === 0 ? (
-          <MobileLoadingSkeleton count={4} />
-        ) : visibleRecords.length === 0 ? (
+        {!selectedEventSlug ? (
           <MobileEmptyState
-            title="No Matching Payments"
-            description="No payment records match this filter."
+            title="Select an Event"
+            description="Choose an event above to review pending UTRs, verified payments, and duplicate alerts."
             icon={CreditCard}
+            action={
+              <div className="flex items-center justify-center gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setIsEventPickerOpen(true)}
+                  className="min-h-[44px] px-4 rounded-2xl bg-[#17458F] text-white text-xs font-bold cursor-pointer"
+                >
+                  Browse Events ({events.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSelectedEventSlug("all")}
+                  className="min-h-[44px] px-4 rounded-2xl border border-slate-200 bg-white text-slate-700 text-xs font-semibold cursor-pointer"
+                >
+                  All Events
+                </button>
+              </div>
+            }
           />
         ) : (
+          <>
+            {/* Search & Filter */}
+            <MobileSearchBar
+              value={searchInput}
+              onChange={setSearchInput}
+              placeholder="Search UTR, name, event, or Reg ID..."
+            />
+
+            <div className="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar">
+              {[
+                { id: "pending", label: `Pending (${stats.pending})` },
+                { id: "verified", label: `Verified (${stats.verified})` },
+                { id: "flagged", label: `Flagged (${stats.flagged})` },
+                { id: "duplicates", label: `Duplicates (${stats.duplicates})` },
+                { id: "all", label: `All (${payableRecords.length})` },
+              ].map((t) => (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => setActiveTab(t.id as PaymentTab)}
+                  className={`min-h-[36px] px-3.5 rounded-full text-xs font-semibold whitespace-nowrap cursor-pointer ${
+                    activeTab === t.id
+                      ? "bg-[#17458F] text-white"
+                      : "bg-white border border-slate-200 text-slate-600"
+                  }`}
+                >
+                  {t.label}
+                </button>
+              ))}
+            </div>
+
+            {/* List */}
+            {isSyncing && registrations.length === 0 ? (
+              <MobileLoadingSkeleton count={4} />
+            ) : visibleRecords.length === 0 ? (
+              <MobileEmptyState
+                title="No Matching Payments"
+                description="No payment records match this filter."
+                icon={CreditCard}
+              />
+            ) : (
           <div className="space-y-2.5">
             {visibleRecords.map((rec: any) => {
               const utr = getUtr(rec);
@@ -418,7 +510,62 @@ export default function MobilePaymentsPage() {
             )}
           </div>
         )}
+          </>
+        )}
       </div>
+
+      {/* Event Picker Sheet */}
+      <MobileDetailSheet
+        isOpen={isEventPickerOpen}
+        onClose={() => setIsEventPickerOpen(false)}
+        title="Select Event"
+        subtitle={`${events.length} current-tenure events`}
+      >
+        <div className="space-y-3">
+          <MobileSearchBar
+            value={eventSearch}
+            onChange={setEventSearch}
+            placeholder="Search events..."
+          />
+          <div className="rounded-2xl border border-slate-200 divide-y divide-slate-100 overflow-hidden">
+            <button
+              type="button"
+              onClick={() => {
+                setSelectedEventSlug("all");
+                setIsEventPickerOpen(false);
+              }}
+              className={`w-full px-4 py-3 text-left flex items-center justify-between text-sm font-semibold min-h-[48px] cursor-pointer ${
+                selectedEventSlug === "all" ? "bg-blue-50 text-[#17458F]" : "bg-white text-slate-800"
+              }`}
+            >
+              <span>All Events</span>
+              <span className="text-xs font-bold tabular-nums">{allPayableRecords.length}</span>
+            </button>
+            {filteredEvents.map((ev) => {
+              const count = eventPayCounts.get((ev.slug || "").toLowerCase()) || 0;
+              const isSelected = selectedEventSlug === ev.slug;
+              return (
+                <button
+                  key={ev.id}
+                  type="button"
+                  onClick={() => {
+                    setSelectedEventSlug(ev.slug);
+                    setIsEventPickerOpen(false);
+                  }}
+                  className={`w-full px-4 py-3 text-left flex items-center justify-between gap-2 min-h-[48px] cursor-pointer ${
+                    isSelected ? "bg-blue-50 text-[#17458F]" : "bg-white text-slate-800"
+                  }`}
+                >
+                  <span className="text-sm font-semibold truncate">{ev.name}</span>
+                  <span className="text-xs font-bold tabular-nums px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 shrink-0">
+                    {count}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      </MobileDetailSheet>
 
       {/* Payment Verification Sheet */}
       <MobileDetailSheet

@@ -167,11 +167,11 @@ export async function PATCH(req: NextRequest) {
       }
     }
 
-    // WhatsApp link validation
+    // WhatsApp link validation & SRC Forms (customQuestions) sync
     const whatsappGroupUrl =
       typeof updates.whatsappGroupUrl === "string"
         ? updates.whatsappGroupUrl.trim()
-        : existing.whatsappGroupUrl || "";
+        : undefined;
     if (whatsappGroupUrl) {
       try {
         const parsed = new URL(whatsappGroupUrl);
@@ -183,6 +183,36 @@ export async function PATCH(req: NextRequest) {
           { success: false, error: "WhatsApp Group Link must be a valid URL (https://...)." },
           { status: 400 }
         );
+      }
+    }
+
+    const existingCustomQuestions: any[] = Array.isArray(existing.customQuestions)
+      ? [...existing.customQuestions]
+      : [];
+    let nextCustomQuestions = existingCustomQuestions;
+
+    if (whatsappGroupUrl !== undefined) {
+      const waIdx = existingCustomQuestions.findIndex((q) => q?.type === "whatsapp_link");
+      if (whatsappGroupUrl) {
+        if (waIdx >= 0) {
+          nextCustomQuestions = existingCustomQuestions.map((q, idx) =>
+            idx === waIdx ? { ...q, waGroupUrl: whatsappGroupUrl } : q
+          );
+        } else {
+          nextCustomQuestions = [
+            ...existingCustomQuestions,
+            {
+              id: `wa-${Date.now()}`,
+              type: "whatsapp_link",
+              question: "Join Our WhatsApp Group",
+              waGroupUrl: whatsappGroupUrl,
+              waGroupName: existing.name || "",
+            },
+          ];
+        }
+      } else {
+        // Remove whatsapp_link block from customQuestions when cleared
+        nextCustomQuestions = existingCustomQuestions.filter((q) => q?.type !== "whatsapp_link");
       }
     }
 
@@ -258,6 +288,8 @@ export async function PATCH(req: NextRequest) {
 
     const formattedDate = rawDate ? formatReadableDateIST(rawDate) : existing.date || "TBD";
 
+    const isNoReg = Boolean(existing.noRegistrationRequired);
+
     const patchPayload: Record<string, any> = {
       rawDate: rawDate || existing.rawDate || "",
       date: formattedDate,
@@ -267,18 +299,30 @@ export async function PATCH(req: NextRequest) {
       venue,
       status: nextStatus,
       isLive: nextStatus === "draft" ? false : true,
-      maxRegistrations: maxRegistrations ?? null,
-      registrationStartDate: regStartDate || "",
-      registrationStartTime: regStartTime || "",
-      registrationDeadline:
-        regDeadline && /^\d{4}-\d{2}-\d{2}$/.test(regDeadline)
-          ? formatReadableDateIST(regDeadline)
-          : regDeadline || "",
-      rawRegistrationDeadline: regDeadline && /^\d{4}-\d{2}-\d{2}$/.test(regDeadline) ? regDeadline : existing.rawRegistrationDeadline || "",
-      registrationCloseTime: regCloseTime || "",
+      ...(isNoReg
+        ? {}
+        : {
+            maxRegistrations: maxRegistrations ?? null,
+            registrationStartDate: regStartDate || "",
+            registrationStartTime: regStartTime || "",
+            registrationDeadline:
+              regDeadline && /^\d{4}-\d{2}-\d{2}$/.test(regDeadline)
+                ? formatReadableDateIST(regDeadline)
+                : regDeadline || "",
+            rawRegistrationDeadline:
+              regDeadline && /^\d{4}-\d{2}-\d{2}$/.test(regDeadline)
+                ? regDeadline
+                : existing.rawRegistrationDeadline || "",
+            registrationCloseTime: regCloseTime || "",
+          }),
       targetAudience,
       isInterCollege: targetAudience === "inter_college",
-      whatsappGroupUrl: whatsappGroupUrl || "",
+      ...(whatsappGroupUrl !== undefined
+        ? {
+            whatsappGroupUrl: whatsappGroupUrl || "",
+            customQuestions: nextCustomQuestions,
+          }
+        : {}),
       updatedAt: new Date().toISOString(),
       updatedBy: caller.email || caller.uid,
     };

@@ -131,6 +131,13 @@ export default function MobileEventsPage() {
     setFormError(null);
   };
 
+  const getWhatsAppLinkFromEvent = (ev: EventItem): string => {
+    const srcFormWa = Array.isArray(ev.customQuestions)
+      ? ev.customQuestions.find((q) => q?.type === "whatsapp_link")?.waGroupUrl
+      : undefined;
+    return (srcFormWa || ev.whatsappGroupUrl || "").trim();
+  };
+
   const startEditing = (ev: EventItem) => {
     setRawDate(toIsoDateInput(ev.rawDate || ev.date));
     setStartTime((ev as any).startTime || "");
@@ -147,7 +154,7 @@ export default function MobileEventsPage() {
     );
     setRegCloseTime(ev.registrationCloseTime || "23:59");
     setTargetAudience(ev.targetAudience || "inter_college");
-    setWhatsappGroupUrl(ev.whatsappGroupUrl || "");
+    setWhatsappGroupUrl(getWhatsAppLinkFromEvent(ev));
     setFormError(null);
     setIsEditing(true);
   };
@@ -381,12 +388,15 @@ export default function MobileEventsPage() {
                 <span className="font-bold text-[#17458F]">{selectedEvent.status}</span>
               </div>
               <div className="px-4 py-2.5 flex justify-between gap-2">
-                <span className="text-slate-500">Responses / Limit</span>
-                <span className="font-bold text-slate-900 tabular-nums">
-                  {getEventCount(selectedEvent)}
-                  {selectedEvent.maxRegistrations
-                    ? ` / ${selectedEvent.maxRegistrations} (Auto-Close)`
-                    : " (Unlimited)"}
+                <span className="text-slate-500">Registration</span>
+                <span className="font-bold text-slate-900 tabular-nums text-right">
+                  {selectedEvent.noRegistrationRequired
+                    ? "Open Walk-in (Not Required)"
+                    : `${getEventCount(selectedEvent)}${
+                        selectedEvent.maxRegistrations
+                          ? ` / ${selectedEvent.maxRegistrations} (Auto-Close)`
+                          : " (Unlimited)"
+                      }`}
                 </span>
               </div>
               <div className="px-4 py-2.5 flex justify-between gap-2">
@@ -408,7 +418,7 @@ export default function MobileEventsPage() {
                   <Link2 className="w-3.5 h-3.5" /> WhatsApp Link
                 </span>
                 <span className="font-semibold text-slate-700 truncate max-w-[180px]">
-                  {selectedEvent.whatsappGroupUrl || "Not set"}
+                  {getWhatsAppLinkFromEvent(selectedEvent) || "Not set"}
                 </span>
               </div>
             </div>
@@ -501,92 +511,94 @@ export default function MobileEventsPage() {
               </div>
             </div>
 
-            {/* Section 3: Capacity & Registration Window */}
-            <div className="space-y-3 pt-2 border-t border-slate-100">
-              <div className="flex items-center justify-between">
-                <h3 className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                  Response Limit (Auto-Close)
-                </h3>
-                <span className="text-[11px] font-bold text-[#17458F]">
-                  Current: {getEventCount(selectedEvent)}
-                </span>
+            {/* Section 3: Capacity & Registration Window (Hidden when noRegistrationRequired) */}
+            {!selectedEvent.noRegistrationRequired && (
+              <div className="space-y-3 pt-2 border-t border-slate-100">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                    Response Limit (Auto-Close)
+                  </h3>
+                  <span className="text-[11px] font-bold text-[#17458F]">
+                    Current: {getEventCount(selectedEvent)}
+                  </span>
+                </div>
+
+                <label className="flex items-center justify-between p-3 rounded-xl bg-slate-50 border border-slate-200 cursor-pointer">
+                  <span className="text-xs font-semibold text-slate-800">
+                    Enable Auto-Close Cap
+                  </span>
+                  <input
+                    type="checkbox"
+                    checked={limitEnabled}
+                    onChange={(e) => setLimitEnabled(e.target.checked)}
+                    className="h-5 w-5 accent-[#17458F]"
+                  />
+                </label>
+
+                {limitEnabled && (
+                  <div className="space-y-1">
+                    <label className="text-xs font-semibold text-slate-700">
+                      Max Registrations
+                    </label>
+                    <input
+                      type="number"
+                      min={1}
+                      value={maxRegistrations}
+                      onChange={(e) => setMaxRegistrations(e.target.value)}
+                      placeholder="e.g. 150"
+                      className="w-full min-h-[44px] px-3 rounded-xl border border-slate-200 bg-white text-sm font-bold text-slate-900"
+                    />
+                  </div>
+                )}
+
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div className="space-y-1">
+                    <label className="text-xs font-semibold text-slate-700">Reg Opens Date</label>
+                    <input
+                      type="date"
+                      value={regStartDate}
+                      onChange={(e) => setRegStartDate(e.target.value)}
+                      className="w-full min-h-[44px] px-3 rounded-xl border border-slate-200 bg-white text-sm text-slate-900"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-xs font-semibold text-slate-700">Opens Time</label>
+                    <input
+                      type="time"
+                      value={regStartTime}
+                      onChange={(e) => setRegStartTime(e.target.value)}
+                      className="w-full min-h-[44px] px-3 rounded-xl border border-slate-200 bg-white text-sm text-slate-900"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div className="space-y-1">
+                    <label className="text-xs font-semibold text-slate-700">Reg Closes Date</label>
+                    <input
+                      type="date"
+                      value={regCloseDate}
+                      onChange={(e) => setRegCloseDate(e.target.value)}
+                      className="w-full min-h-[44px] px-3 rounded-xl border border-slate-200 bg-white text-sm text-slate-900"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-xs font-semibold text-slate-700">Closes Time</label>
+                    <input
+                      type="time"
+                      value={regCloseTime}
+                      onChange={(e) => setRegCloseTime(e.target.value)}
+                      className="w-full min-h-[44px] px-3 rounded-xl border border-slate-200 bg-white text-sm text-slate-900"
+                    />
+                  </div>
+                </div>
               </div>
+            )}
 
-              <label className="flex items-center justify-between p-3 rounded-xl bg-slate-50 border border-slate-200 cursor-pointer">
-                <span className="text-xs font-semibold text-slate-800">
-                  Enable Auto-Close Cap
-                </span>
-                <input
-                  type="checkbox"
-                  checked={limitEnabled}
-                  onChange={(e) => setLimitEnabled(e.target.checked)}
-                  className="h-5 w-5 accent-[#17458F]"
-                />
-              </label>
-
-              {limitEnabled && (
-                <div className="space-y-1">
-                  <label className="text-xs font-semibold text-slate-700">
-                    Max Registrations
-                  </label>
-                  <input
-                    type="number"
-                    min={1}
-                    value={maxRegistrations}
-                    onChange={(e) => setMaxRegistrations(e.target.value)}
-                    placeholder="e.g. 150"
-                    className="w-full min-h-[44px] px-3 rounded-xl border border-slate-200 bg-white text-sm font-bold text-slate-900"
-                  />
-                </div>
-              )}
-
-              <div className="grid grid-cols-2 gap-2.5">
-                <div className="space-y-1">
-                  <label className="text-xs font-semibold text-slate-700">Reg Opens Date</label>
-                  <input
-                    type="date"
-                    value={regStartDate}
-                    onChange={(e) => setRegStartDate(e.target.value)}
-                    className="w-full min-h-[44px] px-3 rounded-xl border border-slate-200 bg-white text-sm text-slate-900"
-                  />
-                </div>
-                <div className="space-y-1">
-                  <label className="text-xs font-semibold text-slate-700">Opens Time</label>
-                  <input
-                    type="time"
-                    value={regStartTime}
-                    onChange={(e) => setRegStartTime(e.target.value)}
-                    className="w-full min-h-[44px] px-3 rounded-xl border border-slate-200 bg-white text-sm text-slate-900"
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-2.5">
-                <div className="space-y-1">
-                  <label className="text-xs font-semibold text-slate-700">Reg Closes Date</label>
-                  <input
-                    type="date"
-                    value={regCloseDate}
-                    onChange={(e) => setRegCloseDate(e.target.value)}
-                    className="w-full min-h-[44px] px-3 rounded-xl border border-slate-200 bg-white text-sm text-slate-900"
-                  />
-                </div>
-                <div className="space-y-1">
-                  <label className="text-xs font-semibold text-slate-700">Closes Time</label>
-                  <input
-                    type="time"
-                    value={regCloseTime}
-                    onChange={(e) => setRegCloseTime(e.target.value)}
-                    className="w-full min-h-[44px] px-3 rounded-xl border border-slate-200 bg-white text-sm text-slate-900"
-                  />
-                </div>
-              </div>
-            </div>
-
-            {/* Section 4: WhatsApp Group Link */}
+            {/* Section 4: WhatsApp Group Link (Synced with SRC Forms) */}
             <div className="space-y-1.5 pt-2 border-t border-slate-100">
               <label className="text-xs font-semibold text-slate-700">
-                WhatsApp Group Invite Link (Optional)
+                WhatsApp Group Link (SRC Forms)
               </label>
               <input
                 type="url"

@@ -9,7 +9,19 @@ import {
   isTestPassRecord,
 } from "@/lib/firebase/firestore";
 import { hasAdminCapability } from "@/types/rbac";
-import { subscribeToEvents, canUserManageEvent, getStoredEvents } from "@/lib/eventsStore";
+import {
+  subscribeToEvents,
+  canUserManageEvent,
+  getStoredEvents,
+  resolveTenureForEvent,
+} from "@/lib/eventsStore";
+import {
+  CouncilTenure,
+  getStoredTenures,
+  subscribeToTenures,
+  syncTenuresFromFirestore,
+} from "@/lib/tenureStore";
+import { getActiveTenure } from "@/lib/tenureEngine";
 import { EventItem, RegistrationRecord } from "@/types";
 import type { ContactSubmissionRecord } from "@/lib/firebase/firestore";
 
@@ -17,6 +29,7 @@ interface MobileAdminContextValue {
   registrations: RegistrationRecord[];
   events: EventItem[];
   inquiries: ContactSubmissionRecord[];
+  currentTenure: CouncilTenure | null;
   pendingPaymentsCount: number;
   pendingRegistrationsCount: number;
   newInquiriesCount: number;
@@ -29,6 +42,7 @@ const MobileAdminContext = createContext<MobileAdminContextValue>({
   registrations: [],
   events: [],
   inquiries: [],
+  currentTenure: null,
   pendingPaymentsCount: 0,
   pendingRegistrationsCount: 0,
   newInquiriesCount: 0,
@@ -41,6 +55,7 @@ export function MobileAdminProvider({ children }: { children: React.ReactNode })
   const { user, isOwner, adminAccess, isAuthReady, isFirebaseAuthenticated } = useAuth();
   const [registrations, setRegistrations] = useState<RegistrationRecord[]>([]);
   const [events, setEvents] = useState<EventItem[]>(() => getStoredEvents());
+  const [tenures, setTenures] = useState<CouncilTenure[]>(() => getStoredTenures());
   const [inquiries, setInquiries] = useState<ContactSubmissionRecord[]>([]);
   const [isSyncing, setIsSyncing] = useState(true);
   const [isOffline, setIsOffline] = useState(false);
@@ -80,6 +95,20 @@ export function MobileAdminProvider({ children }: { children: React.ReactNode })
     if (!isAuthReady || !isFirebaseAuthenticated || !user?.uid) return;
 
     const unsubs: Array<() => void> = [];
+
+    syncTenuresFromFirestore()
+      .then((res) => {
+        if (Array.isArray(res) && res.length > 0) setTenures(res);
+      })
+      .catch(() => {});
+
+    unsubs.push(
+      subscribeToTenures((cloudTenures) => {
+        if (Array.isArray(cloudTenures) && cloudTenures.length > 0) {
+          setTenures(cloudTenures);
+        }
+      })
+    );
 
     unsubs.push(
       subscribeToEvents((evts) => {
@@ -126,21 +155,51 @@ export function MobileAdminProvider({ children }: { children: React.ReactNode })
     };
   }, [isAuthReady, isFirebaseAuthenticated, user?.uid, canReadRegsOrPayments, canReadInquiries]);
 
-  const scopedEvents = useMemo(() => {
-    if (!isScopedEventManager) return events;
-    return events.filter((e) => canUserManageEvent(e, adminAccess, user?.btId, events));
-  }, [events, isScopedEventManager, adminAccess, user?.btId]);
+  // Resolve current active tenure strictly
+  const currentTenure = useMemo(() => {
+    return (
+      tenures.find((t) => t.isCurrent) ||
+      tenures.find((t) => t.status === "active") ||
+      getActiveTenure()
+    );
+  }, [tenures]);
 
+  // Filter events to current tenure only (+ RBAC scope)
+  const scopedEvents = useMemo(() => {
+    const currentTenureEvents = events.filter((e) => {
+      if (!currentTenure) return true;
+      const resolved = resolveTenureForEvent(e, tenures);
+      return resolved
+        ? resolved.id === currentTenure.id
+        : e.tenureId === currentTenure.id || !e.tenureId;
+    });
+
+    if (!isScopedEventManager) return currentTenureEvents;
+    return currentTenureEvents.filter((e) =>
+      canUserManageEvent(e, adminAccess, user?.btId, currentTenureEvents)
+    );
+  }, [events, tenures, currentTenure, isScopedEventManager, adminAccess, user?.btId]);
+
+  // Filter registrations to current tenure events only (+ RBAC scope)
   const scopedRegistrations = useMemo(() => {
-    if (!isScopedEventManager) return registrations;
     const allowedSlugs = new Set(scopedEvents.map((e) => e.slug.toLowerCase()));
     const allowedIds = new Set(scopedEvents.map((e) => e.id));
-    return registrations.filter(
-      (r) =>
+
+    return registrations.filter((r) => {
+      const matchesCurrentEvent =
         (r.eventId && allowedIds.has(r.eventId)) ||
-        (r.eventSlug && allowedSlugs.has(r.eventSlug.toLowerCase()))
-    );
-  }, [registrations, isScopedEventManager, scopedEvents]);
+        (r.eventSlug && allowedSlugs.has(r.eventSlug.toLowerCase()));
+
+      if (matchesCurrentEvent) return true;
+
+      // If not matched to a known current-tenure event, only include for non-scoped admins
+      // if the registration explicitly carries the current tenureId and isn't from a past event.
+      if (!isScopedEventManager && currentTenure && r.tenureId === currentTenure.id) {
+        return true;
+      }
+      return false;
+    });
+  }, [registrations, scopedEvents, isScopedEventManager, currentTenure]);
 
   const pendingPaymentsCount = useMemo(
     () =>
@@ -151,10 +210,7 @@ export function MobileAdminProvider({ children }: { children: React.ReactNode })
   );
 
   const pendingRegistrationsCount = useMemo(
-    () =>
-      scopedRegistrations.filter(
-        (r) => r.status === "PENDING"
-      ).length,
+    () => scopedRegistrations.filter((r) => r.status === "PENDING").length,
     [scopedRegistrations]
   );
 
@@ -169,6 +225,7 @@ export function MobileAdminProvider({ children }: { children: React.ReactNode })
         registrations: scopedRegistrations,
         events: scopedEvents,
         inquiries,
+        currentTenure,
         pendingPaymentsCount,
         pendingRegistrationsCount,
         newInquiriesCount,

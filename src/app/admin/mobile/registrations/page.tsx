@@ -52,7 +52,7 @@ function formatCustomAnswer(val: any): string {
 export default function MobileRegistrationsPage() {
   const { registrations, events, isSyncing } = useMobileAdmin();
 
-  const [selectedEventSlug, setSelectedEventSlug] = useState<string>("all");
+  const [selectedEventSlug, setSelectedEventSlug] = useState<string>("");
   const [isEventPickerOpen, setIsEventPickerOpen] = useState(false);
   const [eventSearch, setEventSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
@@ -83,6 +83,7 @@ export default function MobileRegistrationsPage() {
   }, [registrations]);
 
   const eventScopedRegs = useMemo(() => {
+    if (!selectedEventSlug) return [];
     if (selectedEventSlug === "all") return registrations;
     const target = selectedEventSlug.toLowerCase();
     return registrations.filter(
@@ -138,7 +139,9 @@ export default function MobileRegistrationsPage() {
   const visibleRegs = filteredRegs.slice(0, visibleCount);
 
   const selectedEventLabel =
-    selectedEventSlug === "all"
+    !selectedEventSlug
+      ? "Select an event..."
+      : selectedEventSlug === "all"
       ? `All Events (${registrations.length})`
       : events.find((e) => e.slug === selectedEventSlug || e.id === selectedEventSlug)?.name ||
         selectedEventSlug;
@@ -182,17 +185,21 @@ export default function MobileRegistrationsPage() {
   return (
     <MobileAdminShell
       title="Registrations"
-      subtitle={`${overview.total} total • ${overview.confirmed} confirmed`}
+      subtitle={
+        selectedEventSlug
+          ? `${overview.total} total • ${overview.confirmed} confirmed`
+          : "Select an event to view registrations"
+      }
     >
       <div className="space-y-4">
         {/* Overview Strip */}
         <div className="grid grid-cols-5 gap-1.5">
           {[
-            { label: "Total", value: overview.total, cls: "text-slate-900" },
-            { label: "Confirmed", value: overview.confirmed, cls: "text-emerald-700" },
-            { label: "Pending", value: overview.pending, cls: "text-amber-700" },
-            { label: "Paid", value: overview.paid, cls: "text-[#17458F]" },
-            { label: "Pay Due", value: overview.payPending, cls: "text-[#E78023]" },
+            { label: "Total", value: !selectedEventSlug ? "—" : overview.total, cls: "text-slate-900" },
+            { label: "Confirmed", value: !selectedEventSlug ? "—" : overview.confirmed, cls: "text-emerald-700" },
+            { label: "Pending", value: !selectedEventSlug ? "—" : overview.pending, cls: "text-amber-700" },
+            { label: "Paid", value: !selectedEventSlug ? "—" : overview.paid, cls: "text-[#17458F]" },
+            { label: "Pay Due", value: !selectedEventSlug ? "—" : overview.payPending, cls: "text-[#E78023]" },
           ].map((stat) => (
             <div
               key={stat.label}
@@ -216,55 +223,85 @@ export default function MobileRegistrationsPage() {
             <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">
               Event Filter
             </span>
-            <span className="text-sm font-bold text-slate-900 truncate block">
+            <span
+              className={`text-sm font-bold truncate block ${
+                selectedEventSlug ? "text-slate-900" : "text-slate-400"
+              }`}
+            >
               {selectedEventLabel}
             </span>
           </div>
           <ChevronDown className="w-4 h-4 text-slate-500 shrink-0" />
         </button>
 
-        {/* Search Bar */}
-        <MobileSearchBar
-          value={searchInput}
-          onChange={setSearchInput}
-          placeholder="Search name, Reg ID, BT ID, or phone..."
-        />
-
-        {/* Status Filter Pills */}
-        <div className="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar">
-          {[
-            { id: "all", label: "All" },
-            { id: "confirmed", label: "Confirmed" },
-            { id: "checked_in", label: "Checked-In" },
-            { id: "pending", label: "Pending" },
-            { id: "paid", label: "Paid" },
-            { id: "pay_pending", label: "Pay Pending" },
-          ].map((tab) => (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => setStatusFilter(tab.id as StatusFilter)}
-              className={`min-h-[36px] px-3.5 rounded-full text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer ${
-                statusFilter === tab.id
-                  ? "bg-[#17458F] text-white"
-                  : "bg-white border border-slate-200 text-slate-600"
-              }`}
-            >
-              {tab.label}
-            </button>
-          ))}
-        </div>
-
-        {/* List */}
-        {isSyncing && registrations.length === 0 ? (
-          <MobileLoadingSkeleton count={5} />
-        ) : visibleRegs.length === 0 ? (
+        {!selectedEventSlug ? (
           <MobileEmptyState
-            title="No Registrations Found"
-            description="Try clearing your search or switching the event/status filter."
+            title="Select an Event"
+            description="Choose an event above to view its registrations, form responses, and gate check-ins."
             icon={FileText}
+            action={
+              <div className="flex items-center justify-center gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setIsEventPickerOpen(true)}
+                  className="min-h-[44px] px-4 rounded-2xl bg-[#17458F] text-white text-xs font-bold cursor-pointer"
+                >
+                  Browse Events ({events.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSelectedEventSlug("all")}
+                  className="min-h-[44px] px-4 rounded-2xl border border-slate-200 bg-white text-slate-700 text-xs font-semibold cursor-pointer"
+                >
+                  All Events
+                </button>
+              </div>
+            }
           />
         ) : (
+          <>
+            {/* Search Bar */}
+            <MobileSearchBar
+              value={searchInput}
+              onChange={setSearchInput}
+              placeholder="Search name, Reg ID, BT ID, or phone..."
+            />
+
+            {/* Status Filter Pills */}
+            <div className="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar">
+              {[
+                { id: "all", label: "All" },
+                { id: "confirmed", label: "Confirmed" },
+                { id: "checked_in", label: "Checked-In" },
+                { id: "pending", label: "Pending" },
+                { id: "paid", label: "Paid" },
+                { id: "pay_pending", label: "Pay Pending" },
+              ].map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setStatusFilter(tab.id as StatusFilter)}
+                  className={`min-h-[36px] px-3.5 rounded-full text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer ${
+                    statusFilter === tab.id
+                      ? "bg-[#17458F] text-white"
+                      : "bg-white border border-slate-200 text-slate-600"
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+
+            {/* List */}
+            {isSyncing && registrations.length === 0 ? (
+              <MobileLoadingSkeleton count={5} />
+            ) : visibleRegs.length === 0 ? (
+              <MobileEmptyState
+                title="No Registrations Found"
+                description="Try clearing your search or switching the event/status filter."
+                icon={FileText}
+              />
+            ) : (
           <div className="space-y-2.5">
             {visibleRegs.map((reg) => (
               <button
@@ -329,6 +366,8 @@ export default function MobileRegistrationsPage() {
               </button>
             )}
           </div>
+        )}
+          </>
         )}
       </div>
 
