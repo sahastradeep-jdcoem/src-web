@@ -23,6 +23,32 @@ import {
   where,
 } from "@/lib/firebase/serverDb";
 
+function getShortPositionLabelFromRole(role?: string | null, designation?: string | null): string {
+  const raw = String(designation || "").trim();
+  const lower = raw.toLowerCase();
+  const r = String(role || "").trim().toUpperCase();
+
+  if (lower.includes("technical affairs secretary") || lower === "tas") return "TAS";
+  if (lower.includes("public relations officer") || lower === "pro") return "PRO";
+  if (lower.includes("deputy protocol officer") || lower === "dpo") return "DPO";
+  if (lower.includes("protocol officer") || lower === "po") return "PO";
+  if (lower.includes("chief editor") || lower === "ce") return "CE";
+  if ((lower.includes("cultural") && lower.includes("coordinator")) || lower === "cec") return "CEC";
+  if ((lower.includes("discipline") && lower.includes("coordinator")) || lower === "dec") return "DEC";
+  if (lower.includes("treasurer")) return "Treasurer";
+  if (lower.includes("vice president") || lower === "vp") return "VP";
+  if (lower.includes("president")) return "President";
+  if (lower.includes("mentor")) return "Mentor";
+  if (lower.includes("general secretary")) return "GS";
+  if (lower.includes("secretary")) return "Secretary";
+
+  if (r === "TREASURER") return "Treasurer";
+  if (r === "PROTOCOL_OFFICER") return "PO";
+  if (r === "PUBLIC_RELATIONS_OFFICER") return "PRO";
+  if (r === "CHIEF_EDITOR") return "CE";
+  return "Admin";
+}
+
 type ReviewAction = "APPROVE" | "REJECT" | "MARK_REVIEW";
 
 export async function POST(req: NextRequest) {
@@ -129,7 +155,11 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    const adminLabel = `${caller.accessControl?.name || caller.email || caller.uid} (${caller.resolved.primaryRole || "Admin"})`;
+    // Resolve caller's designationBadge from /users/{uid} to match desktop verifiedBy format: "<Position> (Admin Manual)"
+    const userSnap = await getDoc(doc(firestoreDb, "users", caller.uid)).catch(() => null);
+    const userDesignation = userSnap?.exists() ? (userSnap.data() as any)?.designationBadge : null;
+    const positionLabel = getShortPositionLabelFromRole(caller.resolved.primaryRole, userDesignation);
+    const adminLabel = `${positionLabel} (Admin Manual)`;
     const nowIso = new Date().toISOString();
 
     if (action === "APPROVE") {
@@ -257,7 +287,10 @@ export async function POST(req: NextRequest) {
         tx.update(regRef, {
           paymentStatus: "FAILED",
           status: "CANCELLED",
+          cancellationReason: reason || "Payment not received or rejected by admin",
           rejectionReason: reason || "Payment could not be verified by administrator.",
+          cancelledAt: nowIso,
+          cancelledBy: adminLabel,
           verifiedBy: adminLabel,
           verifiedAt: nowIso,
           reviewFlagged: false,

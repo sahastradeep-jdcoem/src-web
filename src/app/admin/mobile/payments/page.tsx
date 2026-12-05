@@ -42,6 +42,10 @@ function getUtr(r: any): string {
 
 function getPaymentSource(r: any): string {
   if (r.verifiedBy) return String(r.verifiedBy);
+  const utr = getUtr(r);
+  if (r.isManualUtr === true || r.paymentDetails?.isManualUtr === true || (/^\d{12}$/.test(utr) && r.paymentStatus === "PENDING")) {
+    return "Manual UTR";
+  }
   if (r.orderId?.startsWith("SRC-PTM-")) return "Paytm UPI";
   if (r.orderId?.startsWith("CF_")) return "Cashfree";
   if (r.orderId?.startsWith("IM_")) return "Instamojo";
@@ -75,7 +79,6 @@ export default function MobilePaymentsPage() {
 
   const [selectedRecord, setSelectedRecord] = useState<RegistrationRecord | null>(null);
   const [utrInput, setUtrInput] = useState("");
-  const [noteInput, setNoteInput] = useState("");
   const [pendingAction, setPendingAction] = useState<ReviewActionType | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -218,7 +221,6 @@ export default function MobilePaymentsPage() {
   const openDetail = (record: RegistrationRecord) => {
     setSelectedRecord(record);
     setUtrInput(getUtr(record));
-    setNoteInput((record as any).reviewNote || "");
   };
 
   const selectedUtrDuplicates = useMemo(() => {
@@ -248,7 +250,6 @@ export default function MobilePaymentsPage() {
           registrationId: selectedRecord.id,
           action: pendingAction,
           utr: utrInput.trim(),
-          reason: noteInput.trim(),
         }),
       });
 
@@ -686,7 +687,7 @@ export default function MobilePaymentsPage() {
               )}
             </div>
 
-            {/* Editable UTR & Review Note when not paid */}
+            {/* Editable UTR when not paid */}
             {!isAlreadyPaid && (
               <div className="space-y-3">
                 <div className="space-y-1">
@@ -703,23 +704,6 @@ export default function MobilePaymentsPage() {
                     onChange={(e) => setUtrInput(e.target.value)}
                     placeholder="Enter 12-digit UTR or reference..."
                     className="w-full min-h-[44px] px-3.5 py-2 rounded-xl bg-white border border-slate-200 font-mono text-sm font-bold text-slate-900 focus:outline-none focus:border-[#17458F]"
-                  />
-                </div>
-
-                <div className="space-y-1">
-                  <label
-                    htmlFor="mobile-review-note"
-                    className="text-xs font-bold text-slate-700 block"
-                  >
-                    Admin Note / Reason (Optional)
-                  </label>
-                  <textarea
-                    id="mobile-review-note"
-                    rows={2}
-                    value={noteInput}
-                    onChange={(e) => setNoteInput(e.target.value)}
-                    placeholder="Add verification or rejection note..."
-                    className="w-full px-3.5 py-2 rounded-xl bg-white border border-slate-200 text-sm text-slate-900 focus:outline-none focus:border-[#17458F]"
                   />
                 </div>
               </div>
