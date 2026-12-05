@@ -812,6 +812,8 @@ export default function AdminPaymentsPage() {
                     eventId: data.eventId || data.registrationData?.eventId || "",
                     eventSlug: data.eventSlug || data.registrationData?.eventSlug || "",
                     eventName: data.eventName || data.eventTitle || data.registrationData?.eventTitle || data.registrationData?.eventName || "Event",
+                    parentEventId: data.registrationData?.parentEventId || "",
+                    parentEventName: data.registrationData?.parentEventName || "",
                     participantName: data.participantName || data.registrationData?.participantName || data.registrationData?.leaderName || "Student",
                     email: data.email || data.registrationData?.email || "",
                     phone: data.phone || data.registrationData?.phone || "",
@@ -941,12 +943,11 @@ export default function AdminPaymentsPage() {
     });
   }, [registrations, completedSessionsMap, verifiedUpiMap, upiByOrderIdMap, upiByRegIdMap]);
 
-  // Filter Payments by Tenure & Event
-  const filteredByTenure = useMemo(() => {
-    const scopedRegistrations = enrichedRegistrations.filter(isRegistrationOwned);
-    if (selectedTenureId === "all") return scopedRegistrations;
+  // Shared tenure + event matching helpers so registrations and expired sessions stay 100% aligned
+  const matchesSelectedTenure = useCallback((r: any): boolean => {
+    if (selectedTenureId === "all") return true;
     const currentTenure = tenuresList.find((t) => t.id === selectedTenureId);
-    if (!currentTenure) return scopedRegistrations;
+    if (!currentTenure) return true;
 
     const tenureEvents = currentTenure.events || [];
     const tenureEventSlugs = new Set(tenureEvents.map((e) => (e.slug || "").toLowerCase()));
@@ -956,73 +957,64 @@ export default function AdminPaymentsPage() {
     const targetId = selectedTenureId.toLowerCase().trim();
     const targetLabel = (currentTenure.label || "").toLowerCase().trim();
     const targetYearDigits = (currentTenure.academicYear || currentTenure.label || "").replace(/[^0-9]/g, "");
-
     const tenureStartMs = currentTenure.startDate ? new Date(currentTenure.startDate).getTime() : NaN;
     const tenureEndMs = currentTenure.endDate ? new Date(currentTenure.endDate).getTime() : NaN;
 
-    return scopedRegistrations.filter((r) => {
-      // 1. Direct match on explicit tenureId
-      if (r.tenureId) {
-        const cleanTid = r.tenureId.toLowerCase().trim();
-        const rYearDigits = cleanTid.replace(/[^0-9]/g, "");
-        if (
-          cleanTid === targetId ||
-          cleanTid === targetLabel ||
-          cleanTid.includes(targetLabel) ||
-          targetId.includes(cleanTid) ||
-          (targetYearDigits && rYearDigits && (targetYearDigits.includes(rYearDigits) || rYearDigits.includes(targetYearDigits)))
-        ) {
-          return true;
-        }
-      }
-
-      // 2. Match via event association (event belongs to this tenure's historical roster)
-      const rSlug = (r.eventSlug || "").toLowerCase();
-      const rId = (r.eventId || "").toLowerCase();
-      const rName = (r.eventName || "").toLowerCase();
-
+    if (r.tenureId) {
+      const cleanTid = String(r.tenureId).toLowerCase().trim();
+      const rYearDigits = cleanTid.replace(/[^0-9]/g, "");
       if (
-        (rSlug && (tenureEventSlugs.has(rSlug) || tenureEventIds.has(rSlug))) ||
-        (rId && (tenureEventIds.has(rId) || tenureEventSlugs.has(rId))) ||
-        (rName && tenureEventNames.has(rName))
+        cleanTid === targetId ||
+        cleanTid === targetLabel ||
+        cleanTid.includes(targetLabel) ||
+        targetId.includes(cleanTid) ||
+        (targetYearDigits && rYearDigits && (targetYearDigits.includes(rYearDigits) || rYearDigits.includes(targetYearDigits)))
       ) {
         return true;
       }
+    }
 
-      // 3. Current live tenure matches all active events in eventsList
-      if (currentTenure.isCurrent || currentTenure.status === "active") {
-        const matchesCurrentEvent = eventsList.some((e) =>
-          (e.id && (e.id === r.eventId || e.id === r.eventSlug)) ||
-          (e.slug && (e.slug === r.eventSlug || e.slug === r.eventId)) ||
-          (e.name && e.name.toLowerCase() === rName)
-        );
-        if (matchesCurrentEvent) return true;
+    const rSlug = (r.eventSlug || "").toLowerCase();
+    const rId = (r.eventId || "").toLowerCase();
+    const rName = (r.eventName || "").toLowerCase();
+    if (
+      (rSlug && (tenureEventSlugs.has(rSlug) || tenureEventIds.has(rSlug))) ||
+      (rId && (tenureEventIds.has(rId) || tenureEventSlugs.has(rId))) ||
+      (rName && tenureEventNames.has(rName))
+    ) {
+      return true;
+    }
 
-        // If registration was made under active session and not tagged to an older archived tenure
-        if (!r.tenureId) return true;
+    if (currentTenure.isCurrent || currentTenure.status === "active") {
+      const matchesCurrentEvent = eventsList.some((e) =>
+        (e.id && (e.id === r.eventId || e.id === r.eventSlug)) ||
+        (e.slug && (e.slug === r.eventSlug || e.slug === r.eventId)) ||
+        (e.name && e.name.toLowerCase() === rName)
+      );
+      if (matchesCurrentEvent || !r.tenureId) return true;
+    }
+
+    if (!isNaN(tenureStartMs) && !isNaN(tenureEndMs) && !currentTenure.isCurrent) {
+      const targetTime = r.paidAt || r.registeredAt || r.createdAt;
+      if (targetTime) {
+        const t = getTimestampMs(targetTime);
+        if (!isNaN(t) && t >= tenureStartMs && t <= tenureEndMs) return true;
       }
+    }
+    return false;
+  }, [selectedTenureId, tenuresList, eventsList]);
 
-      // 4. Historical archived tenure boundary check (only when both startDate and endDate exist)
-      if (!isNaN(tenureStartMs) && !isNaN(tenureEndMs) && !currentTenure.isCurrent) {
-        const targetTime = r.paidAt || r.registeredAt || r.createdAt;
-        if (targetTime) {
-          const t = getTimestampMs(targetTime);
-          if (!isNaN(t) && t >= tenureStartMs && t <= tenureEndMs) {
-            return true;
-          }
-        }
-      }
+  const matchesSelectedEvent = useCallback((r: any): boolean => {
+    if (!selectedEventSlug) return false;
+    if (selectedEventSlug === "all") return true;
 
-      return false;
-    });
-  }, [registrations, isRegistrationOwned, selectedTenureId, tenuresList, eventsList]);
+    const selectedEvt = allKnownEvents.find(
+      (e) =>
+        (e.slug && e.slug.toLowerCase() === selectedEventSlug.toLowerCase()) ||
+        (e.name && e.name.toLowerCase() === selectedEventSlug.toLowerCase()) ||
+        e.id === selectedEventSlug
+    );
 
-  const filteredByEvent = useMemo(() => {
-    // If no event filter is chosen yet, return empty list to prevent initial load lag
-    if (!selectedEventSlug) return [];
-    if (selectedEventSlug === "all") return filteredByTenure;
-    const selectedEvt = allKnownEvents.find((e) => (e.slug && e.slug.toLowerCase() === selectedEventSlug.toLowerCase()) || (e.name && e.name.toLowerCase() === selectedEventSlug.toLowerCase()) || e.id === selectedEventSlug);
-    
     const childNames = new Set<string>();
     const childSlugs = new Set<string>();
     const childIds = new Set<string>();
@@ -1040,38 +1032,47 @@ export default function AdminPaymentsPage() {
       });
     }
 
-    return filteredByTenure.filter((r) => {
-      const rName = (r.eventName || "").toLowerCase();
-      const rSlug = (r.eventSlug || "").toLowerCase();
-      const rId = (r.eventId || "").toLowerCase();
-      const rParentId = (r.parentEventId || "").toLowerCase();
-      const rParentName = (r.parentEventName || "").toLowerCase();
+    const rName = (r.eventName || "").toLowerCase();
+    const rSlug = (r.eventSlug || "").toLowerCase();
+    const rId = (r.eventId || "").toLowerCase();
+    const rParentId = (r.parentEventId || "").toLowerCase();
+    const rParentName = (r.parentEventName || "").toLowerCase();
 
-      const matchesDirect =
-        rName === selectedEventSlug.toLowerCase() ||
-        rSlug === selectedEventSlug.toLowerCase() ||
-        rId === selectedEventSlug.toLowerCase() ||
-        (selectedEvt && (
-          rName === (selectedEvt.name || "").toLowerCase() || 
-          rSlug === (selectedEvt.slug || "").toLowerCase() ||
-          rId === selectedEvt.id.toLowerCase()
-        ));
+    const matchesDirect =
+      rName === selectedEventSlug.toLowerCase() ||
+      rSlug === selectedEventSlug.toLowerCase() ||
+      rId === selectedEventSlug.toLowerCase() ||
+      (selectedEvt && (
+        rName === (selectedEvt.name || "").toLowerCase() ||
+        rSlug === (selectedEvt.slug || "").toLowerCase() ||
+        rId === selectedEvt.id.toLowerCase()
+      ));
 
-      const matchesChild =
-        childNames.has(rName) ||
-        childSlugs.has(rSlug) ||
-        childIds.has(rId) ||
-        childSlugs.has(rId) ||
-        childIds.has(rSlug) ||
-        (selectedEvt && (
-          rParentId === selectedEvt.id.toLowerCase() ||
-          rParentId === selectedEvt.slug.toLowerCase() ||
-          (rParentName && rParentName === selectedEvt.name.toLowerCase())
-        ));
+    const matchesChild =
+      childNames.has(rName) ||
+      childSlugs.has(rSlug) ||
+      childIds.has(rId) ||
+      childSlugs.has(rId) ||
+      childIds.has(rSlug) ||
+      (selectedEvt && (
+        rParentId === selectedEvt.id.toLowerCase() ||
+        rParentId === selectedEvt.slug.toLowerCase() ||
+        (rParentName && rParentName === selectedEvt.name.toLowerCase())
+      ));
 
-      return matchesDirect || matchesChild;
-    });
-  }, [filteredByTenure, selectedEventSlug, allKnownEvents]);
+    return Boolean(matchesDirect || matchesChild);
+  }, [selectedEventSlug, allKnownEvents]);
+
+  // Filter Payments by Tenure & Event
+  const filteredByTenure = useMemo(() => {
+    return enrichedRegistrations.filter(isRegistrationOwned).filter(matchesSelectedTenure);
+  }, [enrichedRegistrations, isRegistrationOwned, matchesSelectedTenure]);
+
+  const filteredByEvent = useMemo(() => {
+    if (!selectedEventSlug) return [];
+    if (selectedEventSlug === "all") return filteredByTenure;
+    return filteredByTenure.filter(matchesSelectedEvent);
+  }, [filteredByTenure, selectedEventSlug, matchesSelectedEvent]);
 
   // Current selected event object (null if all or empty)
   const currentSelectedEventObj = useMemo(() => {
@@ -1321,8 +1322,6 @@ export default function AdminPaymentsPage() {
       }
     }
 
-    const selLower = selectedEventSlug.toLowerCase();
-
     return expiredSessionsList
       .filter((s) => {
         if (paidOrderIds.has(s.orderId)) return false;
@@ -1330,20 +1329,7 @@ export default function AdminPaymentsPage() {
         const eKey = String(s.email || "").toLowerCase().trim();
         const evKeys = [s.eventId, s.eventSlug, s.eventName].filter(Boolean).map((x) => String(x).toLowerCase().trim());
         if (eKey && evKeys.some((ev) => paidStudentEvents.has(`${eKey}::${ev}`))) return false;
-
-        if (selLower !== "all") {
-          const matchesEvt =
-            String(s.eventSlug || "").toLowerCase() === selLower ||
-            String(s.eventId || "").toLowerCase() === selLower ||
-            String(s.eventName || "").toLowerCase() === selLower ||
-            (currentSelectedEventObj && (
-              String(s.eventId || "").toLowerCase() === currentSelectedEventObj.id.toLowerCase() ||
-              String(s.eventSlug || "").toLowerCase() === (currentSelectedEventObj.slug || "").toLowerCase() ||
-              String(s.eventName || "").toLowerCase() === (currentSelectedEventObj.name || "").toLowerCase()
-            ));
-          if (!matchesEvt) return false;
-        }
-        return true;
+        return matchesSelectedTenure(s) && matchesSelectedEvent(s);
       })
       .map((s) => ({
         ...(s.registrationData || {}),
@@ -1353,6 +1339,8 @@ export default function AdminPaymentsPage() {
         eventId: s.eventId,
         eventSlug: s.eventSlug,
         eventName: s.eventName,
+        parentEventId: s.parentEventId,
+        parentEventName: s.parentEventName,
         participantName: s.participantName,
         email: s.email,
         phone: s.phone,
@@ -1369,7 +1357,7 @@ export default function AdminPaymentsPage() {
         _sessionDraft: s,
       }))
       .filter((r) => isRegistrationOwned(r as any));
-  }, [expiredSessionsList, registrations, selectedEventSlug, currentSelectedEventObj, isRegistrationOwned]);
+  }, [expiredSessionsList, registrations, selectedEventSlug, matchesSelectedTenure, matchesSelectedEvent, isRegistrationOwned]);
 
   // Primary Table Rows (Filtered by Status Tab & Search)
   const displayedPayments = useMemo(() => {
