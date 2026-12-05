@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useMemo, useDeferredValue } from "react";
-import { Search, Filter, Sparkles, Users } from "lucide-react";
+import { Search, Filter, Sparkles, Users, X } from "lucide-react";
 import { getStoredClubs, syncClubsFromFirestore, subscribeToClubs, withHostingCommitteeClub, isCharteredClub } from "@/lib/councilStore";
 import { ClubItem } from "@/types";
 import { ClubCard } from "@/components/clubs/ClubCard";
@@ -92,33 +92,43 @@ export default function ClubsDirectoryPage() {
   }, [filteredClubs]);
 
   return (
-    <div className="min-h-screen bg-[#F8FAFC] py-12 px-4 sm:px-6 lg:px-8 space-y-12 text-[#0F172A]">
-      <div className="max-w-7xl mx-auto space-y-10">
+    <div className="min-h-screen bg-[#F8FAFC] py-6 sm:py-12 px-4 sm:px-6 lg:px-8 text-[#0F172A]">
+      <div className="max-w-7xl mx-auto space-y-5 sm:space-y-10">
         
         {/* Page Header */}
-        <div className="space-y-4 max-w-3xl">
+        <div className="space-y-3 sm:space-y-4 max-w-3xl">
           <h1 className="font-extrabold text-4xl sm:text-6xl text-[#0F172A] tracking-tight uppercase leading-none font-heading">
             {charteredClubsCount > 0 ? charteredClubsCount : 12} CLUBS.
             <br />
             <span className="text-[#E78023]">ONE COMMUNITY.</span>
           </h1>
-          <p className="text-base sm:text-lg text-slate-600 font-medium font-sans">
+          <p className="text-sm sm:text-lg text-slate-600 font-medium font-sans">
             Find your space. Build your people. Create something that matters.
           </p>
         </div>
 
-        {/* Search Toolbar */}
-        <div className="p-4 sm:p-6 rounded-3xl bg-white border border-slate-200 shadow-xs">
-          <div className="relative">
-            <Search className="w-5 h-5 text-slate-400 absolute left-4 top-1/2 -translate-y-1/2" />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search by club name, category, or interests..."
-              className="w-full pl-12 pr-4 py-3.5 rounded-2xl bg-slate-50 border border-slate-200 text-slate-900 text-sm font-medium focus:outline-none focus:border-[#17458F] placeholder:text-slate-400 font-sans"
-            />
-          </div>
+        {/* Unified Search Bar (Compact & 16px on mobile, clean single-surface on desktop) */}
+        <div className="relative">
+          <Search className="absolute left-3.5 sm:left-4 top-1/2 -translate-y-1/2 w-4 h-4 sm:w-5 sm:h-5 text-slate-400 pointer-events-none" />
+          <input
+            type="search"
+            aria-label="Search clubs"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Search clubs, categories, or interests..."
+            className="w-full h-12 sm:h-[54px] pl-10 sm:pl-12 pr-12 sm:pr-20 rounded-2xl bg-white border border-slate-200 text-slate-900 placeholder:text-slate-400 text-base sm:text-sm font-medium shadow-xs hover:border-slate-300 focus:outline-none focus:border-[#17458F] focus:ring-4 focus:ring-[#17458F]/10 transition-all font-sans [&::-webkit-search-cancel-button]:hidden"
+          />
+          {searchQuery && (
+            <button
+              type="button"
+              onClick={() => setSearchQuery("")}
+              aria-label="Clear search"
+              className="absolute right-1.5 sm:right-2.5 top-1/2 -translate-y-1/2 min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 sm:px-3 sm:py-1.5 rounded-xl flex items-center justify-center gap-1 text-xs font-bold uppercase text-slate-500 hover:text-slate-800 hover:bg-slate-100 transition-colors cursor-pointer"
+            >
+              <X className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
+              <span className="hidden sm:inline">Clear</span>
+            </button>
+          )}
         </div>
 
         {/* Clubs Grid */}
