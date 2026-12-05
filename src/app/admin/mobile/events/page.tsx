@@ -76,19 +76,16 @@ export default function MobileEventsPage() {
   const [isSaving, setIsSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
-  // 10 Basic Editable Fields
+  // Basic Editable Fields (matching main admin console)
   const [rawDate, setRawDate] = useState("");
-  const [startTime, setStartTime] = useState("");
-  const [endTime, setEndTime] = useState("");
+  const [eventTime, setEventTime] = useState("");
   const [venue, setVenue] = useState("");
   const [status, setStatus] = useState<EventStatus>("Registration Open");
   const [limitEnabled, setLimitEnabled] = useState(false);
   const [maxRegistrations, setMaxRegistrations] = useState("");
   const [regStartDate, setRegStartDate] = useState("");
-  const [regStartTime, setRegStartTime] = useState("00:00");
   const [regCloseDate, setRegCloseDate] = useState("");
-  const [regCloseTime, setRegCloseTime] = useState("23:59");
-  const [targetAudience, setTargetAudience] = useState<TargetAudience>("inter_college");
+  const [regCloseTime, setRegCloseTime] = useState("");
   const [whatsappGroupUrl, setWhatsappGroupUrl] = useState("");
 
   useEffect(() => {
@@ -140,20 +137,17 @@ export default function MobileEventsPage() {
 
   const startEditing = (ev: EventItem) => {
     setRawDate(toIsoDateInput(ev.rawDate || ev.date));
-    setStartTime((ev as any).startTime || "");
-    setEndTime((ev as any).endTime || "");
+    setEventTime(ev.time || "");
     setVenue(ev.venue || "");
     setStatus(ev.status || "Registration Open");
     const hasCap = typeof ev.maxRegistrations === "number" && ev.maxRegistrations > 0;
     setLimitEnabled(hasCap);
     setMaxRegistrations(hasCap ? String(ev.maxRegistrations) : "");
     setRegStartDate(toIsoDateInput(ev.registrationStartDate));
-    setRegStartTime((ev as any).registrationStartTime || "00:00");
     setRegCloseDate(
       toIsoDateInput((ev as any).rawRegistrationDeadline || ev.registrationDeadline)
     );
-    setRegCloseTime(ev.registrationCloseTime || "23:59");
-    setTargetAudience(ev.targetAudience || "inter_college");
+    setRegCloseTime(ev.registrationCloseTime || "");
     setWhatsappGroupUrl(getWhatsAppLinkFromEvent(ev));
     setFormError(null);
     setIsEditing(true);
@@ -173,10 +167,10 @@ export default function MobileEventsPage() {
       }
     }
     if (regStartDate && regCloseDate) {
-      const sMs = new Date(`${regStartDate}T${regStartTime || "00:00"}:00+05:30`).getTime();
+      const sMs = new Date(`${regStartDate}T00:00:00+05:30`).getTime();
       const eMs = new Date(`${regCloseDate}T${regCloseTime || "23:59"}:00+05:30`).getTime();
-      if (eMs <= sMs) {
-        setFormError("Registration closing time must be after opening time.");
+      if (eMs < sMs) {
+        setFormError("Registration closing date/time must be on or after opening date.");
         return;
       }
     }
@@ -215,16 +209,13 @@ export default function MobileEventsPage() {
           eventId: selectedEvent.id,
           updates: {
             rawDate,
-            startTime,
-            endTime,
+            time: eventTime.trim(),
             venue: venue.trim(),
             status,
             maxRegistrations: limitEnabled ? Number(maxRegistrations) : null,
             registrationStartDate: regStartDate,
-            registrationStartTime: regStartTime,
             registrationDeadline: regCloseDate,
             registrationCloseTime: regCloseTime,
-            targetAudience,
             whatsappGroupUrl: whatsappGroupUrl.trim(),
           },
         }),
@@ -400,20 +391,6 @@ export default function MobileEventsPage() {
                 </span>
               </div>
               <div className="px-4 py-2.5 flex justify-between gap-2">
-                <span className="text-slate-500">Event Access</span>
-                <span className="font-bold text-slate-900 flex items-center gap-1">
-                  {selectedEvent.targetAudience === "jdcoem_only" ? (
-                    <>
-                      <GraduationCap className="w-3.5 h-3.5 text-[#E78023]" /> JDCOEM Only
-                    </>
-                  ) : (
-                    <>
-                      <Globe className="w-3.5 h-3.5 text-[#17458F]" /> Inter-College
-                    </>
-                  )}
-                </span>
-              </div>
-              <div className="px-4 py-2.5 flex justify-between gap-2">
                 <span className="text-slate-500 flex items-center gap-1.5">
                   <Link2 className="w-3.5 h-3.5" /> WhatsApp Link
                 </span>
@@ -444,28 +421,18 @@ export default function MobileEventsPage() {
                   type="date"
                   value={rawDate}
                   onChange={(e) => setRawDate(e.target.value)}
-                  className="w-full min-h-[44px] px-3 rounded-xl border border-slate-200 bg-white text-sm text-slate-900"
+                  className="w-full min-w-0 max-w-full box-border min-h-[44px] px-3 rounded-xl border border-slate-200 bg-white text-sm text-slate-900"
                 />
               </div>
-              <div className="grid grid-cols-2 gap-2.5">
-                <div className="space-y-1">
-                  <label className="text-xs font-semibold text-slate-700">Start Time</label>
-                  <input
-                    type="time"
-                    value={startTime}
-                    onChange={(e) => setStartTime(e.target.value)}
-                    className="w-full min-h-[44px] px-3 rounded-xl border border-slate-200 bg-white text-sm text-slate-900"
-                  />
-                </div>
-                <div className="space-y-1">
-                  <label className="text-xs font-semibold text-slate-700">End Time</label>
-                  <input
-                    type="time"
-                    value={endTime}
-                    onChange={(e) => setEndTime(e.target.value)}
-                    className="w-full min-h-[44px] px-3 rounded-xl border border-slate-200 bg-white text-sm text-slate-900"
-                  />
-                </div>
+              <div className="space-y-1">
+                <label className="text-xs font-semibold text-slate-700">Event Time</label>
+                <input
+                  type="text"
+                  value={eventTime}
+                  onChange={(e) => setEventTime(e.target.value)}
+                  placeholder="e.g. 10:00 AM IST"
+                  className="w-full min-w-0 max-w-full box-border min-h-[44px] px-3 rounded-xl border border-slate-200 bg-white text-sm text-slate-900"
+                />
               </div>
               <div className="space-y-1">
                 <label className="text-xs font-semibold text-slate-700">Venue</label>
@@ -474,39 +441,28 @@ export default function MobileEventsPage() {
                   value={venue}
                   onChange={(e) => setVenue(e.target.value)}
                   placeholder="e.g. Main Auditorium, JDCOEM"
-                  className="w-full min-h-[44px] px-3 rounded-xl border border-slate-200 bg-white text-sm text-slate-900"
+                  className="w-full min-w-0 max-w-full box-border min-h-[44px] px-3 rounded-xl border border-slate-200 bg-white text-sm text-slate-900"
                 />
               </div>
             </div>
 
-            {/* Section 2: Status & Access */}
+            {/* Section 2: Status */}
             <div className="space-y-3 pt-2 border-t border-slate-100">
               <h3 className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                Status &amp; Access
+                Event Status
               </h3>
               <div className="space-y-1">
-                <label className="text-xs font-semibold text-slate-700">Event Status</label>
+                <label className="text-xs font-semibold text-slate-700">Status</label>
                 <select
                   value={status}
                   onChange={(e) => setStatus(e.target.value as EventStatus)}
-                  className="w-full min-h-[44px] px-3 rounded-xl border border-slate-200 bg-white text-sm font-semibold text-slate-900"
+                  className="w-full min-w-0 max-w-full box-border min-h-[44px] px-3 rounded-xl border border-slate-200 bg-white text-sm font-semibold text-slate-900"
                 >
                   {EVENT_STATUS_OPTIONS.map((opt) => (
                     <option key={opt} value={opt}>
                       {opt}
                     </option>
                   ))}
-                </select>
-              </div>
-              <div className="space-y-1">
-                <label className="text-xs font-semibold text-slate-700">Event Access</label>
-                <select
-                  value={targetAudience}
-                  onChange={(e) => setTargetAudience(e.target.value as TargetAudience)}
-                  className="w-full min-h-[44px] px-3 rounded-xl border border-slate-200 bg-white text-sm font-semibold text-slate-900"
-                >
-                  <option value="inter_college">Inter-College / Open to All</option>
-                  <option value="jdcoem_only">JDCOEM Only</option>
                 </select>
               </div>
             </div>
@@ -546,49 +502,38 @@ export default function MobileEventsPage() {
                       value={maxRegistrations}
                       onChange={(e) => setMaxRegistrations(e.target.value)}
                       placeholder="e.g. 150"
-                      className="w-full min-h-[44px] px-3 rounded-xl border border-slate-200 bg-white text-sm font-bold text-slate-900"
+                      className="w-full min-w-0 max-w-full box-border min-h-[44px] px-3 rounded-xl border border-slate-200 bg-white text-sm font-bold text-slate-900"
                     />
                   </div>
                 )}
 
-                <div className="grid grid-cols-2 gap-2.5">
-                  <div className="space-y-1">
-                    <label className="text-xs font-semibold text-slate-700">Reg Opens Date</label>
-                    <input
-                      type="date"
-                      value={regStartDate}
-                      onChange={(e) => setRegStartDate(e.target.value)}
-                      className="w-full min-h-[44px] px-3 rounded-xl border border-slate-200 bg-white text-sm text-slate-900"
-                    />
-                  </div>
-                  <div className="space-y-1">
-                    <label className="text-xs font-semibold text-slate-700">Opens Time</label>
-                    <input
-                      type="time"
-                      value={regStartTime}
-                      onChange={(e) => setRegStartTime(e.target.value)}
-                      className="w-full min-h-[44px] px-3 rounded-xl border border-slate-200 bg-white text-sm text-slate-900"
-                    />
-                  </div>
+                <div className="space-y-1">
+                  <label className="text-xs font-semibold text-slate-700">Registration Opens (Date)</label>
+                  <input
+                    type="date"
+                    value={regStartDate}
+                    onChange={(e) => setRegStartDate(e.target.value)}
+                    className="w-full min-w-0 max-w-full box-border min-h-[44px] px-3 rounded-xl border border-slate-200 bg-white text-sm text-slate-900"
+                  />
                 </div>
 
                 <div className="grid grid-cols-2 gap-2.5">
-                  <div className="space-y-1">
+                  <div className="space-y-1 min-w-0">
                     <label className="text-xs font-semibold text-slate-700">Reg Closes Date</label>
                     <input
                       type="date"
                       value={regCloseDate}
                       onChange={(e) => setRegCloseDate(e.target.value)}
-                      className="w-full min-h-[44px] px-3 rounded-xl border border-slate-200 bg-white text-sm text-slate-900"
+                      className="w-full min-w-0 max-w-full box-border min-h-[44px] px-3 rounded-xl border border-slate-200 bg-white text-sm text-slate-900"
                     />
                   </div>
-                  <div className="space-y-1">
+                  <div className="space-y-1 min-w-0">
                     <label className="text-xs font-semibold text-slate-700">Closes Time</label>
                     <input
                       type="time"
                       value={regCloseTime}
                       onChange={(e) => setRegCloseTime(e.target.value)}
-                      className="w-full min-h-[44px] px-3 rounded-xl border border-slate-200 bg-white text-sm text-slate-900"
+                      className="w-full min-w-0 max-w-full box-border min-h-[44px] px-3 rounded-xl border border-slate-200 bg-white text-sm text-slate-900"
                     />
                   </div>
                 </div>

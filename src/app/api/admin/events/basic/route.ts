@@ -124,10 +124,9 @@ export async function PATCH(req: NextRequest) {
       }
     }
 
-    // Validate only the 10 allowed basic fields
+    // Validate only the basic fields matching the main admin console
     const rawDate = typeof updates.rawDate === "string" ? updates.rawDate.trim() : existing.rawDate || "";
-    const startTime = typeof updates.startTime === "string" ? updates.startTime.trim() : "";
-    const endTime = typeof updates.endTime === "string" ? updates.endTime.trim() : "";
+    const directTime = typeof updates.time === "string" ? updates.time.trim() : "";
     const venue = typeof updates.venue === "string" ? updates.venue.trim() : existing.venue || "";
     let nextStatus = typeof updates.status === "string" ? updates.status.trim() : existing.status;
 
@@ -138,15 +137,11 @@ export async function PATCH(req: NextRequest) {
       return NextResponse.json({ success: false, error: "Invalid event status." }, { status: 400 });
     }
 
-    // Registration open/close validation
+    // Registration open (date only) & close (date + time) validation
     const regStartDate =
       typeof updates.registrationStartDate === "string"
         ? updates.registrationStartDate.trim()
         : existing.registrationStartDate || "";
-    const regStartTime =
-      typeof updates.registrationStartTime === "string"
-        ? updates.registrationStartTime.trim()
-        : existing.registrationStartTime || "00:00";
     const regDeadline =
       typeof updates.registrationDeadline === "string"
         ? updates.registrationDeadline.trim()
@@ -154,14 +149,14 @@ export async function PATCH(req: NextRequest) {
     const regCloseTime =
       typeof updates.registrationCloseTime === "string"
         ? updates.registrationCloseTime.trim()
-        : existing.registrationCloseTime || "23:59";
+        : existing.registrationCloseTime || "";
 
     if (regStartDate && regDeadline && /^\d{4}-\d{2}-\d{2}$/.test(regStartDate) && /^\d{4}-\d{2}-\d{2}$/.test(regDeadline)) {
-      const startIso = `${regStartDate}T${regStartTime || "00:00"}:00+05:30`;
+      const startIso = `${regStartDate}T00:00:00+05:30`;
       const endIso = `${regDeadline}T${regCloseTime || "23:59"}:00+05:30`;
-      if (new Date(endIso).getTime() <= new Date(startIso).getTime()) {
+      if (new Date(endIso).getTime() < new Date(startIso).getTime()) {
         return NextResponse.json(
-          { success: false, error: "Registration closing date/time must be after opening date/time." },
+          { success: false, error: "Registration closing date/time must be on or after opening date." },
           { status: 400 }
         );
       }
@@ -216,11 +211,7 @@ export async function PATCH(req: NextRequest) {
       }
     }
 
-    // Target audience validation
-    const targetAudience =
-      updates.targetAudience === "jdcoem_only" || updates.targetAudience === "inter_college"
-        ? updates.targetAudience
-        : existing.targetAudience || "inter_college";
+    const isNoReg = Boolean(existing.noRegistrationRequired);
 
     // Response limit (maxRegistrations) & server-side capacity check
     let maxRegistrations: number | null =
@@ -238,7 +229,6 @@ export async function PATCH(req: NextRequest) {
       maxRegistrations = Math.floor(maxRegistrations);
     }
 
-    // Count active non-cancelled, non-test registrations
     const eventSlug = String(existing.slug || "").trim();
     const [bySlugSnap, byIdSnap] = await Promise.all([
       eventSlug
@@ -263,7 +253,7 @@ export async function PATCH(req: NextRequest) {
       }
     }
 
-    if (maxRegistrations !== null && activeCount >= maxRegistrations) {
+    if (!isNoReg && maxRegistrations !== null && activeCount >= maxRegistrations) {
       if (existing.status === "Registration Closed" && nextStatus === "Registration Open") {
         return NextResponse.json(
           {
@@ -278,24 +268,14 @@ export async function PATCH(req: NextRequest) {
       }
     }
 
-    // Build formatted time string in IST
-    let formattedTime = existing.time || "10:00 AM IST";
-    if (startTime && endTime) {
-      formattedTime = `${format12HourTime(startTime)} – ${format12HourTime(endTime)} IST`;
-    } else if (startTime) {
-      formattedTime = `${format12HourTime(startTime)} IST`;
-    }
+    const formattedTime = directTime || existing.time || "10:00 AM IST";
 
     const formattedDate = rawDate ? formatReadableDateIST(rawDate) : existing.date || "TBD";
-
-    const isNoReg = Boolean(existing.noRegistrationRequired);
 
     const patchPayload: Record<string, any> = {
       rawDate: rawDate || existing.rawDate || "",
       date: formattedDate,
       time: formattedTime,
-      ...(startTime ? { startTime } : {}),
-      ...(endTime ? { endTime } : {}),
       venue,
       status: nextStatus,
       isLive: nextStatus === "draft" ? false : true,
@@ -304,7 +284,6 @@ export async function PATCH(req: NextRequest) {
         : {
             maxRegistrations: maxRegistrations ?? null,
             registrationStartDate: regStartDate || "",
-            registrationStartTime: regStartTime || "",
             registrationDeadline:
               regDeadline && /^\d{4}-\d{2}-\d{2}$/.test(regDeadline)
                 ? formatReadableDateIST(regDeadline)
@@ -315,8 +294,6 @@ export async function PATCH(req: NextRequest) {
                 : existing.rawRegistrationDeadline || "",
             registrationCloseTime: regCloseTime || "",
           }),
-      targetAudience,
-      isInterCollege: targetAudience === "inter_college",
       ...(whatsappGroupUrl !== undefined
         ? {
             whatsappGroupUrl: whatsappGroupUrl || "",
