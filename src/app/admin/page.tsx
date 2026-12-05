@@ -54,8 +54,7 @@ import { getStoredDepartments, saveStoredDepartments } from "@/lib/departmentsSt
 import { getStoredGalleryPhotos, saveStoredGalleryPhotos } from "@/lib/galleryStore";
 import { getStoredHeroSettings, saveStoredHeroSettings } from "@/lib/heroStore";
 import { db } from "@/lib/firebase/config";
-import { collection, getCountFromServer } from "firebase/firestore";
-import { subscribeToRegistrationsFromFirestore, subscribeToUsersFromFirestore } from "@/lib/firebase/firestore";
+import { collection, getCountFromServer, query, where } from "firebase/firestore";
 import { useAuth } from "@/context/AuthContext";
 import { 
   scanFirestoreImageStorage, 
@@ -141,27 +140,31 @@ export default function AdminOverviewPage() {
             setUsersCount(count);
           }
         }).catch(() => {});
+
+        getCountFromServer(query(collection(db, "registrations"), where("status", "!=", "CANCELLED"))).then((snap) => {
+          const count = snap.data().count;
+          if (typeof count === "number") {
+            hasServerRegsRef.current = true;
+            setRegistrationsCount(count);
+          }
+        }).catch(() => {
+          getCountFromServer(collection(db!, "registrations")).then((snap) => {
+            const count = snap.data().count;
+            if (typeof count === "number") {
+              hasServerRegsRef.current = true;
+              setRegistrationsCount(count);
+            }
+          }).catch(() => {});
+        });
       } catch {}
     };
 
     fetchServerCounts();
 
-    const unsubUsers = subscribeToUsersFromFirestore((remoteUsers) => {
-      hasServerUsersRef.current = true;
-      setUsersCount(remoteUsers.length);
-    });
-
-    const unsubRegs = subscribeToRegistrationsFromFirestore((remoteRegs) => {
-      hasServerRegsRef.current = true;
-      setRegistrationsCount(remoteRegs.length);
-    });
-
     window.addEventListener("online", fetchServerCounts);
     window.addEventListener("src_session_recovered", fetchServerCounts);
 
     return () => {
-      unsubUsers();
-      unsubRegs();
       window.removeEventListener("online", fetchServerCounts);
       window.removeEventListener("src_session_recovered", fetchServerCounts);
     };

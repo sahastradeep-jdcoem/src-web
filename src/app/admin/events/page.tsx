@@ -181,16 +181,6 @@ export default function AdminEventsPage() {
       if (latest) setSelectedTenureId(latest.id);
     }
 
-    syncTenuresFromFirestore().then((res) => {
-      if (res && res.length > 0) {
-        setTenuresList(res);
-        if (!userSelectedTenure) {
-          const latest = getLatestAvailableTenure(res);
-          if (latest) setSelectedTenureId(latest.id);
-        }
-      }
-    });
-
     const unsubscribeEvents = subscribeToEvents((remoteEvents) => {
       if (Array.isArray(remoteEvents)) {
         setEventsList(remoteEvents);

@@ -94,25 +94,6 @@ export default function EventsPage() {
     }
     refreshTenures();
 
-    // 2. Fetch from Firestore server directly (<150ms)
-    syncEventsFromFirestore().then((res) => {
-      if (res && Array.isArray(res) && res.length > 0) {
-        hasSynced.current = true;
-        setEventsList(res);
-        setIsLoadingEvents(false);
-      }
-    }).catch(() => {
-      if (!hasSynced.current) {
-        const fallback = getStoredEvents();
-        if (fallback.length > 0) setEventsList(fallback);
-        setIsLoadingEvents(false);
-      }
-    });
-
-    syncTenuresFromFirestore().then((res) => {
-      if (res && Array.isArray(res)) refreshTenures();
-    });
-
     const unsubscribeEvents = subscribeToEvents((remoteEvents) => {
       if (Array.isArray(remoteEvents) && remoteEvents.length > 0) {
         hasSynced.current = true;

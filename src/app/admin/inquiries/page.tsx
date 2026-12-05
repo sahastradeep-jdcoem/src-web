@@ -75,25 +75,10 @@ export default function AdminInquiriesPage() {
   const [confirmDeleteItem, setConfirmDeleteItem] = useState<ContactSubmissionRecord | null>(null);
   const [copiedEmail, setCopiedEmail] = useState(false);
 
-  // Real-time dual-subscription: immediate fetch + live onSnapshot listener (auth-gated)
+  // Live onSnapshot listener (delivers initial cloud snapshot & real-time updates, auth-gated)
   useEffect(() => {
     if (!isAuthReady || !isFirebaseAuthenticated || !user?.uid) return;
     let active = true;
-
-    getContactSubmissionsFromFirestore()
-      .then((items) => {
-        if (!active) return;
-        setInquiries(items);
-        setLoadError(null);
-      })
-      .catch((err) => {
-        if (!active) return;
-        console.error("Failed to fetch contact submissions:", err);
-        setLoadError("Could not load contact inquiries. Check your admin permissions or network.");
-      })
-      .finally(() => {
-        if (active) setIsLoading(false);
-      });
 
     const unsubscribe = subscribeToContactSubmissionsFromFirestore(
       (items) => {

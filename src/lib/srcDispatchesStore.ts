@@ -5,7 +5,7 @@ import {
   subscribeToSiteContent,
   cleanUndefined 
 } from "./firebase/firestore";
-import { enqueueCloudWrite, reconcileArrayDatasets } from "./dataSyncEngine";
+import { enqueueCloudWrite, reconcileArrayDatasets, isSessionSyncFresh, markSessionSynced } from "./dataSyncEngine";
 
 export const SRC_DISPATCHES_STORAGE_KEY = "src_dispatches_v1";
 export const SRC_DISPATCH_RESPONSES_STORAGE_KEY = "src_dispatch_responses_v1";
@@ -190,8 +190,13 @@ export async function saveStoredSrcDispatches(dispatches: SrcDispatch[]): Promis
 
 export async function syncSrcDispatchesFromFirestore(): Promise<SrcDispatch[]> {
   try {
+    if (isSessionSyncFresh("src_dispatches", 60_000)) {
+      const cached = getStoredSrcDispatches();
+      if (cached.length > 0) return cached;
+    }
     const remote = await getSiteContentFromFirestore("src_dispatches");
     if (remote && Array.isArray(remote)) {
+      markSessionSynced("src_dispatches");
       const local = getStoredSrcDispatches();
       const reconciled = reconcileArrayDatasets(local, remote);
       const compacted = compactSrcDispatches(reconciled);

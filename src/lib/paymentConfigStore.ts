@@ -3,7 +3,7 @@ import {
   saveSiteContentToFirestore,
   subscribeToSiteContent
 } from "./firebase/firestore";
-import { enqueueCloudWrite } from "./dataSyncEngine";
+import { enqueueCloudWrite, isSessionSyncFresh, markSessionSynced } from "./dataSyncEngine";
 
 export type PaymentGatewayType = "paytm_business";
 
@@ -140,8 +140,12 @@ export async function updatePaymentConfig(
  */
 export async function syncPaymentConfigFromFirestore(): Promise<PaymentConfig> {
   try {
+    if (isSessionSyncFresh(PAYMENT_CONFIG_DOC_ID, 60_000)) {
+      return getStoredPaymentConfig();
+    }
     const remote = await getSiteContentFromFirestore<PaymentConfig>(PAYMENT_CONFIG_DOC_ID);
     if (remote && typeof remote === "object") {
+      markSessionSynced(PAYMENT_CONFIG_DOC_ID);
       const merged: PaymentConfig = {
         ...DEFAULT_PAYMENT_CONFIG,
         ...remote,

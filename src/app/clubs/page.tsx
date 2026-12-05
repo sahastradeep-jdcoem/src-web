@@ -36,13 +36,6 @@ export default function ClubsDirectoryPage() {
     setClubs(cached);
     if (cached.length > 0) setIsLoading(false);
 
-    syncClubsFromFirestore().then((res) => {
-      if (res && res.length > 0) setClubs(res);
-      setIsLoading(false);
-    }).catch(() => {
-      setIsLoading(false);
-    });
-
     const unsubscribe = subscribeToClubs((remoteClubs) => {
       if (remoteClubs && remoteClubs.length > 0) setClubs(remoteClubs);
       setIsLoading(false);

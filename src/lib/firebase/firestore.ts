@@ -16,6 +16,7 @@ import {
   deleteField
 } from "firebase/firestore";
 import { db, auth } from "./config";
+import { trackFirestoreOp } from "./devMetrics";
 import { onAuthStateChanged } from "firebase/auth";
 import { UserProfile } from "@/types/auth";
 import { AdminAccessAssignment, AdminAccessRole, normalizeBtId } from "@/types/rbac";
@@ -2212,6 +2213,7 @@ export async function saveSiteContentToFirestore<T>(docId: string, data: T): Pro
       }
 
       const docRef = doc(db, SITE_CONTENT_COLLECTION, docId);
+      trackFirestoreOp("write", `site_content:${docId}`);
       await setDoc(docRef, { payload: sanitized, updatedAt: serverTimestamp() });
     }
   } catch (error: any) {
@@ -2227,6 +2229,7 @@ export async function getSiteContentFromFirestore<T>(docId: string): Promise<T |
   try {
     if (db && process.env.NEXT_PUBLIC_FIREBASE_API_KEY) {
       const docRef = doc(db, SITE_CONTENT_COLLECTION, docId);
+      trackFirestoreOp("read", `site_content:${docId}`);
       const snapshot = await getDoc(docRef);
       if (snapshot.exists() && snapshot.data()?.payload !== undefined) {
         return snapshot.data()?.payload as T;
@@ -2246,6 +2249,7 @@ export async function getDocumentUpdatedAtMs(docId: string): Promise<number | nu
   try {
     if (db && process.env.NEXT_PUBLIC_FIREBASE_API_KEY) {
       const docRef = doc(db, SITE_CONTENT_COLLECTION, docId);
+      trackFirestoreOp("read", `site_content:${docId}`);
       const snapshot = await getDoc(docRef);
       if (snapshot.exists()) {
         const updatedAt = snapshot.data()?.updatedAt;

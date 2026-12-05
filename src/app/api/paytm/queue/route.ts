@@ -134,14 +134,14 @@ export async function POST(req: NextRequest) {
         query(
           collection(db, "active_checkout_sessions"),
           where("status", "==", "WAITING"),
-          limit(150)
+          limit(50)
         )
       ),
       getDocs(
         query(
           collection(db, "checkout_queue"),
           where("status", "in", ["QUEUED", "ADMITTED"]),
-          limit(200)
+          limit(50)
         )
       ),
     ]);

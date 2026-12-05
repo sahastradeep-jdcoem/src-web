@@ -502,9 +502,6 @@ export default function AdminPaymentsPage() {
   useEffect(() => {
     // Events
     setEventsList(getStoredEvents());
-    syncEventsFromFirestore().then((evts) => {
-      if (evts && evts.length > 0) setEventsList(evts);
-    });
 
     // Tenures
     const initialTenures = getStoredTenures();
@@ -513,16 +510,6 @@ export default function AdminPaymentsPage() {
       const latest = getLatestAvailableTenure(initialTenures);
       if (latest) setSelectedTenureId(latest.id);
     }
-
-    syncTenuresFromFirestore().then((res) => {
-      if (res && res.length > 0) {
-        setTenuresList(res);
-        if (!userSelectedTenure) {
-          const latest = getLatestAvailableTenure(res);
-          if (latest) setSelectedTenureId(latest.id);
-        }
-      }
-    });
 
     const unsubscribeEvents = subscribeToEvents((cloudEvts) => {
       if (cloudEvts && Array.isArray(cloudEvts) && cloudEvts.length > 0) {

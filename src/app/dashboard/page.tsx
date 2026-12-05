@@ -375,11 +375,9 @@ export default function StudentDashboardPage() {
     document.body.removeChild(link);
   };
 
-  // Load and Subscribe to Data
+  // Mount-only public/shared subscriptions (events, clubs, dispatches, listings, dispatch responses)
   useEffect(() => {
     let isCurrent = true;
-
-    // Legacy backwards compatibility for pass scans
     if (typeof window !== "undefined") {
       const urlParams = new URLSearchParams(window.location.search);
       const legacyPassId = urlParams.get("passId");
@@ -389,26 +387,39 @@ export default function StudentDashboardPage() {
       }
     }
 
-    // 1. Events
     setEvents(getStoredEvents());
-    syncEventsFromFirestore().then((res) => {
-      if (res && isCurrent) setEvents(res);
-    });
     const unsubEvents = subscribeToEvents((remote) => {
       if (remote && isCurrent) setEvents(remote);
     });
 
-    // Pre-sync clubs roster so club emblems are available in memory
     syncClubsFromFirestore().catch(() => {});
 
-    // 2. SRC Dispatches
     setSrcDispatches(getStoredSrcDispatches());
-    syncSrcDispatchesFromFirestore().then((res) => {
-      if (res && isCurrent) setSrcDispatches(res);
-    });
     const unsubDispatches = subscribeToSrcDispatches((remote) => {
       if (remote && isCurrent) setSrcDispatches(remote);
     });
+
+    setListings(getStoredListings());
+    const unsubListings = subscribeToListings((remoteListings) => {
+      if (remoteListings && isCurrent) setListings(remoteListings);
+    });
+
+    setDispatchResponses(getStoredDispatchResponses());
+    const unsubDispatchResponses = subscribeToDispatchResponses((remoteResps) => {
+      if (remoteResps && isCurrent) setDispatchResponses(remoteResps);
+    });
+
+    return () => {
+      isCurrent = false;
+      unsubEvents();
+      unsubDispatches();
+      unsubListings();
+      unsubDispatchResponses();
+    };
+  }, []);
+
+  useEffect(() => {
+    let isCurrent = true;
 
     const getEffectiveUser = () => {
       if (user) return user;
@@ -667,38 +678,35 @@ export default function StudentDashboardPage() {
       }
     };
 
-    syncAndLoadRegistrations();
-
     const effUser = getEffectiveUser();
+    const effEmail = effUser?.email || user?.email;
+    const effBtId = effUser?.btId || user?.btId;
+    const effUid = effUser?.uid || user?.uid;
+
+    if (!effEmail && !effBtId && !effUid) {
+      setIsInitialLoading(false);
+    }
+
     const unsubRegistrations = subscribeToStudentRegistrationsFromFirestore(
-      effUser?.email || user?.email,
-      effUser?.btId || user?.btId,
-      effUser?.uid || user?.uid,
+      effEmail,
+      effBtId,
+      effUid,
       (cloudRegs) => {
         if (isCurrent) syncAndLoadRegistrations(cloudRegs);
       }
     );
 
-    // 3. Listings & Hub Responses
-    setListings(getStoredListings());
-    syncListingsFromFirestore().then((res) => {
-      if (res && isCurrent) setListings(res);
-    });
-    const unsubListings = subscribeToListings((remoteListings) => {
-      if (remoteListings && isCurrent) setListings(remoteListings);
-    });
-
     const updateResponses = (overrideList?: ListingResponseRecord[]) => {
       const allResp = overrideList || getStoredListingResponses();
-      const effUser = getEffectiveUser();
-      if (!effUser) {
+      const effU = getEffectiveUser();
+      if (!effU) {
         if (isCurrent) setHubResponses([]);
         return;
       }
-      const uEmail = (effUser.email || "").toLowerCase().trim();
-      const uId = effUser.uid;
-      const uBtId = (effUser.btId || "").toUpperCase().trim();
-      const uName = (effUser.displayName || "").toLowerCase().trim();
+      const uEmail = (effU.email || "").toLowerCase().trim();
+      const uId = effU.uid;
+      const uBtId = (effU.btId || "").toUpperCase().trim();
+      const uName = (effU.displayName || "").toLowerCase().trim();
 
       const matched = allResp.filter((r) => {
         if (r.listingType === "poll" || r.id?.startsWith("hub_poll_")) return false;
@@ -718,35 +726,16 @@ export default function StudentDashboardPage() {
     };
 
     updateResponses();
-    const unsubHub = subscribeToUserHubResponses(user?.email, (remoteResponses) => {
+    const unsubHub = subscribeToUserHubResponses(effEmail, (remoteResponses) => {
       if (remoteResponses && isCurrent) updateResponses(remoteResponses);
-    });
-
-    // 6. SRC Dispatch Responses Sync
-    const updateDispatchResponses = (overrideList?: SrcDispatchResponseRecord[]) => {
-      const allResps = overrideList || getStoredDispatchResponses();
-      if (isCurrent) setDispatchResponses(allResps);
-    };
-
-    updateDispatchResponses();
-    syncDispatchResponsesFromFirestore().then((resps) => {
-      if (resps && isCurrent) updateDispatchResponses(resps);
-    });
-
-    const unsubDispatchResponses = subscribeToDispatchResponses((remoteResps) => {
-      if (remoteResps && isCurrent) updateDispatchResponses(remoteResps);
     });
 
     return () => {
       isCurrent = false;
-      unsubEvents();
-      unsubDispatches();
       unsubRegistrations();
-      unsubListings();
       unsubHub();
-      unsubDispatchResponses();
     };
-  }, [user]);
+  }, [user?.uid, user?.email, user?.btId]);
 
   const studentRegistrationIds = useMemo(
     () => Array.from(new Set(registrations.map((r) => r.id).filter(Boolean))).sort(),
@@ -841,7 +830,7 @@ export default function StudentDashboardPage() {
       isCurrent = false;
       unsubCertificates();
     };
-  }, [user, studentRegistrationIdsKey]);
+  }, [user?.uid, user?.email, user?.btId, studentRegistrationIdsKey]);
 
   // Filtered SRC dispatches for this user
   const userSrcDispatches = useMemo(() => {

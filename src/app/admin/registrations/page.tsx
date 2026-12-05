@@ -202,9 +202,6 @@ export default function AdminRegistrationsPage() {
   // Load and sync events, tenures & departments from local store & Firestore
   useEffect(() => {
     setEventsList(getStoredEvents());
-    syncEventsFromFirestore().then((evts) => {
-      if (evts && evts.length > 0) setEventsList(evts);
-    });
 
     const initialTenures = getStoredTenures();
     setTenuresList(initialTenures);
@@ -213,20 +210,7 @@ export default function AdminRegistrationsPage() {
       if (latest) setSelectedTenureId(latest.id);
     }
 
-    syncTenuresFromFirestore().then((res) => {
-      if (res && res.length > 0) {
-        setTenuresList(res);
-        if (!userSelectedTenure) {
-          const latest = getLatestAvailableTenure(res);
-          if (latest) setSelectedTenureId(latest.id);
-        }
-      }
-    });
-
     setDepartmentsList(getStoredDepartments());
-    syncDepartmentsFromFirestore().then((depts) => {
-      if (depts && depts.length > 0) setDepartmentsList(depts);
-    });
 
     const unsubscribeEvents = subscribeToEvents((cloudEvts) => {
       if (cloudEvts && Array.isArray(cloudEvts) && cloudEvts.length > 0) {

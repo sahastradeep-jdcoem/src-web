@@ -104,17 +104,7 @@ export default function StudentHubPage() {
     setResponses(getStoredListingResponses());
     if (cachedListings.length > 0) setIsLoading(false);
 
-    // 1. Fetch fresh listings from Firestore on mount
-    syncListingsFromFirestore().then((remote) => {
-      if (remote && Array.isArray(remote)) {
-        setListings(remote);
-      }
-      setIsLoading(false);
-    }).catch(() => {
-      setIsLoading(false);
-    });
-
-    // 2. Scoped real-time subscriptions (only polls + current user's own submissions)
+    // 1. Scoped real-time subscriptions (delivers initial cloud snapshot + live updates)
     let pollResponses: ListingResponseRecord[] = [];
     let userResponses: ListingResponseRecord[] = [];
     const emitMerged = () => {

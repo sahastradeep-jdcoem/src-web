@@ -108,19 +108,6 @@ export default function TeamPage() {
       setIsLoading(false);
     }
 
-    Promise.allSettled([
-      syncCouncilMembersFromFirestore().then((res) => { if (res) setCouncilMembers(res); }),
-      syncHostingCommitteeFromFirestore().then((res) => { if (res) setHostingMembers(res); }),
-      syncSpokespersonsFromFirestore().then((res) => { if (res) setSpokespersons(res); }),
-      syncClubsFromFirestore().then((res) => { if (res && res.length > 0) setClubs(res); }),
-      syncTenuresFromFirestore().then((tenures) => {
-        const active = tenures.find((t) => t.isCurrent);
-        if (active) setCurrentTenure(active);
-      }),
-    ]).finally(() => {
-      setIsLoading(false);
-    });
-
     const unsubCouncil = subscribeToCouncilMembers((remote) => {
       setCouncilMembers(remote);
       setIsLoading(false);

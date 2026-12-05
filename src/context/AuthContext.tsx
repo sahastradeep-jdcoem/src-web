@@ -41,7 +41,7 @@ import {
 import { resolveCanonicalDepartmentName } from "@/lib/departmentsStore";
 import { 
   getStoredEvents, 
-  subscribeToEvents, 
+  syncEventsFromFirestore,
   hasAnyEventCoordinatorAccess 
 } from "@/lib/eventsStore";
 
@@ -74,6 +74,17 @@ export function determineProfileCompletion(
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
+
+const breakGlassCache = new Map<string, boolean>();
+
+async function cachedCheckBreakGlassOwnerDoc(email?: string | null): Promise<boolean> {
+  const key = (email || "").trim().toLowerCase();
+  if (!key) return false;
+  if (breakGlassCache.has(key)) return breakGlassCache.get(key)!;
+  const res = await checkBreakGlassOwnerDoc(key);
+  breakGlassCache.set(key, res);
+  return res;
+}
 
 /**
  * Resolves a user's Firestore profile by UID, or migrates an existing profile
@@ -220,7 +231,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         // Resolve authorization strictly from /access_control/{uid} or server-provisioned /breakglass_owners/{email}
         const [accessControlDoc, isBreakGlassOwner] = await Promise.all([
           getAccessControlForUid(fbUser.uid),
-          checkBreakGlassOwnerDoc(fbUser.email),
+          cachedCheckBreakGlassOwnerDoc(fbUser.email),
         ]);
         const projectedAccess = toAdminAccessAssignment(accessControlDoc);
         const isProjectedOwner = Boolean(projectedAccess?.active && (projectedAccess.role === "OWNER" || projectedAccess.accessLevel === "OWNER"));
@@ -385,8 +396,19 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
     });
 
-    const handleVisibilityOrOnline = () => {
-      if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+    let lastHiddenAt = 0;
+    const handleVisibilityOrOnline = (e?: Event) => {
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") {
+        lastHiddenAt = Date.now();
+        return;
+      }
+      const isOnlineEvent = e?.type === "online";
+      const hiddenDurationMs = lastHiddenAt ? Date.now() - lastHiddenAt : 0;
+      // Only trigger session recovery on actual online recovery or after >= 5 min tab sleep
+      if (!isOnlineEvent && hiddenDurationMs < 5 * 60 * 1000) {
+        return;
+      }
+      lastHiddenAt = 0;
       if (auth?.currentUser) {
         refreshCurrentUserToken(false).then((ok) => {
           if (ok) {
@@ -412,7 +434,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (!isAuthReady || !isFirebaseAuthenticated || !user?.uid) return;
     const unsubscribe = subscribeToAccessControlForUid(user.uid, async (accessDoc) => {
       const projected = toAdminAccessAssignment(accessDoc);
-      const isBreakGlass = !projected && user.email ? await checkBreakGlassOwnerDoc(user.email) : false;
+      const isBreakGlass = !projected && user.email ? await cachedCheckBreakGlassOwnerDoc(user.email) : false;
 
       setUser((current) => {
         if (!current) return current;
@@ -549,7 +571,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         // Resolve authorization strictly from /access_control/{uid} or server-provisioned /breakglass_owners/{email}
         const [accessControlDoc, isBreakGlassOwner] = await Promise.all([
           getAccessControlForUid(fbUser.uid),
-          checkBreakGlassOwnerDoc(fbUser.email),
+          cachedCheckBreakGlassOwnerDoc(fbUser.email),
         ]);
         const projectedAccess = toAdminAccessAssignment(accessControlDoc);
         const isProjectedOwner = Boolean(projectedAccess?.active && (projectedAccess.role === "OWNER" || projectedAccess.accessLevel === "OWNER"));
@@ -846,10 +868,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     };
 
     evaluateAccess();
-
-    const unsubEvents = subscribeToEvents((remote) => {
-      if (Array.isArray(remote)) evaluateAccess(remote);
-    });
+    // Only fetch events if local cache is empty; otherwise rely on page-level listeners + src_events_updated
+    if (getStoredEvents().length === 0) {
+      syncEventsFromFirestore().then((remote) => {
+        if (Array.isArray(remote)) evaluateAccess(remote);
+      }).catch(() => {});
+    }
 
     const handleEventsUpdated = (e: any) => {
       evaluateAccess(e?.detail);
@@ -859,7 +883,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     window.addEventListener("storage", handleEventsUpdated);
 
     return () => {
-      unsubEvents();
       window.removeEventListener("src_events_updated", handleEventsUpdated);
       window.removeEventListener("storage", handleEventsUpdated);
     };

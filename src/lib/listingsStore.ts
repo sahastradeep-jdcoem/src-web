@@ -20,6 +20,7 @@ import {
   onSnapshot,
   query,
   where,
+  limit,
   documentId 
 } from "firebase/firestore";
 import { getStoredUsers, RegisteredUserRecord } from "./usersStore";
@@ -854,7 +855,8 @@ export function subscribeToPollHubResponses(
 
   const q = query(
     collection(db, HUB_RESPONSES_COLLECTION),
-    where("listingType", "==", "poll")
+    where("listingType", "==", "poll"),
+    limit(500)
   );
 
   const unsub = onSnapshot(
