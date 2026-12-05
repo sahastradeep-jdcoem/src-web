@@ -18,7 +18,7 @@ import {
   Users 
 } from "lucide-react";
 import { ClubItem } from "@/types";
-import { getClubLeaders, getStoredHostingCommittee, mapHostingMembersToClubLeaders } from "@/lib/councilStore";
+import { getClubLeaders, getStoredHostingCommittee } from "@/lib/councilStore";
 import { Badge } from "@/components/ui/Badge";
 import { ResilientImage } from "@/components/ui/ResilientImage";
 
@@ -114,38 +114,50 @@ export function ClubCard({ club }: ClubCardProps) {
 
         {/* Lead snippet */}
         {(() => {
-          const baseLeaders = getClubLeaders(club);
-          const leaders =
-            baseLeaders.length > 0
-              ? baseLeaders
-              : (club.isCommittee || club.slug === "hosting-committee")
-                ? mapHostingMembersToClubLeaders(getStoredHostingCommittee())
-                : [];
+          const isCommittee = Boolean(club.isCommittee || club.slug === "hosting-committee");
+          const hostingRoster = isCommittee ? getStoredHostingCommittee() : [];
+          const leaders = getClubLeaders(club);
           const primaryLead = leaders.find((l) => l.roleType === "lead") || leaders[0] || (club.lead?.name ? club.lead : undefined);
           return (
             <div className="pt-3.5 border-t border-slate-100 flex items-center justify-between font-sans">
-              <div className="flex items-center gap-2.5 min-w-0">
-                <div className="relative h-7 w-7 rounded-full overflow-hidden border border-slate-200 shrink-0 bg-slate-100 flex items-center justify-center">
-                  {primaryLead?.avatar ? (
-                    <ResilientImage
-                      src={primaryLead.avatar}
-                      alt={primaryLead.name || club.name}
-                      fill
-                      className="object-cover"
-                      initials={(primaryLead.name || club.name).slice(0, 2).toUpperCase()}
-                      fallbackClassName="bg-slate-100 text-slate-600 text-[10px] font-bold"
-                    />
-                  ) : (
-                    <span className="text-[10px] font-bold text-slate-600">
-                      {(primaryLead?.name || club.name).slice(0, 2).toUpperCase()}
-                    </span>
-                  )}
+              {isCommittee ? (
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="relative h-7 w-7 rounded-full overflow-hidden border border-slate-200 shrink-0 bg-blue-50 flex items-center justify-center">
+                    <Mic2 className="w-3.5 h-3.5 text-[#17458F]" />
+                  </div>
+                  <div className="text-xs min-w-0">
+                    <p className="text-slate-800 font-semibold leading-tight truncate">
+                      {hostingRoster.length || club.memberCount} Spokespersons
+                    </p>
+                    <p className="text-slate-500 text-[10px] font-medium truncate">
+                      Official SRC Hosting Wing
+                    </p>
+                  </div>
                 </div>
-                <div className="text-xs min-w-0">
-                  <p className="text-slate-800 font-semibold leading-tight truncate">{primaryLead?.name || "Student Society"}</p>
-                  <p className="text-slate-500 text-[10px] font-medium truncate">{primaryLead?.role || `${club.category} Club`}</p>
+              ) : (
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="relative h-7 w-7 rounded-full overflow-hidden border border-slate-200 shrink-0 bg-slate-100 flex items-center justify-center">
+                    {primaryLead?.avatar ? (
+                      <ResilientImage
+                        src={primaryLead.avatar}
+                        alt={primaryLead.name || club.name}
+                        fill
+                        className="object-cover"
+                        initials={(primaryLead.name || club.name).slice(0, 2).toUpperCase()}
+                        fallbackClassName="bg-slate-100 text-slate-600 text-[10px] font-bold"
+                      />
+                    ) : (
+                      <span className="text-[10px] font-bold text-slate-600">
+                        {(primaryLead?.name || club.name).slice(0, 2).toUpperCase()}
+                      </span>
+                    )}
+                  </div>
+                  <div className="text-xs min-w-0">
+                    <p className="text-slate-800 font-semibold leading-tight truncate">{primaryLead?.name || "Student Society"}</p>
+                    <p className="text-slate-500 text-[10px] font-medium truncate">{primaryLead?.role || `${club.category} Club`}</p>
+                  </div>
                 </div>
-              </div>
+              )}
 
               <Link
                 href={`/clubs/${club.slug}`}

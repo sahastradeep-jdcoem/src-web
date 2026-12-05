@@ -48,8 +48,8 @@ export function mapHostingMembersToClubLeaders(members: TeamMember[]): ClubLeade
     .map((m, i) => ({
       id: m.id || `hosting-member-${i}`,
       name: m.name,
-      role: m.role || m.designation || "Hosting Committee",
-      roleType: i === 0 ? "lead" : "coLead",
+      role: m.role || m.designation || "Spokesperson",
+      roleType: "lead" as const,
       department: m.department || "JDCOEM Nagpur",
       year: m.year || "",
       avatar: m.avatar || "",

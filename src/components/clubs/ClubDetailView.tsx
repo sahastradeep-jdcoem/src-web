@@ -292,18 +292,18 @@ export default function ClubDetailView({ initialClub, clubEvents }: ClubDetailVi
         <section className="space-y-6">
           <div className="border-b border-slate-200 pb-4">
             <h3 className="font-extrabold text-2xl text-[#17458F] uppercase font-heading">
-              {isCommittee ? "COMMITTEE LEADERSHIP & MEMBERS" : "CLUB COORDINATORS & LEADERSHIP"}
+              {isCommittee ? "HOSTING COMMITTEE SPOKESPERSONS" : "CLUB COORDINATORS & LEADERSHIP"}
             </h3>
             <p className="text-xs text-slate-500 font-medium">
               {isCommittee
-                ? "Council-appointed student members managing hospitality, stage protocol, and official hosting."
+                ? "Council-appointed student spokespersons managing hospitality, stage protocol, and official hosting."
                 : "Council-appointed student heads overseeing the club"}
             </p>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
             {allLeaders.map((leader, idx) => {
-              const isCoLead = leader.roleType === "coLead" || (leader.role && leader.role.toLowerCase().includes("co-head"));
+              const isCoLead = !isCommittee && (leader.roleType === "coLead" || (leader.role && leader.role.toLowerCase().includes("co-head")));
               return (
                 <div key={leader.id || idx} className="p-6 rounded-3xl bg-white border border-slate-200 flex items-center gap-4 shadow-xs">
                   <div className="relative h-16 w-16 rounded-2xl overflow-hidden border border-slate-200 bg-slate-100 shrink-0 flex items-center justify-center">
@@ -311,7 +311,7 @@ export default function ClubDetailView({ initialClub, clubEvents }: ClubDetailVi
                   </div>
                   <div className="space-y-0.5 min-w-0">
                     <span className={`text-[10px] font-bold uppercase tracking-wider ${isCoLead ? "text-[#17458F]" : "text-[#E78023]"}`} title={leader.role}>
-                      {leader.role || (isCoLead ? `${club.name} Co-Head` : `${club.name} Head`)}
+                      {leader.role || (isCommittee ? "Spokesperson" : (isCoLead ? `${club.name} Co-Head` : `${club.name} Head`))}
                     </span>
                     <h4 className="font-bold text-base text-[#0F172A] truncate">
                       {leader.name}
