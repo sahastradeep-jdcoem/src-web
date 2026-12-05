@@ -231,7 +231,17 @@ service cloud.firestore {
         hasCapability('payments') ||
         hasCapability('club_registrations') ||
         hasCapability('events_manage') ||
-        (isAuthenticated() && request.auth.token.email != null && resource.data.email == request.auth.token.email);
+        (isAuthenticated() && (
+          (request.auth.token.email != null && (
+            resource.data.email == request.auth.token.email ||
+            resource.data.email == request.auth.token.email.lower() ||
+            ('allMemberEmails' in resource.data && (
+              request.auth.token.email in resource.data.allMemberEmails ||
+              request.auth.token.email.lower() in resource.data.allMemberEmails
+            ))
+          )) ||
+          resource.data.userId == request.auth.uid
+        ));
 
       allow create: if isAdmin() || (
         hasCapability('club_registrations') &&
@@ -294,7 +304,17 @@ service cloud.firestore {
         hasCapability('payments') ||
         hasCapability('club_registrations') ||
         hasCapability('events_manage') ||
-        (isAuthenticated() && request.auth.token.email != null && resource.data.email == request.auth.token.email);
+        (isAuthenticated() && (
+          (request.auth.token.email != null && (
+            resource.data.email == request.auth.token.email ||
+            resource.data.email == request.auth.token.email.lower() ||
+            ('allMemberEmails' in resource.data && (
+              request.auth.token.email in resource.data.allMemberEmails ||
+              request.auth.token.email.lower() in resource.data.allMemberEmails
+            ))
+          )) ||
+          resource.data.userId == request.auth.uid
+        ));
 
       allow create: if isAdmin() || (
         hasCapability('club_registrations') &&

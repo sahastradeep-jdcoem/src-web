@@ -1325,12 +1325,14 @@ export async function getStudentRegistrationsFromFirestore(
       promises.push(getDocs(query(colRef, where("userId", "==", cleanUid))));
     }
 
-    const snapshots = await Promise.all(promises);
-    for (const snap of snapshots) {
-      for (const d of snap.docs) {
-        const data = { id: d.id, ...d.data() } as StudentRegistrationRecord;
-        if (!isHubRecord(data) && !isTestPassRecord(data)) {
-          recordsMap.set(d.id, data);
+    const results = await Promise.allSettled(promises);
+    for (const res of results) {
+      if (res.status === "fulfilled" && res.value?.docs) {
+        for (const d of res.value.docs) {
+          const data = { id: d.id, ...d.data() } as StudentRegistrationRecord;
+          if (!isHubRecord(data) && !isTestPassRecord(data)) {
+            recordsMap.set(d.id, data);
+          }
         }
       }
     }
