@@ -1,0 +1,380 @@
+"use client";
+
+import React, { useEffect, useMemo, useState } from "react";
+import {
+  Archive,
+  Check,
+  CheckCircle2,
+  Clock,
+  Copy,
+  Inbox,
+  Mail,
+} from "lucide-react";
+import { MobileAdminShell } from "@/components/admin/mobile/MobileAdminShell";
+import { useMobileAdmin } from "@/components/admin/mobile/MobileAdminContext";
+import { MobileDetailSheet } from "@/components/admin/mobile/MobileDetailSheet";
+import {
+  MobileEmptyState,
+  MobileLoadingSkeleton,
+  MobileSearchBar,
+} from "@/components/admin/mobile/MobilePrimitives";
+import {
+  ContactSubmissionRecord,
+  ContactSubmissionStatus,
+  updateContactSubmissionInFirestore,
+} from "@/lib/firebase/firestore";
+import { useAuth } from "@/context/AuthContext";
+import { toast } from "@/lib/toastStore";
+
+type InquiryFilter = "ALL" | ContactSubmissionStatus;
+
+const STATUS_BADGE: Record<string, { label: string; cls: string }> = {
+  new: { label: "New", cls: "bg-amber-100 text-amber-800" },
+  in_progress: { label: "In Progress", cls: "bg-blue-50 text-[#17458F]" },
+  resolved: { label: "Resolved", cls: "bg-emerald-50 text-emerald-700" },
+  archived: { label: "Archived", cls: "bg-slate-100 text-slate-600" },
+};
+
+const PAGE_SIZE = 25;
+
+function formatDateTime(iso?: string): string {
+  if (!iso) return "—";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  return d.toLocaleString("en-IN", {
+    timeZone: "Asia/Kolkata",
+    day: "numeric",
+    month: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
+export default function MobileInquiriesPage() {
+  const { user } = useAuth();
+  const { inquiries, isSyncing } = useMobileAdmin();
+
+  const [statusFilter, setStatusFilter] = useState<InquiryFilter>("ALL");
+  const [searchInput, setSearchInput] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
+  const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
+
+  const [selectedInquiry, setSelectedInquiry] = useState<ContactSubmissionRecord | null>(null);
+  const [notes, setNotes] = useState("");
+  const [isSaving, setIsSaving] = useState(false);
+  const [copiedEmail, setCopiedEmail] = useState(false);
+
+  useEffect(() => {
+    const t = setTimeout(() => setDebouncedSearch(searchInput.trim().toLowerCase()), 200);
+    return () => clearTimeout(t);
+  }, [searchInput]);
+
+  useEffect(() => {
+    setVisibleCount(PAGE_SIZE);
+  }, [statusFilter, debouncedSearch]);
+
+  const counts = useMemo(() => {
+    let n = 0;
+    let p = 0;
+    let r = 0;
+    let a = 0;
+    inquiries.forEach((i) => {
+      const st = (i.status || "new").toLowerCase();
+      if (st === "new") n++;
+      else if (st === "in_progress") p++;
+      else if (st === "resolved") r++;
+      else if (st === "archived") a++;
+    });
+    return { total: inquiries.length, new: n, in_progress: p, resolved: r, archived: a };
+  }, [inquiries]);
+
+  const filtered = useMemo(() => {
+    return inquiries
+      .filter((i) => {
+        const st = (i.status || "new").toLowerCase();
+        if (statusFilter !== "ALL" && st !== statusFilter) return false;
+        if (!debouncedSearch) return true;
+        return (
+          i.name.toLowerCase().includes(debouncedSearch) ||
+          i.email.toLowerCase().includes(debouncedSearch) ||
+          i.subject.toLowerCase().includes(debouncedSearch) ||
+          (i.department || "").toLowerCase().includes(debouncedSearch)
+        );
+      })
+      .sort(
+        (a, b) =>
+          new Date(b.submittedAt || 0).getTime() -
+          new Date(a.submittedAt || 0).getTime()
+      );
+  }, [inquiries, statusFilter, debouncedSearch]);
+
+  const visibleInquiries = filtered.slice(0, visibleCount);
+
+  const openDetail = (item: ContactSubmissionRecord) => {
+    setSelectedInquiry(item);
+    setNotes(item.adminNotes || "");
+    setCopiedEmail(false);
+  };
+
+  const handleUpdate = async (nextStatus?: ContactSubmissionStatus) => {
+    if (!selectedInquiry) return;
+    setIsSaving(true);
+    try {
+      const targetStatus = nextStatus || (selectedInquiry.status as ContactSubmissionStatus) || "new";
+      await updateContactSubmissionInFirestore(selectedInquiry.id, {
+        status: targetStatus,
+        adminNotes: notes.trim(),
+        updatedBy: user?.email || "Mobile Admin",
+      });
+      setSelectedInquiry({
+        ...selectedInquiry,
+        status: targetStatus,
+        adminNotes: notes.trim(),
+      });
+      toast.success(
+        nextStatus
+          ? `Inquiry marked as ${STATUS_BADGE[nextStatus]?.label || nextStatus}`
+          : "Admin notes saved"
+      );
+    } catch {
+      toast.error("Failed to update inquiry.");
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const handleCopyEmail = async (email: string) => {
+    try {
+      await navigator.clipboard.writeText(email);
+      setCopiedEmail(true);
+      setTimeout(() => setCopiedEmail(false), 2000);
+    } catch {
+      toast.error("Could not copy email.");
+    }
+  };
+
+  return (
+    <MobileAdminShell
+      title="Inquiries"
+      subtitle={`${counts.new} new • ${counts.total} total`}
+    >
+      <div className="space-y-4">
+        {/* Status Counts Strip */}
+        <div className="grid grid-cols-5 gap-1.5">
+          {[
+            { id: "ALL", label: "Total", count: counts.total, cls: "text-slate-900" },
+            { id: "new", label: "New", count: counts.new, cls: "text-[#E78023]" },
+            { id: "in_progress", label: "Active", count: counts.in_progress, cls: "text-[#17458F]" },
+            { id: "resolved", label: "Done", count: counts.resolved, cls: "text-emerald-700" },
+            { id: "archived", label: "Arch", count: counts.archived, cls: "text-slate-500" },
+          ].map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => setStatusFilter(item.id as InquiryFilter)}
+              className={`rounded-xl px-1.5 py-2 text-center border cursor-pointer ${
+                statusFilter === item.id
+                  ? "bg-blue-50/70 border-[#17458F]"
+                  : "bg-white border-slate-200"
+              }`}
+            >
+              <p className={`font-heading font-extrabold text-base tabular-nums ${item.cls}`}>
+                {item.count}
+              </p>
+              <p className="text-[10px] font-medium text-slate-500 truncate">{item.label}</p>
+            </button>
+          ))}
+        </div>
+
+        <MobileSearchBar
+          value={searchInput}
+          onChange={setSearchInput}
+          placeholder="Search name, subject, email, or dept..."
+        />
+
+        {isSyncing && inquiries.length === 0 ? (
+          <MobileLoadingSkeleton count={4} />
+        ) : visibleInquiries.length === 0 ? (
+          <MobileEmptyState
+            title="No Inquiries Found"
+            description="No contact submissions match your current filter."
+            icon={Inbox}
+          />
+        ) : (
+          <div className="space-y-2.5">
+            {visibleInquiries.map((item) => {
+              const st = STATUS_BADGE[(item.status || "new").toLowerCase()] || STATUS_BADGE.new;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => openDetail(item)}
+                  className="w-full text-left rounded-2xl bg-white border border-slate-200/90 p-3.5 space-y-1.5 active:bg-slate-50 transition-colors cursor-pointer"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="font-heading font-bold text-sm text-slate-900 truncate">
+                        {item.subject}
+                      </p>
+                      <p className="text-xs text-slate-600 truncate">
+                        {item.name} • {item.email}
+                      </p>
+                    </div>
+                    <span
+                      className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase shrink-0 ${st.cls}`}
+                    >
+                      {st.label}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between text-[11px] text-slate-400 pt-1">
+                    <span className="truncate">{item.department || "General"}</span>
+                    <span className="shrink-0">{formatDateTime(item.submittedAt)}</span>
+                  </div>
+                </button>
+              );
+            })}
+
+            {filtered.length > visibleCount && (
+              <button
+                type="button"
+                onClick={() => setVisibleCount((c) => c + PAGE_SIZE)}
+                className="w-full min-h-[46px] rounded-2xl bg-white border border-slate-200 text-xs font-bold text-[#17458F] cursor-pointer"
+              >
+                Load More ({filtered.length - visibleCount} remaining)
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* Inquiry Detail Sheet */}
+      <MobileDetailSheet
+        isOpen={Boolean(selectedInquiry)}
+        onClose={() => setSelectedInquiry(null)}
+        title={selectedInquiry?.subject || "Inquiry"}
+        subtitle={selectedInquiry?.name}
+        footer={
+          selectedInquiry ? (
+            <div className="space-y-2">
+              <div className="grid grid-cols-3 gap-2">
+                <button
+                  type="button"
+                  disabled={isSaving}
+                  onClick={() => handleUpdate("in_progress")}
+                  className="min-h-[44px] rounded-xl bg-blue-50 text-[#17458F] border border-blue-200 text-xs font-bold flex items-center justify-center gap-1 cursor-pointer"
+                >
+                  <Clock className="w-3.5 h-3.5" />
+                  <span>In Progress</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={isSaving}
+                  onClick={() => handleUpdate("resolved")}
+                  className="min-h-[44px] rounded-xl bg-emerald-600 text-white text-xs font-bold flex items-center justify-center gap-1 cursor-pointer"
+                >
+                  <CheckCircle2 className="w-3.5 h-3.5" />
+                  <span>Resolve</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={isSaving}
+                  onClick={() => handleUpdate("archived")}
+                  className="min-h-[44px] rounded-xl bg-slate-100 text-slate-700 border border-slate-200 text-xs font-bold flex items-center justify-center gap-1 cursor-pointer"
+                >
+                  <Archive className="w-3.5 h-3.5" />
+                  <span>Archive</span>
+                </button>
+              </div>
+              <button
+                type="button"
+                disabled={isSaving}
+                onClick={() => handleUpdate()}
+                className="w-full min-h-[44px] rounded-xl bg-[#17458F] text-white text-xs font-bold cursor-pointer"
+              >
+                {isSaving ? "Saving..." : "Save Admin Notes"}
+              </button>
+            </div>
+          ) : undefined
+        }
+      >
+        {selectedInquiry && (
+          <div className="space-y-4">
+            {/* Contact Info & Quick Email Actions */}
+            <div className="rounded-2xl border border-slate-200 divide-y divide-slate-100 text-xs">
+              <div className="px-4 py-2.5 flex items-center justify-between gap-2">
+                <span className="text-slate-500">Email</span>
+                <span className="font-semibold text-slate-900 truncate">
+                  {selectedInquiry.email}
+                </span>
+              </div>
+              {selectedInquiry.department && (
+                <div className="px-4 py-2.5 flex items-center justify-between gap-2">
+                  <span className="text-slate-500">Department</span>
+                  <span className="font-semibold text-slate-900">
+                    {selectedInquiry.department}
+                  </span>
+                </div>
+              )}
+              <div className="px-4 py-2.5 flex items-center justify-between gap-2">
+                <span className="text-slate-500">Submitted</span>
+                <span className="font-semibold text-slate-900">
+                  {formatDateTime(selectedInquiry.submittedAt)}
+                </span>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => handleCopyEmail(selectedInquiry.email)}
+                className="min-h-[44px] rounded-xl border border-slate-200 bg-white text-slate-700 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                {copiedEmail ? (
+                  <Check className="w-3.5 h-3.5 text-emerald-600" />
+                ) : (
+                  <Copy className="w-3.5 h-3.5" />
+                )}
+                <span>{copiedEmail ? "Copied!" : "Copy Email"}</span>
+              </button>
+              <a
+                href={`mailto:${selectedInquiry.email}?subject=${encodeURIComponent(`Re: ${selectedInquiry.subject}`)}`}
+                className="min-h-[44px] rounded-xl border border-blue-200 bg-blue-50 text-[#17458F] text-xs font-bold flex items-center justify-center gap-1.5"
+              >
+                <Mail className="w-3.5 h-3.5" />
+                <span>Reply via Email</span>
+              </a>
+            </div>
+
+            {/* Full Message */}
+            <div className="space-y-1.5">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                Message
+              </span>
+              <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 text-sm text-slate-800 leading-relaxed whitespace-pre-wrap">
+                {selectedInquiry.message}
+              </div>
+            </div>
+
+            {/* Internal Admin Notes */}
+            <div className="space-y-1.5">
+              <label
+                htmlFor="mobile-inquiry-notes"
+                className="text-[11px] font-bold uppercase tracking-wider text-slate-400 block"
+              >
+                Internal Admin Notes
+              </label>
+              <textarea
+                id="mobile-inquiry-notes"
+                rows={3}
+                value={notes}
+                onChange={(e) => setNotes(e.target.value)}
+                placeholder="Add internal notes or follow-up details..."
+                className="w-full px-3.5 py-2.5 rounded-2xl border border-slate-200 bg-white text-sm text-slate-900 focus:outline-none focus:border-[#17458F]"
+              />
+            </div>
+          </div>
+        )}
+      </MobileDetailSheet>
+    </MobileAdminShell>
+  );
+}

@@ -30,6 +30,7 @@ export default function AdminLayout({
   const { user, isLoading, isAdmin, isOwner, adminAccess, openAuthModal } = useAuth();
   const pathname = usePathname();
   const router = useRouter();
+  const isMobileRoute = pathname.startsWith("/admin/mobile");
   const defaultRoute = getDefaultAdminRoute(adminAccess?.role);
   const routeAccess = adminRouteCapabilities(pathname);
   const isGlobalAdmin = isOwner || (adminAccess?.active !== false && (adminAccess?.role === "ADMIN" || adminAccess?.accessLevel === "ADMIN"));
@@ -39,10 +40,19 @@ export default function AdminLayout({
     (Boolean(adminAccess?.active !== false && adminAccess?.role) && routeAccess.some((capability) => hasAdminCapability(adminAccess, capability)));
 
   React.useEffect(() => {
+    if (isMobileRoute) return;
+    if (!isLoading && user && isAdmin && typeof window !== "undefined" && window.innerWidth < 768) {
+      router.replace("/admin/mobile");
+      return;
+    }
     if (!isLoading && user && !isOwner && adminAccess && pathname === "/admin" && defaultRoute !== "/admin") {
       router.replace(defaultRoute);
     }
-  }, [isLoading, user, isOwner, adminAccess, pathname, defaultRoute, router]);
+  }, [isMobileRoute, isLoading, user, isAdmin, isOwner, adminAccess, pathname, defaultRoute, router]);
+
+  if (isMobileRoute) {
+    return <>{children}</>;
+  }
 
 
   // 1. Loading State

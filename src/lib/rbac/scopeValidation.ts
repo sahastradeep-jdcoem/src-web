@@ -6,6 +6,14 @@ export function normalizeBtId(btId?: string | null): string {
 }
 
 export function adminRouteCapabilities(pathname: string): AdminCapability[] {
+  if (pathname === "/admin/mobile") {
+    return ["club_registrations", "payments", "events_manage", "engagement_manage", "inquiries_manage"];
+  }
+  if (pathname.startsWith("/admin/mobile/registrations")) return ["club_registrations", "events_manage"];
+  if (pathname.startsWith("/admin/mobile/payments")) return ["payments"];
+  if (pathname.startsWith("/admin/mobile/events")) return ["events_manage"];
+  if (pathname.startsWith("/admin/mobile/engagement")) return ["engagement_manage"];
+  if (pathname.startsWith("/admin/mobile/inquiries")) return ["inquiries_manage"];
   if (pathname === "/admin" || pathname === "/admin/roles") {
     return ["all"];
   }

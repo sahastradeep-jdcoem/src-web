@@ -50,6 +50,7 @@ export default function Navbar() {
   const dropdownRef = useRef<HTMLDivElement>(null);
 
   const isAdminRoute = pathname.startsWith("/admin");
+  const isMobileAdminRoute = pathname.startsWith("/admin/mobile");
 
   useEffect(() => {
     const handleScroll = () => {
@@ -86,6 +87,10 @@ export default function Navbar() {
     document.addEventListener("mousedown", handleClickOutside);
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, []);
+
+  if (isMobileAdminRoute) {
+    return null;
+  }
 
   return (
     <header
