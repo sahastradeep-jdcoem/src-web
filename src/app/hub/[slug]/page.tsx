@@ -1250,9 +1250,10 @@ export default function ListingDetailPage() {
                             id="field-candidateName"
                             type="text"
                             required
+                            disabled
+                            readOnly
                             value={candidateName}
-                            onChange={(e) => setCandidateName(e.target.value)}
-                            className="w-full px-3.5 py-3 sm:py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-base sm:text-xs font-bold text-slate-900 focus:outline-none focus:border-[#17458F] focus:ring-2 focus:ring-[#17458F]/15 transition-all"
+                            className="w-full px-3.5 py-3 sm:py-2.5 rounded-xl bg-slate-100 border border-slate-200 text-base sm:text-xs font-bold text-slate-700 cursor-not-allowed select-none"
                           />
                         </div>
                         <div id="field-container-candidateEmail" className="space-y-1">
@@ -1264,9 +1265,10 @@ export default function ListingDetailPage() {
                             id="field-candidateEmail"
                             type="email"
                             required
+                            disabled
+                            readOnly
                             value={candidateEmail}
-                            onChange={(e) => setCandidateEmail(e.target.value)}
-                            className="w-full px-3.5 py-3 sm:py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-base sm:text-xs font-bold text-slate-900 focus:outline-none focus:border-[#17458F] focus:ring-2 focus:ring-[#17458F]/15 transition-all"
+                            className="w-full px-3.5 py-3 sm:py-2.5 rounded-xl bg-slate-100 border border-slate-200 text-base sm:text-xs font-bold text-slate-700 cursor-not-allowed select-none"
                           />
                         </div>
                       </div>
@@ -1279,17 +1281,12 @@ export default function ListingDetailPage() {
                           <input
                             id="field-candidateDept"
                             type="text"
-                            list="hub-dept-list"
+                            disabled
+                            readOnly
                             value={candidateDept}
-                            onChange={(e) => setCandidateDept(e.target.value)}
-                            placeholder="Select or enter department"
-                            className="w-full px-3.5 py-3 sm:py-2 rounded-xl bg-slate-50 border border-slate-200 text-base sm:text-xs font-medium text-slate-900 focus:outline-none focus:border-[#17458F] focus:ring-2 focus:ring-[#17458F]/15 transition-all"
+                            placeholder="Synced from profile"
+                            className="w-full px-3.5 py-3 sm:py-2 rounded-xl bg-slate-100 border border-slate-200 text-base sm:text-xs font-medium text-slate-700 cursor-not-allowed select-none"
                           />
-                          <datalist id="hub-dept-list">
-                            {DEFAULT_DEPARTMENTS.map((d) => (
-                              <option key={d} value={d} />
-                            ))}
-                          </datalist>
                         </div>
                         <div id="field-container-candidateYear">
                           <label htmlFor="field-candidateYear" className="text-[10px] font-bold uppercase tracking-wider text-slate-600 block mb-1">
@@ -1298,9 +1295,11 @@ export default function ListingDetailPage() {
                           <input
                             id="field-candidateYear"
                             type="text"
+                            disabled
+                            readOnly
                             value={candidateYear}
-                            onChange={(e) => setCandidateYear(e.target.value)}
-                            className="w-full px-3.5 py-3 sm:py-2 rounded-xl bg-slate-50 border border-slate-200 text-base sm:text-xs font-medium text-slate-900 focus:outline-none focus:border-[#17458F] focus:ring-2 focus:ring-[#17458F]/15 transition-all"
+                            placeholder="Synced from profile"
+                            className="w-full px-3.5 py-3 sm:py-2 rounded-xl bg-slate-100 border border-slate-200 text-base sm:text-xs font-medium text-slate-700 cursor-not-allowed select-none"
                           />
                         </div>
                         <div id="field-container-candidateBtId">
@@ -1310,10 +1309,11 @@ export default function ListingDetailPage() {
                           <input
                             id="field-candidateBtId"
                             type="text"
+                            disabled
+                            readOnly
                             value={candidateBtId}
-                            onChange={(e) => setCandidateBtId(e.target.value.toUpperCase())}
-                            placeholder="e.g. BT210115DS"
-                            className="w-full px-3.5 py-3 sm:py-2 rounded-xl bg-slate-50 border border-slate-200 text-base sm:text-xs font-mono font-bold text-slate-900 focus:outline-none focus:border-[#17458F] focus:ring-2 focus:ring-[#17458F]/15 transition-all"
+                            placeholder="Synced from profile"
+                            className="w-full px-3.5 py-3 sm:py-2 rounded-xl bg-slate-100 border border-slate-200 text-base sm:text-xs font-mono font-bold text-slate-700 cursor-not-allowed select-none"
                           />
                         </div>
                       </div>
