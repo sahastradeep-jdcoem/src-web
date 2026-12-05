@@ -34,19 +34,18 @@ export function LightboxModal({
       e.stopPropagation();
     };
 
-    if (photo) {
-      document.body.style.overflow = "hidden";
-      document.documentElement.style.overflow = "hidden";
-      window.addEventListener("keydown", handleKeyDown);
-      window.addEventListener("wheel", handleWheel, { passive: false });
-    } else {
-      document.body.style.overflow = "unset";
-      document.documentElement.style.overflow = "unset";
-    }
+    if (!photo) return;
+
+    const prevBodyOverflow = document.body.style.overflow;
+    const prevHtmlOverflow = document.documentElement.style.overflow;
+    document.body.style.overflow = "hidden";
+    document.documentElement.style.overflow = "hidden";
+    window.addEventListener("keydown", handleKeyDown);
+    window.addEventListener("wheel", handleWheel, { passive: false });
 
     return () => {
-      document.body.style.overflow = "unset";
-      document.documentElement.style.overflow = "unset";
+      document.body.style.overflow = prevBodyOverflow;
+      document.documentElement.style.overflow = prevHtmlOverflow;
       window.removeEventListener("keydown", handleKeyDown);
       window.removeEventListener("wheel", handleWheel);
     };

@@ -180,8 +180,8 @@ export function Modal({
     return () => {
       activeModalCount = Math.max(0, activeModalCount - 1);
       if (activeModalCount === 0) {
-        document.body.style.overflow = originalBodyOverflow || "unset";
-        document.documentElement.style.overflow = originalHtmlOverflow || "unset";
+        document.body.style.overflow = originalBodyOverflow;
+        document.documentElement.style.overflow = originalHtmlOverflow;
         document.body.style.paddingRight = originalBodyPaddingRight || "";
       }
       window.removeEventListener("keydown", handleKeyDown);

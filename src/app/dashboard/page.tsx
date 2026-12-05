@@ -1188,7 +1188,7 @@ export default function StudentDashboardPage() {
   // RENDER: Authenticated Dashboard
   // -------------------------------------------------------------
   return (
-    <div className="min-h-screen bg-[#F8FAFC] pb-24 font-sans antialiased overflow-x-hidden">
+    <div className="min-h-screen bg-[#F8FAFC] pb-24 font-sans antialiased overflow-x-clip">
       
       {/* 1. HERO & IDENTITY EXECUTIVE BANNER */}
       <section className="relative bg-gradient-to-br from-[#0B132B] via-[#0F172A] to-[#17458F] text-white pt-8 pb-12 px-4 sm:px-6 lg:px-8 border-b border-slate-800 overflow-hidden">

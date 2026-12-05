@@ -24,13 +24,13 @@ export function PayhookGuideModal({ isOpen, onClose }: PayhookGuideModalProps) {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") onClose();
     };
-    if (isOpen) {
-      window.addEventListener("keydown", handleKeyDown);
-      document.body.style.overflow = "hidden";
-    }
+    if (!isOpen) return;
+    const prevBodyOverflow = document.body.style.overflow;
+    window.addEventListener("keydown", handleKeyDown);
+    document.body.style.overflow = "hidden";
     return () => {
       window.removeEventListener("keydown", handleKeyDown);
-      document.body.style.overflow = "unset";
+      document.body.style.overflow = prevBodyOverflow;
     };
   }, [isOpen, onClose]);
 

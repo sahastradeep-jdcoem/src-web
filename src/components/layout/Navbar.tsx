@@ -67,13 +67,12 @@ export default function Navbar() {
 
   // Lock body scroll when mobile menu drawer is open
   useEffect(() => {
-    if (mobileMenuOpen) {
-      document.body.style.overflow = "hidden";
-    } else {
-      document.body.style.overflow = "unset";
-    }
+    if (!mobileMenuOpen) return;
+
+    const prevBodyOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
     return () => {
-      document.body.style.overflow = "unset";
+      document.body.style.overflow = prevBodyOverflow;
     };
   }, [mobileMenuOpen]);
 

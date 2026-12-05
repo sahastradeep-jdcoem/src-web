@@ -11,6 +11,7 @@ import FlaggedBtIdNotification from "@/components/notifications/FlaggedBtIdNotif
 import SEOStructuredData from "@/components/seo/SEOStructuredData";
 import { SocialShareProvider } from "@/context/SocialShareContext";
 import NavigationProgressBar from "@/components/layout/NavigationProgressBar";
+import ScrollManager from "@/components/layout/ScrollManager";
 
 export const viewport: Viewport = {
   themeColor: "#17458F",
@@ -79,6 +80,7 @@ export default function RootLayout({
         </Suspense>
         <Suspense fallback={null}>
           <NavigationProgressBar />
+          <ScrollManager />
         </Suspense>
         <AuthProvider>
           <SocialShareProvider>
