@@ -30,7 +30,8 @@ import {
   AlertTriangle,
   Radio,
   Zap,
-  X
+  X,
+  Trash2
 } from "lucide-react";
 import { PayhookSignalsSection } from "@/components/admin/payments/PayhookSignalsSection";
 import { Button } from "@/components/ui/Button";
@@ -54,7 +55,7 @@ import {
   StudentRegistrationRecord
 } from "@/lib/firebase/firestore";
 import { db, auth } from "@/lib/firebase/config";
-import { doc, updateDoc, setDoc, runTransaction, collection, getDocs, query, where, limit } from "firebase/firestore";
+import { doc, updateDoc, setDoc, deleteDoc, runTransaction, collection, getDocs, query, where, limit } from "firebase/firestore";
 import { PaymentConfigModal } from "@/components/admin/registrations/PaymentConfigModal";
 import { 
   getStoredPaymentConfig, 
@@ -2030,6 +2031,28 @@ export default function AdminPaymentsPage() {
     }
   };
 
+  // Delete Expired Checkout Session (when student never actually paid/registered)
+  const handleDeleteExpiredSession = async (record: any) => {
+    const orderId = String(record?.orderId || record?.id || "").trim();
+    if (!orderId) return;
+    const ok = window.confirm(
+      `Delete expired checkout attempt ${orderId} for ${record.participantName || "this student"}?\n\nThis only removes the abandoned checkout session.`
+    );
+    if (!ok) return;
+
+    try {
+      if (db && process.env.NEXT_PUBLIC_FIREBASE_API_KEY) {
+        await deleteDoc(doc(db, "active_checkout_sessions", orderId));
+      }
+      setExpiredSessionsList((prev) => prev.filter((s) => s.orderId !== orderId));
+      setFeedbackNotice(`Deleted expired checkout session ${orderId}.`);
+      setTimeout(() => setFeedbackNotice(null), 4000);
+    } catch (err: any) {
+      console.error("Failed to delete expired checkout session:", err);
+      alert(err?.message || "Failed to delete expired checkout session.");
+    }
+  };
+
   // Mark Payment as Refunded Action (Manual UPI / Bank Refund + Void Pass)
   const handleRefundConfirm = async () => {
     if (!refundTargetRecord) return;
@@ -3190,20 +3213,32 @@ export default function AdminPaymentsPage() {
                       {/* Actions */}
                       <td className="py-3.5 px-4 text-right">
                         <div className="flex items-center justify-end gap-1.5">
-                          {/* Enter UTR & Issue Pass (For Expired Checkout Sessions) */}
+                          {/* Enter UTR & Issue Pass + Delete (For Expired Checkout Sessions) */}
                           {isExpired && (
-                            <Button
-                              onClick={() => {
-                                setApproveTargetRecord(r);
-                                setApproveUtrInput("");
-                              }}
-                              variant="primary"
-                              size="sm"
-                              className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[11px] px-2.5 py-1 h-auto shadow-xs shrink-0"
-                            >
-                              <Check className="w-3 h-3 mr-1" />
-                              <span>Enter UTR &amp; Issue Pass</span>
-                            </Button>
+                            <>
+                              <Button
+                                onClick={() => {
+                                  setApproveTargetRecord(r);
+                                  setApproveUtrInput("");
+                                }}
+                                variant="primary"
+                                size="sm"
+                                className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[11px] px-2.5 py-1 h-auto shadow-xs shrink-0"
+                              >
+                                <Check className="w-3 h-3 mr-1" />
+                                <span>Enter UTR &amp; Issue Pass</span>
+                              </Button>
+                              <Button
+                                onClick={() => handleDeleteExpiredSession(r)}
+                                variant="outline"
+                                size="sm"
+                                title="Delete abandoned expired checkout session"
+                                className="text-rose-600 border-rose-200 hover:bg-rose-50 font-bold text-[11px] px-2.5 py-1 h-auto shrink-0"
+                              >
+                                <Trash2 className="w-3 h-3 mr-1" />
+                                <span>Delete</span>
+                              </Button>
+                            </>
                           )}
                           {/* Approve (For Pending) */}
                           {isPending && (
