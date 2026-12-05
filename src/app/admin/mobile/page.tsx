@@ -47,6 +47,8 @@ export default function MobileAdminDashboardPage() {
     registrations,
     events,
     inquiries,
+    totalRegistrationsCount,
+    totalInquiriesCount,
     pendingPaymentsCount,
     newInquiriesCount,
     isSyncing,
@@ -158,7 +160,7 @@ export default function MobileAdminDashboardPage() {
   const summaryCards = [
     canRegistrations && {
       label: "Total Registrations",
-      value: registrations.length,
+      value: totalRegistrationsCount,
       sub: "Live roster",
       icon: FileText,
       href: "/admin/mobile/registrations",
@@ -186,7 +188,7 @@ export default function MobileAdminDashboardPage() {
     canInquiries && {
       label: "New Inquiries",
       value: newInquiriesCount,
-      sub: `${inquiries.length} total`,
+      sub: `${totalInquiriesCount} total`,
       icon: Inbox,
       href: "/admin/mobile/inquiries",
       accent:

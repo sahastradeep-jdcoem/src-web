@@ -11,7 +11,6 @@ import {
 } from "@/components/admin/mobile/MobilePrimitives";
 import {
   getStoredListings,
-  syncListingsFromFirestore,
   subscribeToListings,
   getStoredListingResponses,
   subscribeToListingResponses,
@@ -46,12 +45,6 @@ export default function MobileEngagementPage() {
   }, [searchInput]);
 
   useEffect(() => {
-    syncListingsFromFirestore()
-      .then((data) => {
-        if (Array.isArray(data)) setListings(data);
-      })
-      .finally(() => setIsLoading(false));
-
     const unsubListings = subscribeToListings((data) => {
       if (Array.isArray(data)) setListings(data);
       setIsLoading(false);

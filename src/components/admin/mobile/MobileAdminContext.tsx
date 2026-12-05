@@ -1,6 +1,17 @@
 "use client";
 
 import React, { createContext, useContext, useEffect, useMemo, useState } from "react";
+import { usePathname } from "next/navigation";
+import {
+  collection,
+  getCountFromServer,
+  getDocs,
+  limit,
+  orderBy,
+  query,
+  where,
+} from "firebase/firestore";
+import { db } from "@/lib/firebase/config";
 import { useAuth } from "@/context/AuthContext";
 import {
   subscribeToRegistrationsFromFirestore,
@@ -19,7 +30,6 @@ import {
   CouncilTenure,
   getStoredTenures,
   subscribeToTenures,
-  syncTenuresFromFirestore,
 } from "@/lib/tenureStore";
 import { getActiveTenure } from "@/lib/tenureEngine";
 import { EventItem, RegistrationRecord } from "@/types";
@@ -30,6 +40,8 @@ interface MobileAdminContextValue {
   events: EventItem[];
   inquiries: ContactSubmissionRecord[];
   currentTenure: CouncilTenure | null;
+  totalRegistrationsCount: number;
+  totalInquiriesCount: number;
   pendingPaymentsCount: number;
   pendingRegistrationsCount: number;
   newInquiriesCount: number;
@@ -43,6 +55,8 @@ const MobileAdminContext = createContext<MobileAdminContextValue>({
   events: [],
   inquiries: [],
   currentTenure: null,
+  totalRegistrationsCount: 0,
+  totalInquiriesCount: 0,
   pendingPaymentsCount: 0,
   pendingRegistrationsCount: 0,
   newInquiriesCount: 0,
@@ -52,11 +66,27 @@ const MobileAdminContext = createContext<MobileAdminContextValue>({
 });
 
 export function MobileAdminProvider({ children }: { children: React.ReactNode }) {
+  const pathname = usePathname() || "";
   const { user, isOwner, adminAccess, isAuthReady, isFirebaseAuthenticated } = useAuth();
   const [registrations, setRegistrations] = useState<RegistrationRecord[]>([]);
   const [events, setEvents] = useState<EventItem[]>(() => getStoredEvents());
   const [tenures, setTenures] = useState<CouncilTenure[]>(() => getStoredTenures());
   const [inquiries, setInquiries] = useState<ContactSubmissionRecord[]>([]);
+  const [homeCounts, setHomeCounts] = useState<{
+    totalRegs: number | null;
+    pendingPay: number | null;
+    pendingReg: number | null;
+    totalInquiries: number | null;
+    newInquiries: number | null;
+  }>({
+    totalRegs: null,
+    pendingPay: null,
+    pendingReg: null,
+    totalInquiries: null,
+    newInquiries: null,
+  });
+  const [hasFullRegsLoaded, setHasFullRegsLoaded] = useState(false);
+  const [hasFullInquiriesLoaded, setHasFullInquiriesLoaded] = useState(false);
   const [isSyncing, setIsSyncing] = useState(true);
   const [isOffline, setIsOffline] = useState(false);
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
@@ -91,16 +121,31 @@ export function MobileAdminProvider({ children }: { children: React.ReactNode })
     };
   }, []);
 
+  const needsFullRegsRoute =
+    pathname.startsWith("/admin/mobile/registrations") ||
+    pathname.startsWith("/admin/mobile/payments") ||
+    pathname.startsWith("/admin/mobile/events");
+  const needsFullInquiriesRoute = pathname.startsWith("/admin/mobile/inquiries");
+
+  const [enableFullRegs, setEnableFullRegs] = useState(false);
+  const [enableFullInquiries, setEnableFullInquiries] = useState(false);
+
+  useEffect(() => {
+    if (needsFullRegsRoute || isScopedEventManager) {
+      setEnableFullRegs(true);
+    }
+  }, [needsFullRegsRoute, isScopedEventManager]);
+
+  useEffect(() => {
+    if (needsFullInquiriesRoute) {
+      setEnableFullInquiries(true);
+    }
+  }, [needsFullInquiriesRoute]);
+
   useEffect(() => {
     if (!isAuthReady || !isFirebaseAuthenticated || !user?.uid) return;
 
     const unsubs: Array<() => void> = [];
-
-    syncTenuresFromFirestore()
-      .then((res) => {
-        if (Array.isArray(res) && res.length > 0) setTenures(res);
-      })
-      .catch(() => {});
 
     unsubs.push(
       subscribeToTenures((cloudTenures) => {
@@ -120,30 +165,106 @@ export function MobileAdminProvider({ children }: { children: React.ReactNode })
     );
 
     if (canReadRegsOrPayments) {
-      unsubs.push(
-        subscribeToRegistrationsFromFirestore((regs) => {
-          const clean = (regs || [])
-            .filter((r) => !isHubRecord(r) && !isTestPassRecord(r))
-            .map((r) => ({
-              ...r,
-              registrationId: (r as any).registrationId || r.id,
-            })) as unknown as RegistrationRecord[];
-          setRegistrations(clean);
+      if (enableFullRegs) {
+        unsubs.push(
+          subscribeToRegistrationsFromFirestore((regs) => {
+            const clean = (regs || [])
+              .filter((r) => !isHubRecord(r) && !isTestPassRecord(r))
+              .map((r) => ({
+                ...r,
+                registrationId: (r as any).registrationId || r.id,
+              })) as unknown as RegistrationRecord[];
+            setRegistrations(clean);
+            setHasFullRegsLoaded(true);
+            setIsSyncing(false);
+            setLastUpdated(new Date());
+          })
+        );
+      } else if (db) {
+        let active = true;
+        const regsCol = collection(db, "registrations");
+        Promise.allSettled([
+          getCountFromServer(query(regsCol, where("status", "!=", "CANCELLED")))
+            .then((s) => s.data().count)
+            .catch(() => getCountFromServer(regsCol).then((s) => s.data().count)),
+          getCountFromServer(query(regsCol, where("paymentStatus", "==", "PENDING"))).then((s) => s.data().count),
+          getCountFromServer(query(regsCol, where("status", "==", "PENDING"))).then((s) => s.data().count),
+          getDocs(query(regsCol, orderBy("registeredAt", "desc"), limit(12))),
+          getDocs(query(regsCol, where("paymentStatus", "==", "PENDING"), limit(5))),
+        ]).then((results) => {
+          if (!active) return;
+          const [totalRes, pendPayRes, pendRegRes, recentSnapRes, pendPaySnapRes] = results;
+          setHomeCounts((prev) => ({
+            ...prev,
+            totalRegs: totalRes.status === "fulfilled" ? Number(totalRes.value || 0) : prev.totalRegs,
+            pendingPay: pendPayRes.status === "fulfilled" ? Number(pendPayRes.value || 0) : prev.pendingPay,
+            pendingReg: pendRegRes.status === "fulfilled" ? Number(pendRegRes.value || 0) : prev.pendingReg,
+          }));
+
+          const mergedMap = new Map<string, RegistrationRecord>();
+          const addDocs = (snap: any) => {
+            if (!snap?.docs) return;
+            snap.docs.forEach((d: any) => {
+              const raw = { id: d.id, ...d.data() };
+              if (!isHubRecord(raw) && !isTestPassRecord(raw)) {
+                mergedMap.set(d.id, {
+                  ...raw,
+                  registrationId: raw.registrationId || d.id,
+                } as unknown as RegistrationRecord);
+              }
+            });
+          };
+          if (recentSnapRes.status === "fulfilled") addDocs(recentSnapRes.value);
+          if (pendPaySnapRes.status === "fulfilled") addDocs(pendPaySnapRes.value);
+
+          setRegistrations(Array.from(mergedMap.values()));
           setIsSyncing(false);
           setLastUpdated(new Date());
-        })
-      );
+        });
+
+        unsubs.push(() => {
+          active = false;
+        });
+      }
     } else {
       setIsSyncing(false);
     }
 
     if (canReadInquiries) {
-      unsubs.push(
-        subscribeToContactSubmissionsFromFirestore((items) => {
-          setInquiries(items || []);
+      if (enableFullInquiries) {
+        unsubs.push(
+          subscribeToContactSubmissionsFromFirestore((items) => {
+            setInquiries(items || []);
+            setHasFullInquiriesLoaded(true);
+            setLastUpdated(new Date());
+          })
+        );
+      } else if (db) {
+        let active = true;
+        const inqCol = collection(db, "contact_submissions");
+        Promise.allSettled([
+          getCountFromServer(inqCol).then((s) => s.data().count),
+          getCountFromServer(query(inqCol, where("status", "==", "new"))).then((s) => s.data().count),
+          getDocs(query(inqCol, where("status", "==", "new"), limit(5))),
+        ]).then((results) => {
+          if (!active) return;
+          const [totalRes, newRes, newSnapRes] = results;
+          setHomeCounts((prev) => ({
+            ...prev,
+            totalInquiries: totalRes.status === "fulfilled" ? Number(totalRes.value || 0) : prev.totalInquiries,
+            newInquiries: newRes.status === "fulfilled" ? Number(newRes.value || 0) : prev.newInquiries,
+          }));
+          if (newSnapRes.status === "fulfilled" && newSnapRes.value?.docs) {
+            setInquiries(
+              newSnapRes.value.docs.map((d) => ({ id: d.id, ...d.data() } as ContactSubmissionRecord))
+            );
+          }
           setLastUpdated(new Date());
-        })
-      );
+        });
+        unsubs.push(() => {
+          active = false;
+        });
+      }
     }
 
     return () => {
@@ -153,7 +274,15 @@ export function MobileAdminProvider({ children }: { children: React.ReactNode })
         } catch {}
       });
     };
-  }, [isAuthReady, isFirebaseAuthenticated, user?.uid, canReadRegsOrPayments, canReadInquiries]);
+  }, [
+    isAuthReady,
+    isFirebaseAuthenticated,
+    user?.uid,
+    canReadRegsOrPayments,
+    canReadInquiries,
+    enableFullRegs,
+    enableFullInquiries,
+  ]);
 
   // Resolve current active tenure strictly
   const currentTenure = useMemo(() => {
@@ -201,23 +330,42 @@ export function MobileAdminProvider({ children }: { children: React.ReactNode })
     });
   }, [registrations, scopedEvents, isScopedEventManager, currentTenure]);
 
-  const pendingPaymentsCount = useMemo(
-    () =>
-      scopedRegistrations.filter(
-        (r) => r.paymentStatus === "PENDING" && r.status !== "CANCELLED"
-      ).length,
-    [scopedRegistrations]
-  );
+  const totalRegistrationsCount = useMemo(() => {
+    if (hasFullRegsLoaded || isScopedEventManager || homeCounts.totalRegs === null) {
+      return scopedRegistrations.length;
+    }
+    return homeCounts.totalRegs;
+  }, [hasFullRegsLoaded, isScopedEventManager, homeCounts.totalRegs, scopedRegistrations.length]);
 
-  const pendingRegistrationsCount = useMemo(
-    () => scopedRegistrations.filter((r) => r.status === "PENDING").length,
-    [scopedRegistrations]
-  );
+  const pendingPaymentsCount = useMemo(() => {
+    if (!hasFullRegsLoaded && !isScopedEventManager && homeCounts.pendingPay !== null) {
+      return homeCounts.pendingPay;
+    }
+    return scopedRegistrations.filter(
+      (r) => r.paymentStatus === "PENDING" && r.status !== "CANCELLED"
+    ).length;
+  }, [hasFullRegsLoaded, isScopedEventManager, homeCounts.pendingPay, scopedRegistrations]);
 
-  const newInquiriesCount = useMemo(
-    () => inquiries.filter((i) => (i.status || "new") === "new").length,
-    [inquiries]
-  );
+  const pendingRegistrationsCount = useMemo(() => {
+    if (!hasFullRegsLoaded && !isScopedEventManager && homeCounts.pendingReg !== null) {
+      return homeCounts.pendingReg;
+    }
+    return scopedRegistrations.filter((r) => r.status === "PENDING").length;
+  }, [hasFullRegsLoaded, isScopedEventManager, homeCounts.pendingReg, scopedRegistrations]);
+
+  const totalInquiriesCount = useMemo(() => {
+    if (!hasFullInquiriesLoaded && homeCounts.totalInquiries !== null) {
+      return homeCounts.totalInquiries;
+    }
+    return inquiries.length;
+  }, [hasFullInquiriesLoaded, homeCounts.totalInquiries, inquiries.length]);
+
+  const newInquiriesCount = useMemo(() => {
+    if (!hasFullInquiriesLoaded && homeCounts.newInquiries !== null) {
+      return homeCounts.newInquiries;
+    }
+    return inquiries.filter((i) => (i.status || "new") === "new").length;
+  }, [hasFullInquiriesLoaded, homeCounts.newInquiries, inquiries]);
 
   return (
     <MobileAdminContext.Provider
@@ -226,6 +374,8 @@ export function MobileAdminProvider({ children }: { children: React.ReactNode })
         events: scopedEvents,
         inquiries,
         currentTenure,
+        totalRegistrationsCount,
+        totalInquiriesCount,
         pendingPaymentsCount,
         pendingRegistrationsCount,
         newInquiriesCount,
