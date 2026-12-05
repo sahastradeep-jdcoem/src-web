@@ -1658,21 +1658,15 @@ function AdminCertificatesContent() {
     }
   };
 
-  // Explicit on-demand admin utility to normalize casing/whitespace & enrich placeholder emails from user profiles
+  // Explicit on-demand admin utility to normalize recipientEmail/recipientBtId casing and whitespace
   const handleNormalizeIdentifiers = async () => {
     if (isNormalizingIds || eventCertificates.length === 0) return;
     setIsNormalizingIds(true);
     try {
       const dirtyCerts: CertificateRecord[] = [];
       for (const cert of eventCertificates) {
-        let nextEmail = (cert.recipientEmail || "").trim().toLowerCase();
+        const nextEmail = (cert.recipientEmail || "").trim().toLowerCase();
         const nextBtId = (cert.recipientBtId || "").trim().toUpperCase();
-        if ((!nextEmail || nextEmail.endsWith("@jdcoem.ac.in")) && nextBtId) {
-          const matchedProfile = findStudentByBtId(nextBtId);
-          if (matchedProfile?.email) {
-            nextEmail = matchedProfile.email.trim().toLowerCase();
-          }
-        }
         if (nextEmail !== cert.recipientEmail || nextBtId !== cert.recipientBtId) {
           dirtyCerts.push({
             ...cert,
@@ -2638,7 +2632,7 @@ function AdminCertificatesContent() {
                   type="button"
                   onClick={handleNormalizeIdentifiers}
                   disabled={isNormalizingIds}
-                  title="Normalize recipient email/BT ID casing and enrich placeholder emails from user profiles"
+                  title="Normalize recipient email/BT ID casing and whitespace"
                   className="px-3 py-1.5 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-bold text-slate-700 transition-colors disabled:opacity-50 flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
                 >
                   {isNormalizingIds ? (
