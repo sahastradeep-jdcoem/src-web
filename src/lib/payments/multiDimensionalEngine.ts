@@ -210,6 +210,28 @@ export function evaluateCandidateAgainstRegistration(
   const hasNameOrPhoneAnchor =
     matchedDims.includes("Student Name") || matchedDims.includes("Phone");
 
+  // Stale Signal Disqualifier: Reject signals > 24 hours old unless anchored by 12-digit UTR, Order ID, or Pass ID
+  if (
+    !is12DigitBankUtrMatch &&
+    !hasOrderOrPassAnchor &&
+    timeDeltaSecs !== undefined &&
+    timeDeltaSecs > 24 * 60 * 60
+  ) {
+    return null;
+  }
+
+  // Manual 12-Digit UTR Guard: If student entered a 12-digit UTR that didn't match,
+  // do not surface a synthetic/empty-UTR candidate without Order/Pass ID and compatible amount
+  if (
+    studentManualUtr &&
+    /^\d{12}$/.test(studentManualUtr) &&
+    !is12DigitBankUtrMatch &&
+    !hasOrderOrPassAnchor &&
+    !hasAmountCompatibility
+  ) {
+    return null;
+  }
+
   // Identity Anchor Invariant: Never auto-approve on Amount + Time alone.
   // Require 12-digit UTR match (with valid fee), Order/Pass ID + valid fee, or Name/Phone + valid fee + <=45m window.
   const hasValidIdentityAnchor =

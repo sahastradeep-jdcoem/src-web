@@ -214,4 +214,37 @@ describe("Payment & Registration State Machine", () => {
     assert.equal(isNameCompatible("UNNATI PAWDE", "Unnati Pawde"), true);
     assert.equal(isNameCompatible("NANDINI MAHA", "Ashish Bagde"), false);
   });
+
+  it("rejects stale (>24h) name-only signals and fake UTRs without Order/Pass/Amount match", () => {
+    const fakeReg = {
+      id: "SRC-PTM-648668-610",
+      orderId: "SRC-PTM-648668-610",
+      paymentId: "000000033333",
+      participantName: "Harsh Shende",
+      amountPaid: 10.01,
+      createdAt: "2026-12-05T17:00:00.000Z",
+    };
+
+    // 43.8-day-old unclaimed signal with matching name only
+    const staleCand = {
+      utr: "AUTO-PTM-OLD1234",
+      amount: 1.01,
+      payerName: "Harsh Shende",
+      timestamp: "2026-10-22T22:03:00.000Z",
+      source: "verified_upi_payments",
+    };
+    assert.equal(evaluateCandidateAgainstRegistration(staleCand, fakeReg), null);
+    assert.equal(findBestMultiDimensionalMatch(fakeReg, [staleCand]), null);
+    assert.equal(findAutoApprovableMatch(fakeReg, [staleCand]), null);
+
+    // Same-day (<24h) synthetic signal with wrong amount & no Order/Pass ID when student entered 12-digit UTR
+    const recentWrongAmountCand = {
+      utr: "AUTO-PTM-REC1234",
+      amount: 50.0,
+      payerName: "Harsh Shende",
+      timestamp: "2026-12-05T16:00:00.000Z",
+      source: "verified_upi_payments",
+    };
+    assert.equal(evaluateCandidateAgainstRegistration(recentWrongAmountCand, fakeReg), null);
+  });
 });

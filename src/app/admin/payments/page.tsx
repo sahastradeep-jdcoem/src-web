@@ -887,20 +887,26 @@ export default function AdminPaymentsPage() {
         if (reg && !bankByReg.has(reg)) bankByReg.set(reg, v);
       }
 
-      candidates.push({
-        orderId: ord,
-        registrationId: reg,
-        matchedOrderId: v.matchedOrderId,
-        matchedRegistrationId: v.matchedRegistrationId,
-        claimedByOrderId: v.claimedByOrderId,
-        claimedByRegistrationId: v.claimedByRegistrationId,
-        status: v.status,
-        utr: v.utr,
-        amount: v.amount,
-        payerName: v.payerName,
-        timestamp: v.transactionTimestamp || v.receivedAt,
-        source: "verified_upi_payments",
-      } as any);
+      const isAlreadyClaimed =
+        Boolean(v.claimedByRegistrationId || v.matchedRegistrationId || v.claimedByOrderId) ||
+        ["CLAIMED", "MATCHED", "MERGED"].includes(String(v.status || "").toUpperCase());
+
+      if (!isAlreadyClaimed) {
+        candidates.push({
+          orderId: ord,
+          registrationId: reg,
+          matchedOrderId: v.matchedOrderId,
+          matchedRegistrationId: v.matchedRegistrationId,
+          claimedByOrderId: v.claimedByOrderId,
+          claimedByRegistrationId: v.claimedByRegistrationId,
+          status: v.status,
+          utr: v.utr,
+          amount: v.amount,
+          payerName: v.payerName,
+          timestamp: v.transactionTimestamp || v.receivedAt,
+          source: "verified_upi_payments",
+        } as any);
+      }
     }
 
     return {
@@ -1428,8 +1434,12 @@ export default function AdminPaymentsPage() {
   // Instant 1-Tap Auto-Reconciliation with Verified Bank Signal
   const handle1TapAutoApprove = useCallback(async (
     targetRecord: RegistrationRecord,
-    verifiedPay: { utr: string; amount: number; payerName?: string; source?: string }
+    verifiedPay: { utr: string; amount: number; payerName?: string; source?: string; isEligibleForAutoApproval?: boolean }
   ) => {
+    if (verifiedPay.isEligibleForAutoApproval === false) {
+      alert("This signal does not meet auto-approval criteria. Please verify manually before approving.");
+      return;
+    }
     const docId = targetRecord.id;
     const regTicketId = targetRecord.registrationId || targetRecord.id;
     const finalUtr = verifiedPay.utr;
@@ -3151,7 +3161,7 @@ export default function AdminPaymentsPage() {
                               <Clock className="w-3 h-3 text-amber-600" />
                               Pending
                             </span>
-                            {verifiedMatch && (
+                            {verifiedMatch && (verifiedMatch.isEligibleForAutoApproval || verifiedMatch.matchedDimensionsCount >= 2) && (
                               <MultiDimensionalMatchBadge match={verifiedMatch} />
                             )}
                           </div>
@@ -3242,7 +3252,7 @@ export default function AdminPaymentsPage() {
                           )}
                           {/* Approve (For Pending) */}
                           {isPending && (
-                            verifiedMatch ? (
+                            verifiedMatch && verifiedMatch.isEligibleForAutoApproval ? (
                               <Button
                                 onClick={() => handle1TapAutoApprove(r, verifiedMatch)}
                                 variant="primary"
