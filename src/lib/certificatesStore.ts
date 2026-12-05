@@ -467,20 +467,8 @@ export function subscribeToStudentCertificates(
   const emailMap = new Map<string, CertificateRecord>();
   const btIdMap = new Map<string, CertificateRecord>();
   const regIdMaps = new Map<number, Map<string, CertificateRecord>>();
+  const fallbackMap = new Map<string, CertificateRecord>();
 
-  const mergeAndNotify = () => {
-    const mergedMap = new Map<string, CertificateRecord>();
-    emailMap.forEach((v, k) => mergedMap.set(k, v));
-    btIdMap.forEach((v, k) => mergedMap.set(k, v));
-    regIdMaps.forEach((chunkMap) => {
-      chunkMap.forEach((v, k) => mergedMap.set(k, v));
-    });
-    const list = Array.from(mergedMap.values());
-    list.sort((a, b) => new Date(b.issuedAt).getTime() - new Date(a.issuedAt).getTime());
-    callback(list);
-  };
-
-  const unsubs: (() => void)[] = [];
   let isDisposed = false;
   let attachUnsub: (() => void) | null = null;
   let retryTimer: ReturnType<typeof setTimeout> | null = null;
@@ -517,10 +505,51 @@ export function subscribeToStudentCertificates(
 
     const totalExpected = (normEmail ? 1 : 0) + (normBtId ? 1 : 0) + regChunks.length;
     const settledKeys = new Set<string>();
+    let hasBatchError = false;
+
+    const mergeAndNotify = () => {
+      if (isDisposed) return;
+      const mergedMap = new Map<string, CertificateRecord>();
+      fallbackMap.forEach((v, k) => mergedMap.set(k, v));
+      emailMap.forEach((v, k) => mergedMap.set(k, v));
+      btIdMap.forEach((v, k) => mergedMap.set(k, v));
+      regIdMaps.forEach((chunkMap) => {
+        chunkMap.forEach((v, k) => mergedMap.set(k, v));
+      });
+      // Avoid flashing 0 while sibling listeners in the same batch are still resolving
+      if (mergedMap.size === 0 && settledKeys.size < totalExpected) {
+        return;
+      }
+      const list = Array.from(mergedMap.values());
+      list.sort((a, b) => new Date(b.issuedAt).getTime() - new Date(a.issuedAt).getTime());
+      callback(list);
+    };
+
     const markSettled = (key: string) => {
       settledKeys.add(key);
       if (settledKeys.size >= totalExpected) {
+        if (!hasBatchError) {
+          retryAttempt = 0;
+          fallbackMap.clear();
+        }
+        mergeAndNotify();
         options?.onSettled?.();
+      }
+    };
+
+    const handleListenerError = (key: string, label: string, error: any) => {
+      hasBatchError = true;
+      console.warn(`Certificates ${label} subscription warning:`, error);
+      getStudentCertificatesFromFirestore(normEmail, normBtId, options)
+        .then((fallbackCerts) => {
+          fallbackMap.clear();
+          fallbackCerts.forEach((c) => fallbackMap.set(c.id, c));
+          mergeAndNotify();
+        })
+        .catch(() => {})
+        .finally(() => markSettled(key));
+      if (error?.code !== "permission-denied") {
+        scheduleRetry();
       }
     };
 
@@ -536,7 +565,6 @@ export function subscribeToStudentCertificates(
         onSnapshot(
           qEmail,
           (snapshot) => {
-            retryAttempt = 0;
             emailMap.clear();
             snapshot.forEach((docSnap) => {
               const cert = docSnap.data() as CertificateRecord;
@@ -544,17 +572,10 @@ export function subscribeToStudentCertificates(
                 emailMap.set(cert.id, cert);
               }
             });
-            mergeAndNotify();
             markSettled("email");
+            mergeAndNotify();
           },
-          (error) => {
-            console.warn("Certificates email subscription warning (will auto-recover):", error);
-            getStudentCertificatesFromFirestore(normEmail, normBtId, options)
-              .then(callback)
-              .catch(() => {})
-              .finally(() => markSettled("email"));
-            scheduleRetry();
-          }
+          (error) => handleListenerError("email", "email", error)
         )
       );
     }
@@ -565,7 +586,6 @@ export function subscribeToStudentCertificates(
         onSnapshot(
           qBtId,
           (snapshot) => {
-            retryAttempt = 0;
             btIdMap.clear();
             snapshot.forEach((docSnap) => {
               const cert = docSnap.data() as CertificateRecord;
@@ -573,17 +593,10 @@ export function subscribeToStudentCertificates(
                 btIdMap.set(cert.id, cert);
               }
             });
-            mergeAndNotify();
             markSettled("btId");
+            mergeAndNotify();
           },
-          (error) => {
-            console.warn("Certificates BT ID subscription warning (will auto-recover):", error);
-            getStudentCertificatesFromFirestore(normEmail, normBtId, options)
-              .then(callback)
-              .catch(() => {})
-              .finally(() => markSettled("btId"));
-            scheduleRetry();
-          }
+          (error) => handleListenerError("btId", "BT ID", error)
         )
       );
     }
@@ -594,7 +607,6 @@ export function subscribeToStudentCertificates(
         onSnapshot(
           qReg,
           (snapshot) => {
-            retryAttempt = 0;
             const chunkMap = new Map<string, CertificateRecord>();
             snapshot.forEach((docSnap) => {
               const cert = docSnap.data() as CertificateRecord;
@@ -607,20 +619,18 @@ export function subscribeToStudentCertificates(
               }
             });
             regIdMaps.set(idx, chunkMap);
+            markSettled(`reg_${idx}`);
             mergeAndNotify();
-            markSettled(`reg_${idx}`);
           },
-          (error) => {
-            console.warn("Certificates registrationId subscription warning (will auto-recover):", error);
-            markSettled(`reg_${idx}`);
-            scheduleRetry();
-          }
+          (error) => handleListenerError(`reg_${idx}`, "registrationId", error)
         )
       );
     });
 
     attachUnsub = () => localUnsubs.forEach((u) => u());
   };
+
+  const unsubs: (() => void)[] = [];
 
   const handleRecovery = () => {
     if (!isDisposed && (!auth || auth.currentUser)) {

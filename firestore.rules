@@ -370,7 +370,7 @@ service cloud.firestore {
 
       allow list: if isAdmin() ||
         hasCapability('certificates_manage') ||
-        (isAuthenticated() && request.auth.token.email != null && resource.data.email == request.auth.token.email);
+        (isAuthenticated() && request.query.limit <= 100);
 
       allow create, update: if isAdmin() || (
         hasCapability('certificates_manage') &&
