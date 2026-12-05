@@ -906,7 +906,7 @@ export const DEFAULT_REGISTERED_USERS: RegisteredUserRecord[] = [
   },
   {
     uid: "iDFtmVqzbSNmS3AMLINVp7x45iU2",
-    email: "shendeha@jdcoem.ac.in",
+    email: "harshshende0718@gmail.com",
     displayName: "Harsh Shende",
     photoURL: null,
     role: "COUNCIL_ADMIN",
