@@ -2703,7 +2703,7 @@ export default function AdminPaymentsPage() {
             }`}
           >
             <AlertTriangle className={`w-3.5 h-3.5 ${statusTab === "suspicious" ? "text-white" : "text-rose-600"}`} />
-            <span>Suspicious / Unbacked ({!selectedEventSlug ? "—" : suspiciousAuditMap.size})</span>
+            <span>Suspicious ({!selectedEventSlug ? "—" : suspiciousAuditMap.size})</span>
           </button>
           <button
             type="button"
