@@ -1333,7 +1333,7 @@ export default function AdminPaymentsPage() {
       })
       .map((s) => ({
         ...(s.registrationData || {}),
-        id: s.registrationId || s.orderId,
+        id: s.orderId,
         registrationId: s.registrationId || s.orderId,
         orderId: s.orderId,
         eventId: s.eventId,
@@ -2966,7 +2966,7 @@ export default function AdminPaymentsPage() {
                   const duplicateInfo = duplicatesAuditMap.get(r.id);
 
                   return (
-                    <tr key={r.id} className={`transition-colors ${suspiciousReasons ? "bg-rose-50/40 hover:bg-rose-50/70" : duplicateInfo ? "bg-orange-50/40 hover:bg-orange-50/70" : "hover:bg-slate-50/75"}`}>
+                    <tr key={isExpired ? `exp-${r.orderId || r.id}` : r.id} className={`transition-colors ${suspiciousReasons ? "bg-rose-50/40 hover:bg-rose-50/70" : duplicateInfo ? "bg-orange-50/40 hover:bg-orange-50/70" : "hover:bg-slate-50/75"}`}>
                       {/* Order & Reference */}
                       <td className="py-3.5 px-4 space-y-1">
                         {(() => {
@@ -3265,8 +3265,8 @@ export default function AdminPaymentsPage() {
                             </Button>
                           )}
 
-                          {/* Cancel (For Pending records) */}
-                          {!isCancelled && !isRefunded && (
+                          {/* Cancel (For Pending / Paid records, not non-existent Expired sessions) */}
+                          {!isExpired && !isCancelled && !isRefunded && (
                             <Button
                               onClick={() => {
                                 setCancelTargetRecord(r);
