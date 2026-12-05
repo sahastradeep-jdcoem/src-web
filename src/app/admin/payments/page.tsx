@@ -65,7 +65,7 @@ import { EventItem, RegistrationRecord } from "@/types";
 import { useAuth } from "@/context/AuthContext";
 import { isEntityOwnedByClub } from "@/types/rbac";
 
-type PaymentTabFilter = "all" | "completed" | "pending" | "suspicious" | "duplicates" | "refunded" | "cancelled" | "signals";
+type PaymentTabFilter = "all" | "completed" | "pending" | "suspicious" | "duplicates" | "refunded" | "cancelled" | "expired" | "signals";
 
 function formatIndianCurrency(amount: number): string {
   if (amount % 1 !== 0) {
@@ -488,6 +488,9 @@ export default function AdminPaymentsPage() {
   // Real-time completed checkout sessions map (orderId -> session)
   const [completedSessionsMap, setCompletedSessionsMap] = useState<Map<string, { orderId: string; registrationId?: string; utr: string; submittedUtr?: string; amount: number; receivedAmount?: number; payerName?: string; paidAt?: string; transactionTimestamp?: string; status: string }>>(new Map());
 
+  // Real-time expired checkout sessions list (sessions that timed out before payment proof arrived)
+  const [expiredSessionsList, setExpiredSessionsList] = useState<any[]>([]);
+
   // 1. Initial Load & Subscriptions
   useEffect(() => {
     setPaymentConfig(getStoredPaymentConfig());
@@ -779,16 +782,19 @@ export default function AdminPaymentsPage() {
         const { collection, query, limit, orderBy } = await import("firebase/firestore");
         const { subscribeWithRecovery } = await import("@/lib/firebase/resilientSnapshot");
         if (db && !cancelled) {
-          const q = query(collection(db, "active_checkout_sessions"), orderBy("createdAt", "desc"), limit(100));
+          const q = query(collection(db, "active_checkout_sessions"), orderBy("createdAt", "desc"), limit(150));
           unsub = subscribeWithRecovery(
             q,
             (snap) => {
               const map = new Map<string, any>();
+              const expiredArr: any[] = [];
               snap.forEach((d) => {
                 const data = d.data();
-                if (data?.status === "COMPLETED" && (data.orderId || d.id)) {
-                  map.set(String(data.orderId || d.id).trim(), {
-                    orderId: String(data.orderId || d.id).trim(),
+                const orderId = String(data?.orderId || d.id).trim();
+                if (!orderId) return;
+                if (data?.status === "COMPLETED") {
+                  map.set(orderId, {
+                    orderId,
                     registrationId: data.registrationId ? String(data.registrationId).trim() : undefined,
                     utr: data.utr ? String(data.utr).trim() : "",
                     submittedUtr: data.submittedUtr ? String(data.submittedUtr).trim() : undefined,
@@ -799,9 +805,29 @@ export default function AdminPaymentsPage() {
                     transactionTimestamp: data.transactionTimestamp || data.paidAt || data.createdAt,
                     status: data.status,
                   });
+                } else if (data?.status === "EXPIRED") {
+                  expiredArr.push({
+                    orderId,
+                    registrationId: data.registrationId ? String(data.registrationId).trim() : undefined,
+                    eventId: data.eventId || data.registrationData?.eventId || "",
+                    eventSlug: data.eventSlug || data.registrationData?.eventSlug || "",
+                    eventName: data.eventName || data.eventTitle || data.registrationData?.eventTitle || data.registrationData?.eventName || "Event",
+                    participantName: data.participantName || data.registrationData?.participantName || data.registrationData?.leaderName || "Student",
+                    email: data.email || data.registrationData?.email || "",
+                    phone: data.phone || data.registrationData?.phone || "",
+                    department: data.department || data.registrationData?.department || "",
+                    btId: data.btId || data.registrationData?.btId || "",
+                    tenureId: data.tenureId || data.registrationData?.tenureId || "",
+                    amount: Number(data.amount || data.registrationData?.amountPaid || 0),
+                    createdAt: data.createdAt,
+                    expiredAt: data.expiredAt || data.expiresAt || data.createdAt,
+                    expiredReason: data.expiredReason || "TTL_EXPIRED",
+                    registrationData: data.registrationData || null,
+                  });
                 }
               });
               setCompletedSessionsMap(map);
+              setExpiredSessionsList(expiredArr);
             },
             {
               onError: (err) => console.warn("Notice: active_checkout_sessions subscription warning (will auto-recover):", err),
@@ -1276,9 +1302,78 @@ export default function AdminPaymentsPage() {
     return dupMap;
   }, [filteredByEvent]);
 
+  // Filtered Expired Checkout Sessions (sessions that timed out without completing)
+  const filteredExpiredSessions = useMemo(() => {
+    if (!selectedEventSlug) return [];
+
+    // Exclude sessions where the registration or student+event already has a confirmed PAID pass
+    const paidOrderIds = new Set<string>();
+    const paidRegIds = new Set<string>();
+    const paidStudentEvents = new Set<string>();
+    for (const r of registrations) {
+      if (r.paymentStatus === "PAID" && r.status !== "CANCELLED" && !r.refundStatus) {
+        if (r.orderId) paidOrderIds.add(String(r.orderId).trim());
+        if (r.id) paidRegIds.add(String(r.id).trim());
+        if (r.registrationId) paidRegIds.add(String(r.registrationId).trim());
+        const eKey = String(r.email || "").toLowerCase().trim();
+        const evKey = String(r.eventId || r.eventSlug || r.eventName || "").toLowerCase().trim();
+        if (eKey && evKey) paidStudentEvents.add(`${eKey}::${evKey}`);
+      }
+    }
+
+    const selLower = selectedEventSlug.toLowerCase();
+
+    return expiredSessionsList
+      .filter((s) => {
+        if (paidOrderIds.has(s.orderId)) return false;
+        if (s.registrationId && paidRegIds.has(s.registrationId)) return false;
+        const eKey = String(s.email || "").toLowerCase().trim();
+        const evKeys = [s.eventId, s.eventSlug, s.eventName].filter(Boolean).map((x) => String(x).toLowerCase().trim());
+        if (eKey && evKeys.some((ev) => paidStudentEvents.has(`${eKey}::${ev}`))) return false;
+
+        if (selLower !== "all") {
+          const matchesEvt =
+            String(s.eventSlug || "").toLowerCase() === selLower ||
+            String(s.eventId || "").toLowerCase() === selLower ||
+            String(s.eventName || "").toLowerCase() === selLower ||
+            (currentSelectedEventObj && (
+              String(s.eventId || "").toLowerCase() === currentSelectedEventObj.id.toLowerCase() ||
+              String(s.eventSlug || "").toLowerCase() === (currentSelectedEventObj.slug || "").toLowerCase() ||
+              String(s.eventName || "").toLowerCase() === (currentSelectedEventObj.name || "").toLowerCase()
+            ));
+          if (!matchesEvt) return false;
+        }
+        return true;
+      })
+      .map((s) => ({
+        ...(s.registrationData || {}),
+        id: s.registrationId || s.orderId,
+        registrationId: s.registrationId || s.orderId,
+        orderId: s.orderId,
+        eventId: s.eventId,
+        eventSlug: s.eventSlug,
+        eventName: s.eventName,
+        participantName: s.participantName,
+        email: s.email,
+        phone: s.phone,
+        department: s.department,
+        btId: s.btId,
+        amountPaid: s.amount,
+        paymentStatus: "EXPIRED",
+        status: "EXPIRED",
+        registeredAt: s.createdAt,
+        createdAt: s.createdAt,
+        isExpiredSession: true,
+        expiredAt: s.expiredAt,
+        expiredReason: s.expiredReason,
+        _sessionDraft: s,
+      }))
+      .filter((r) => isRegistrationOwned(r as any));
+  }, [expiredSessionsList, registrations, selectedEventSlug, currentSelectedEventObj, isRegistrationOwned]);
+
   // Primary Table Rows (Filtered by Status Tab & Search)
   const displayedPayments = useMemo(() => {
-    let list = filteredByEvent;
+    let list: any[] = statusTab === "expired" ? filteredExpiredSessions : filteredByEvent;
 
     // Filter by Status Tab
     if (statusTab === "completed") {
@@ -1323,7 +1418,7 @@ export default function AdminPaymentsPage() {
       if (timeB !== timeA) return timeB - timeA;
       return String(b.id || "").localeCompare(String(a.id || ""));
     });
-  }, [filteredByEvent, statusTab, searchQuery, suspiciousAuditMap, duplicatesAuditMap]);
+  }, [filteredByEvent, filteredExpiredSessions, statusTab, searchQuery, suspiciousAuditMap, duplicatesAuditMap]);
 
   // Multi-Dimensional Convergence Scoring Engine using precomputed signal candidates
   const getVerifiedMatchForRecord = useCallback((r: RegistrationRecord) => {
@@ -1804,53 +1899,137 @@ export default function AdminPaymentsPage() {
     }
     const docId = approveTargetRecord.id;
     const regTicketId = approveTargetRecord.registrationId || approveTargetRecord.id;
-    const finalUtr = approveUtrInput.trim() || approveTargetRecord.paymentId || `MANUAL-${Date.now().toString().slice(-6)}`;
+    const sessionDraft = (approveTargetRecord as any)._sessionDraft;
+    const isExpiredRecovery = Boolean((approveTargetRecord as any).isExpiredSession && sessionDraft);
+    const trimmedUtr = approveUtrInput.trim();
+    if (isExpiredRecovery && !trimmedUtr) {
+      alert("Please enter the 12-digit Bank UTR from Paytm / Bank statement to issue this pass.");
+      return;
+    }
+    const finalUtr = trimmedUtr || approveTargetRecord.paymentId || `MANUAL-${Date.now().toString().slice(-6)}`;
 
     setIsApproving(true);
     try {
       const nowIso = new Date().toISOString();
       const positionLabel = getShortPositionLabel(user?.designationBadge, adminAccess?.role);
       const verifiedByStr = `${positionLabel} (Admin Manual)`;
-      await updateRegistrationPaymentStatus(docId, "PAID", verifiedByStr);
-      if (regTicketId !== docId) {
-        await updateRegistrationPaymentStatus(regTicketId, "PAID", verifiedByStr);
-      }
 
-      if (db && process.env.NEXT_PUBLIC_FIREBASE_API_KEY) {
-        try {
-          const docRef = doc(db, "registrations", docId);
-          await updateDoc(docRef, {
-            paymentStatus: "PAID",
-            status: "CONFIRMED",
-            paymentId: finalUtr,
-            paidAt: nowIso,
-            verifiedBy: verifiedByStr,
-            verifiedAt: nowIso,
-            "paymentDetails.paymentStatus": "PAID",
-            "paymentDetails.utr": finalUtr,
-            "paymentDetails.bankUtr": finalUtr,
-            "paymentDetails.verifiedBy": verifiedByStr,
-          });
-        } catch (e) {
-          console.warn("Direct doc update warning:", e);
+      if (isExpiredRecovery) {
+        const { db } = await import("@/lib/firebase/config");
+        if (!db || !process.env.NEXT_PUBLIC_FIREBASE_API_KEY) {
+          throw new Error("Firestore not configured");
         }
-      }
+        const { deleteField } = await import("firebase/firestore");
+        const regDraft = sessionDraft.registrationData || {};
+        const finalRegId = sessionDraft.registrationId || regDraft.id || docId;
+        const paidAmt = Number(sessionDraft.amount || approveTargetRecord.amountPaid || 0);
+        const regPayload = {
+          ...regDraft,
+          id: finalRegId,
+          registrationId: finalRegId,
+          orderId: sessionDraft.orderId,
+          eventId: sessionDraft.eventId || regDraft.eventId || "",
+          eventSlug: sessionDraft.eventSlug || regDraft.eventSlug || "",
+          eventName: sessionDraft.eventName || regDraft.eventName || regDraft.eventTitle || "",
+          eventTitle: regDraft.eventTitle || sessionDraft.eventName || "",
+          participantName: sessionDraft.participantName || regDraft.participantName || regDraft.leaderName || "Student",
+          leaderName: regDraft.leaderName || sessionDraft.participantName || "Student",
+          email: sessionDraft.email || regDraft.email || "",
+          phone: sessionDraft.phone || regDraft.phone || "",
+          department: sessionDraft.department || regDraft.department || "",
+          btId: sessionDraft.btId || regDraft.btId || "",
+          status: "CONFIRMED",
+          paymentStatus: "PAID",
+          paymentId: finalUtr,
+          amountPaid: paidAmt,
+          paidAt: nowIso,
+          verifiedAt: nowIso,
+          verifiedBy: verifiedByStr,
+          recoveredFromSession: true,
+          paymentDetails: {
+            ...(regDraft.paymentDetails || {}),
+            paymentStatus: "PAID",
+            utr: finalUtr,
+            bankUtr: finalUtr,
+            amount: paidAmt,
+            verifiedAt: nowIso,
+            verifiedBy: verifiedByStr,
+            isManualAdminApproval: true,
+          },
+        };
 
-      setRegistrations((prev) =>
-        prev.map((r) =>
-          r.id === docId || r.registrationId === regTicketId
-            ? {
-                ...r,
-                paymentStatus: "PAID",
-                status: "CONFIRMED",
-                paymentId: finalUtr,
-                paidAt: nowIso,
-                verifiedBy: verifiedByStr,
-                verifiedAt: nowIso,
-              }
-            : r
-        )
-      );
+        await setDoc(doc(db, "registrations", finalRegId), regPayload, { merge: true });
+        await setDoc(
+          doc(db, "active_checkout_sessions", sessionDraft.orderId),
+          {
+            status: "COMPLETED",
+            utr: finalUtr,
+            receivedAmount: paidAmt,
+            paidAt: nowIso,
+            completedAt: nowIso,
+            expiredReason: deleteField(),
+          },
+          { merge: true }
+        );
+
+        const auditId = `AUD-${Date.now()}-${Math.random().toString(36).slice(2, 8).toUpperCase()}`;
+        await setDoc(doc(db, "payment_audit_trail", auditId), {
+          auditId,
+          operation: "EXPIRED_SESSION_MANUAL_RECOVERY",
+          registrationId: finalRegId,
+          orderId: sessionDraft.orderId,
+          utr: finalUtr,
+          amount: paidAmt,
+          verifiedBy: verifiedByStr,
+          previousPaymentStatus: "EXPIRED",
+          newPaymentStatus: "PAID",
+          timestamp: nowIso,
+        }).catch(() => {});
+
+        setRegistrations((prev) => [regPayload as any, ...prev.filter((r) => r.id !== finalRegId)]);
+        setExpiredSessionsList((prev) => prev.filter((s) => s.orderId !== sessionDraft.orderId));
+      } else {
+        await updateRegistrationPaymentStatus(docId, "PAID", verifiedByStr);
+        if (regTicketId !== docId) {
+          await updateRegistrationPaymentStatus(regTicketId, "PAID", verifiedByStr);
+        }
+
+        if (db && process.env.NEXT_PUBLIC_FIREBASE_API_KEY) {
+          try {
+            const docRef = doc(db, "registrations", docId);
+            await updateDoc(docRef, {
+              paymentStatus: "PAID",
+              status: "CONFIRMED",
+              paymentId: finalUtr,
+              paidAt: nowIso,
+              verifiedBy: verifiedByStr,
+              verifiedAt: nowIso,
+              "paymentDetails.paymentStatus": "PAID",
+              "paymentDetails.utr": finalUtr,
+              "paymentDetails.bankUtr": finalUtr,
+              "paymentDetails.verifiedBy": verifiedByStr,
+            });
+          } catch (e) {
+            console.warn("Direct doc update warning:", e);
+          }
+        }
+
+        setRegistrations((prev) =>
+          prev.map((r) =>
+            r.id === docId || r.registrationId === regTicketId
+              ? {
+                  ...r,
+                  paymentStatus: "PAID",
+                  status: "CONFIRMED",
+                  paymentId: finalUtr,
+                  paidAt: nowIso,
+                  verifiedBy: verifiedByStr,
+                  verifiedAt: nowIso,
+                }
+              : r
+          )
+        );
+      }
 
       setFeedbackNotice(`Payment Approved! Pass issued for ${approveTargetRecord.participantName} (UTR: ${finalUtr}).`);
       setTimeout(() => setFeedbackNotice(null), 5000);
@@ -2560,6 +2739,20 @@ export default function AdminPaymentsPage() {
           </button>
           <button
             type="button"
+            onClick={() => setStatusTab("expired")}
+            className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all shrink-0 cursor-pointer flex items-center gap-1.5 ${
+              statusTab === "expired"
+                ? "bg-slate-800 text-white shadow-2xs"
+                : filteredExpiredSessions.length > 0
+                ? "text-amber-800 bg-amber-50 hover:bg-amber-100 border border-amber-200"
+                : "text-slate-600 hover:bg-slate-100"
+            }`}
+          >
+            <Clock className={`w-3.5 h-3.5 ${statusTab === "expired" ? "text-amber-300" : "text-amber-600"}`} />
+            <span>Expired ({!selectedEventSlug ? "—" : filteredExpiredSessions.length})</span>
+          </button>
+          <button
+            type="button"
             onClick={() => setStatusTab("signals")}
             className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all shrink-0 cursor-pointer flex items-center gap-1.5 ${
               statusTab === "signals"
@@ -2775,10 +2968,11 @@ export default function AdminPaymentsPage() {
                 </tr>
               ) : (
                 displayedPayments.map((r) => {
-                  const isPaid = r.paymentStatus === "PAID" && r.status !== "CANCELLED" && !r.refundStatus;
-                  const isPending = r.paymentStatus === "PENDING" || (r.status === "PENDING" && r.paymentStatus !== "PAID");
-                  const isRefunded = r.refundStatus === "PROCESSED" || r.paymentStatus === "REFUNDED";
-                  const isCancelled = r.status === "CANCELLED" || r.paymentStatus === "FAILED";
+                  const isExpired = Boolean((r as any).isExpiredSession);
+                  const isPaid = !isExpired && r.paymentStatus === "PAID" && r.status !== "CANCELLED" && !r.refundStatus;
+                  const isPending = !isExpired && (r.paymentStatus === "PENDING" || (r.status === "PENDING" && r.paymentStatus !== "PAID"));
+                  const isRefunded = !isExpired && (r.refundStatus === "PROCESSED" || r.paymentStatus === "REFUNDED");
+                  const isCancelled = !isExpired && (r.status === "CANCELLED" || r.paymentStatus === "FAILED");
                   const verifiedMatch = isPending ? getVerifiedMatchForRecord(r) : undefined;
                   const suspiciousReasons = suspiciousAuditMap.get(r.id);
                   const duplicateInfo = duplicatesAuditMap.get(r.id);
@@ -2992,11 +3186,37 @@ export default function AdminPaymentsPage() {
                             Cancelled
                           </span>
                         )}
+                        {isExpired && (
+                          <div className="space-y-1">
+                            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-bold bg-slate-100 text-slate-700 border border-slate-300">
+                              <Clock className="w-3 h-3 text-slate-500" />
+                              Expired
+                            </span>
+                            <div className="text-[9px] font-mono text-slate-500">
+                              TTL Timed Out
+                            </div>
+                          </div>
+                        )}
                       </td>
 
                       {/* Actions */}
                       <td className="py-3.5 px-4 text-right">
                         <div className="flex items-center justify-end gap-1.5">
+                          {/* Enter UTR & Issue Pass (For Expired Checkout Sessions) */}
+                          {isExpired && (
+                            <Button
+                              onClick={() => {
+                                setApproveTargetRecord(r);
+                                setApproveUtrInput("");
+                              }}
+                              variant="primary"
+                              size="sm"
+                              className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[11px] px-2.5 py-1 h-auto shadow-xs shrink-0"
+                            >
+                              <Check className="w-3 h-3 mr-1" />
+                              <span>Enter UTR &amp; Issue Pass</span>
+                            </Button>
+                          )}
                           {/* Approve (For Pending) */}
                           {isPending && (
                             verifiedMatch ? (
