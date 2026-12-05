@@ -130,6 +130,8 @@ export function compactCertificateForRegistry(cert: CertificateRecord): Certific
 
   return {
     ...clean,
+    recipientEmail: (clean.recipientEmail || "").trim().toLowerCase(),
+    recipientBtId: (clean.recipientBtId || "").trim().toUpperCase(),
     signatories: compactedSignatories,
     posterUrl: clean.posterUrl && clean.posterUrl.length > 500 && clean.posterUrl.startsWith("data:") ? "" : (clean.posterUrl || ""),
     clubLogoUrl: clean.clubLogoUrl && clean.clubLogoUrl.length > 500 && clean.clubLogoUrl.startsWith("data:") ? "" : (clean.clubLogoUrl || ""),
@@ -299,22 +301,78 @@ let inMemoryCertificateSettings: CertificateSettings | null = null;
 let settingsFetchPromise: Promise<CertificateSettings> | null = null;
 const inMemoryEventLogos = new Map<string, string>();
 
+export interface StudentCertificateQueryOptions {
+  registrationIds?: string[];
+  soloRegistrationIds?: string[];
+  displayName?: string | null;
+  onSettled?: () => void;
+}
+
+const isUniqueStudentBtId = (id: string) => {
+  const clean = (id || "").trim().toUpperCase();
+  return (
+    clean.length >= 3 &&
+    !/^(JDCOEM|JDCOEM\s*NAGPUR|JD\s*COLLEGE|NA|N\/A|NONE|-)$/.test(clean) &&
+    !/COLLEGE\s+OF\s+ENGINEERING/i.test(clean)
+  );
+};
+
+const normalizePersonName = (name: string) =>
+  (name || "").toLowerCase().replace(/[^a-z0-9\s]/g, " ").replace(/\s+/g, " ").trim();
+
+const doesRegistrationCertBelongToStudent = (
+  cert: CertificateRecord,
+  normEmail: string,
+  normBtId: string,
+  normName: string,
+  soloRegIdSet: Set<string>
+): boolean => {
+  if (cert.registrationId && soloRegIdSet.has(cert.registrationId)) return true;
+  const certEmail = (cert.recipientEmail || "").trim().toLowerCase();
+  const certBtId = (cert.recipientBtId || "").trim().toUpperCase();
+  const certName = normalizePersonName(cert.recipientName || "");
+
+  if (normEmail && certEmail && certEmail === normEmail) return true;
+  if (isUniqueStudentBtId(normBtId) && certBtId && certBtId === normBtId) return true;
+  if (normName && certName) {
+    if (certName === normName) return true;
+    const studentTokens = normName.split(" ").filter((t) => t.length > 1);
+    const certTokens = certName.split(" ").filter((t) => t.length > 1);
+    if (studentTokens.length >= 2 && certTokens.length >= 2) {
+      const [shorter, longer] =
+        studentTokens.length <= certTokens.length
+          ? [studentTokens, new Set(certTokens)]
+          : [certTokens, new Set(studentTokens)];
+      if (shorter.every((t) => longer.has(t))) return true;
+    }
+  }
+  return false;
+};
+
 /**
- * Fetch certificates issued to a specific student (by email or BT ID)
+ * Fetch certificates issued to a specific student (by email, BT ID, or registration IDs)
  */
 export async function getStudentCertificatesFromFirestore(
   email?: string | null,
-  btId?: string | null
+  btId?: string | null,
+  options?: StudentCertificateQueryOptions
 ): Promise<CertificateRecord[]> {
-  if (!email && !btId) return [];
+  const regIds = Array.from(new Set((options?.registrationIds || []).filter(Boolean)));
+  if (!email && !btId && regIds.length === 0) return [];
 
   const resultsMap = new Map<string, CertificateRecord>();
   const normEmail = (email || "").trim().toLowerCase();
   const normBtId = (btId || "").trim().toUpperCase();
+  const normName = normalizePersonName(options?.displayName || "");
+  const soloRegIdSet = new Set((options?.soloRegistrationIds || []).filter(Boolean));
 
-  // Always check /certificates collection, site_content/certificates_registry, AND site_content/cert_* backups
-  // so legacy/fallback certificates are never hidden from the student dashboard.
-  const [emailSnapRes, btIdSnapRes, registryRes, partEmailSnapRes, partBtIdSnapRes] = await Promise.allSettled([
+  const regChunks: string[][] = [];
+  for (let i = 0; i < regIds.length; i += 30) {
+    regChunks.push(regIds.slice(i, i + 30));
+  }
+
+  // Query /certificates by email, BT ID, and registrationId chunks, plus registry fallback
+  const [emailSnapRes, btIdSnapRes, registryRes, ...regChunkResults] = await Promise.allSettled([
     db && normEmail
       ? getDocs(query(collection(db, CERTIFICATES_COLLECTION), where("recipientEmail", "==", normEmail), limit(50)))
       : Promise.resolve(null),
@@ -322,27 +380,12 @@ export async function getStudentCertificatesFromFirestore(
       ? getDocs(query(collection(db, CERTIFICATES_COLLECTION), where("recipientBtId", "==", normBtId), limit(50)))
       : Promise.resolve(null),
     getSiteContentFromFirestore<CertificateRecord[]>(REGISTRY_DOC_ID),
-    db && normEmail
-      ? getDocs(query(collection(db, "site_content"), where("payload.recipientEmail", "==", normEmail), limit(50)))
-      : Promise.resolve(null),
-    db && normBtId
-      ? getDocs(query(collection(db, "site_content"), where("payload.recipientBtId", "==", normBtId), limit(50)))
-      : Promise.resolve(null),
+    ...regChunks.map((chunk) =>
+      db
+        ? getDocs(query(collection(db, CERTIFICATES_COLLECTION), where("registrationId", "in", chunk), limit(100)))
+        : Promise.resolve(null)
+    ),
   ]);
-
-  const addPartitionedSnap = (snap: any) => {
-    if (!snap) return;
-    snap.forEach((d: any) => {
-      if (d.id.startsWith("cert_logo_")) return;
-      const cert = d.data()?.payload as CertificateRecord | undefined;
-      if (cert && cert.id && cert.id !== "preview-cert" && cert.status === "PUBLISHED") {
-        resultsMap.set(cert.id, cert);
-      }
-    });
-  };
-
-  if (partEmailSnapRes.status === "fulfilled") addPartitionedSnap(partEmailSnapRes.value);
-  if (partBtIdSnapRes.status === "fulfilled") addPartitionedSnap(partBtIdSnapRes.value);
 
   if (registryRes.status === "fulfilled" && Array.isArray(registryRes.value)) {
     registryRes.value.forEach((cert) => {
@@ -372,6 +415,21 @@ export async function getStudentCertificatesFromFirestore(
     });
   }
 
+  regChunkResults.forEach((res) => {
+    if (res.status === "fulfilled" && res.value) {
+      res.value.forEach((d) => {
+        const cert = d.data() as CertificateRecord;
+        if (
+          cert.id !== "preview-cert" &&
+          cert.status === "PUBLISHED" &&
+          doesRegistrationCertBelongToStudent(cert, normEmail, normBtId, normName, soloRegIdSet)
+        ) {
+          resultsMap.set(cert.id, cert);
+        }
+      });
+    }
+  });
+
   return Array.from(resultsMap.values()).sort(
     (a, b) => new Date(b.issuedAt).getTime() - new Date(a.issuedAt).getTime()
   );
@@ -383,73 +441,44 @@ export async function getStudentCertificatesFromFirestore(
 export function subscribeToStudentCertificates(
   email: string | undefined | null,
   btId: string | undefined | null,
-  callback: (certs: CertificateRecord[]) => void
+  callback: (certs: CertificateRecord[]) => void,
+  options?: StudentCertificateQueryOptions
 ): () => void {
-  if (!email && !btId) {
+  const regIds = Array.from(new Set((options?.registrationIds || []).filter(Boolean)));
+  if (!email && !btId && regIds.length === 0) {
     callback([]);
+    options?.onSettled?.();
     return () => {};
   }
 
   const normEmail = (email || "").trim().toLowerCase();
   const normBtId = (btId || "").trim().toUpperCase();
+  const normName = normalizePersonName(options?.displayName || "");
+  const soloRegIdSet = new Set((options?.soloRegistrationIds || []).filter(Boolean));
 
   if (!db) {
-    getStudentCertificatesFromFirestore(normEmail, normBtId).then(callback);
+    getStudentCertificatesFromFirestore(normEmail, normBtId, options)
+      .then(callback)
+      .finally(() => options?.onSettled?.());
     return () => {};
   }
 
   const colRef = collection(db, CERTIFICATES_COLLECTION);
-  const registryMap = new Map<string, CertificateRecord>();
   const emailMap = new Map<string, CertificateRecord>();
   const btIdMap = new Map<string, CertificateRecord>();
+  const regIdMaps = new Map<number, Map<string, CertificateRecord>>();
 
   const mergeAndNotify = () => {
     const mergedMap = new Map<string, CertificateRecord>();
-    registryMap.forEach((v, k) => mergedMap.set(k, v));
     emailMap.forEach((v, k) => mergedMap.set(k, v));
     btIdMap.forEach((v, k) => mergedMap.set(k, v));
+    regIdMaps.forEach((chunkMap) => {
+      chunkMap.forEach((v, k) => mergedMap.set(k, v));
+    });
     const list = Array.from(mergedMap.values());
     list.sort((a, b) => new Date(b.issuedAt).getTime() - new Date(a.issuedAt).getTime());
     callback(list);
   };
-
-  // Load legacy/backup registry AND partitioned site_content/cert_* docs, and merge with live /certificates listeners
-  Promise.allSettled([
-    getSiteContentFromFirestore<CertificateRecord[]>(REGISTRY_DOC_ID),
-    db && normEmail
-      ? getDocs(query(collection(db, "site_content"), where("payload.recipientEmail", "==", normEmail), limit(50)))
-      : Promise.resolve(null),
-    db && normBtId
-      ? getDocs(query(collection(db, "site_content"), where("payload.recipientBtId", "==", normBtId), limit(50)))
-      : Promise.resolve(null),
-  ])
-    .then(([regRes, partEmailRes, partBtIdRes]) => {
-      registryMap.clear();
-      const addPartSnap = (snap: any) => {
-        if (!snap) return;
-        snap.forEach((d: any) => {
-          if (d.id.startsWith("cert_logo_")) return;
-          const cert = d.data()?.payload as CertificateRecord | undefined;
-          if (cert && cert.id && cert.id !== "preview-cert" && cert.status === "PUBLISHED") {
-            registryMap.set(cert.id, cert);
-          }
-        });
-      };
-      if (partEmailRes.status === "fulfilled") addPartSnap(partEmailRes.value);
-      if (partBtIdRes.status === "fulfilled") addPartSnap(partBtIdRes.value);
-
-      if (regRes.status === "fulfilled" && Array.isArray(regRes.value)) {
-        regRes.value.forEach((cert) => {
-          const matchEmail = normEmail && cert.recipientEmail?.trim().toLowerCase() === normEmail;
-          const matchBtId = normBtId && cert.recipientBtId?.trim().toUpperCase() === normBtId;
-          if ((matchEmail || matchBtId) && cert.id !== "preview-cert" && cert.status === "PUBLISHED") {
-            registryMap.set(cert.id, cert);
-          }
-        });
-      }
-      mergeAndNotify();
-    })
-    .catch(() => {});
 
   const unsubs: (() => void)[] = [];
   let isDisposed = false;
@@ -481,6 +510,25 @@ export function subscribeToStudentCertificates(
       attachUnsub = null;
     }
     const localUnsubs: (() => void)[] = [];
+    const regChunks: string[][] = [];
+    for (let i = 0; i < regIds.length; i += 30) {
+      regChunks.push(regIds.slice(i, i + 30));
+    }
+
+    const totalExpected = (normEmail ? 1 : 0) + (normBtId ? 1 : 0) + regChunks.length;
+    const settledKeys = new Set<string>();
+    const markSettled = (key: string) => {
+      settledKeys.add(key);
+      if (settledKeys.size >= totalExpected) {
+        options?.onSettled?.();
+      }
+    };
+
+    if (totalExpected === 0) {
+      callback([]);
+      options?.onSettled?.();
+      return;
+    }
 
     if (normEmail) {
       const qEmail = query(colRef, where("recipientEmail", "==", normEmail), limit(50));
@@ -497,10 +545,14 @@ export function subscribeToStudentCertificates(
               }
             });
             mergeAndNotify();
+            markSettled("email");
           },
           (error) => {
             console.warn("Certificates email subscription warning (will auto-recover):", error);
-            getStudentCertificatesFromFirestore(normEmail, normBtId).then(callback).catch(() => {});
+            getStudentCertificatesFromFirestore(normEmail, normBtId, options)
+              .then(callback)
+              .catch(() => {})
+              .finally(() => markSettled("email"));
             scheduleRetry();
           }
         )
@@ -522,15 +574,50 @@ export function subscribeToStudentCertificates(
               }
             });
             mergeAndNotify();
+            markSettled("btId");
           },
           (error) => {
             console.warn("Certificates BT ID subscription warning (will auto-recover):", error);
-            getStudentCertificatesFromFirestore(normEmail, normBtId).then(callback).catch(() => {});
+            getStudentCertificatesFromFirestore(normEmail, normBtId, options)
+              .then(callback)
+              .catch(() => {})
+              .finally(() => markSettled("btId"));
             scheduleRetry();
           }
         )
       );
     }
+
+    regChunks.forEach((chunk, idx) => {
+      const qReg = query(colRef, where("registrationId", "in", chunk), limit(100));
+      localUnsubs.push(
+        onSnapshot(
+          qReg,
+          (snapshot) => {
+            retryAttempt = 0;
+            const chunkMap = new Map<string, CertificateRecord>();
+            snapshot.forEach((docSnap) => {
+              const cert = docSnap.data() as CertificateRecord;
+              if (
+                cert.id !== "preview-cert" &&
+                cert.status === "PUBLISHED" &&
+                doesRegistrationCertBelongToStudent(cert, normEmail, normBtId, normName, soloRegIdSet)
+              ) {
+                chunkMap.set(cert.id, cert);
+              }
+            });
+            regIdMaps.set(idx, chunkMap);
+            mergeAndNotify();
+            markSettled(`reg_${idx}`);
+          },
+          (error) => {
+            console.warn("Certificates registrationId subscription warning (will auto-recover):", error);
+            markSettled(`reg_${idx}`);
+            scheduleRetry();
+          }
+        )
+      );
+    });
 
     attachUnsub = () => localUnsubs.forEach((u) => u());
   };

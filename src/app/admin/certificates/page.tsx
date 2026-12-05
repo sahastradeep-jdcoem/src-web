@@ -263,6 +263,7 @@ function AdminCertificatesContent() {
   );
   const [publishSuccessModal, setPublishSuccessModal] = useState<{ count: number } | null>(null);
   const [isManualModalOpen, setIsManualModalOpen] = useState(false);
+  const [isNormalizingIds, setIsNormalizingIds] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [revokingCert, setRevokingCert] = useState<CertificateRecord | null>(null);
   const [revokeReason, setRevokeReason] = useState("");
@@ -1657,6 +1658,49 @@ function AdminCertificatesContent() {
     }
   };
 
+  // Explicit on-demand admin utility to normalize casing/whitespace & enrich placeholder emails from user profiles
+  const handleNormalizeIdentifiers = async () => {
+    if (isNormalizingIds || eventCertificates.length === 0) return;
+    setIsNormalizingIds(true);
+    try {
+      const dirtyCerts: CertificateRecord[] = [];
+      for (const cert of eventCertificates) {
+        let nextEmail = (cert.recipientEmail || "").trim().toLowerCase();
+        const nextBtId = (cert.recipientBtId || "").trim().toUpperCase();
+        if ((!nextEmail || nextEmail.endsWith("@jdcoem.ac.in")) && nextBtId) {
+          const matchedProfile = findStudentByBtId(nextBtId);
+          if (matchedProfile?.email) {
+            nextEmail = matchedProfile.email.trim().toLowerCase();
+          }
+        }
+        if (nextEmail !== cert.recipientEmail || nextBtId !== cert.recipientBtId) {
+          dirtyCerts.push({
+            ...cert,
+            recipientEmail: nextEmail,
+            recipientBtId: nextBtId,
+          });
+        }
+      }
+
+      if (dirtyCerts.length === 0) {
+        alert("All certificate identifiers in this view are already normalized.");
+        return;
+      }
+
+      await batchSaveCertificatesToFirestore(dirtyCerts);
+      setAllCertificates((prev) => {
+        const updatedMap = new Map(dirtyCerts.map((c) => [c.id, c]));
+        return prev.map((c) => updatedMap.get(c.id) || c);
+      });
+      alert(`Normalized identifiers for ${dirtyCerts.length} certificate(s).`);
+    } catch (err: any) {
+      console.error("Failed to normalize certificate identifiers:", err);
+      alert(`Normalization failed: ${err?.message || "Please retry."}`);
+    } finally {
+      setIsNormalizingIds(false);
+    }
+  };
+
   // Revoke action
   const handleConfirmRevoke = async () => {
     if (!revokingCert) return;
@@ -2588,6 +2632,23 @@ function AdminCertificatesContent() {
                 <option value="PUBLISHED">Published</option>
                 <option value="REVOKED">Revoked</option>
               </select>
+
+              {eventCertificates.length > 0 && (
+                <button
+                  type="button"
+                  onClick={handleNormalizeIdentifiers}
+                  disabled={isNormalizingIds}
+                  title="Normalize recipient email/BT ID casing and enrich placeholder emails from user profiles"
+                  className="px-3 py-1.5 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-bold text-slate-700 transition-colors disabled:opacity-50 flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                >
+                  {isNormalizingIds ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+                  )}
+                  <span>{isNormalizingIds ? "Syncing..." : "Normalize IDs"}</span>
+                </button>
+              )}
             </div>
           </div>
 

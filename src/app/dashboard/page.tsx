@@ -24,6 +24,7 @@ import {
   LogOut,
   Award,
   RefreshCw,
+  Loader2,
   Check,
   Share2, 
   FileText,
@@ -678,56 +679,6 @@ export default function StudentDashboardPage() {
       }
     );
 
-    // 2b. Official Certificates Realtime Subscription (with instant local cache hydration)
-    const certEmail = effUser?.email || user?.email;
-    const certBtId = effUser?.btId || user?.btId;
-    if (typeof window !== "undefined") {
-      try {
-        const cached = localStorage.getItem("src_local_certificates_cache");
-        if (cached) {
-          const parsed: CertificateRecord[] = JSON.parse(cached);
-          if (Array.isArray(parsed) && parsed.length > 0) {
-            const normEm = (certEmail || "").trim().toLowerCase();
-            const normBt = (certBtId || "").trim().toUpperCase();
-            const filtered = parsed.filter(
-              (c) =>
-                (normEm && c.recipientEmail?.toLowerCase() === normEm) ||
-                (normBt && c.recipientBtId?.toUpperCase() === normBt)
-            );
-            if (filtered.length > 0 && isCurrent) {
-              setCertificates(filtered);
-              setIsCertificatesLoading(false);
-            }
-          }
-        }
-      } catch {}
-    }
-
-    if (!certEmail && !certBtId) {
-      setIsCertificatesLoading(false);
-    }
-
-    const unsubCertificates = subscribeToStudentCertificates(
-      certEmail,
-      certBtId,
-      (cloudCerts) => {
-        if (isCurrent) {
-          const hydrated = cloudCerts
-            .filter((c) => c.id !== "preview-cert" && c.status === "PUBLISHED")
-            .map((c) => {
-              if (isCentralizedCertificate(c)) {
-                return { ...c, clubLogoUrl: "" };
-              }
-              if (c.clubLogoUrl) return c;
-              const logo = resolveCertificateClubLogoSync(c);
-              return logo ? { ...c, clubLogoUrl: logo } : c;
-            });
-          setCertificates(hydrated);
-          setIsCertificatesLoading(false);
-        }
-      }
-    );
-
     // 3. Listings & Hub Responses
     setListings(getStoredListings());
     syncListingsFromFirestore().then((res) => {
@@ -794,9 +745,103 @@ export default function StudentDashboardPage() {
       unsubListings();
       unsubHub();
       unsubDispatchResponses();
-      unsubCertificates();
     };
   }, [user]);
+
+  const studentRegistrationIds = useMemo(
+    () => Array.from(new Set(registrations.map((r) => r.id).filter(Boolean))).sort(),
+    [registrations]
+  );
+  const soloRegistrationIds = useMemo(
+    () =>
+      registrations
+        .filter((r) => r.id && r.teamType !== "Team" && !(r.teamMembers && r.teamMembers.length > 0))
+        .map((r) => r.id),
+    [registrations]
+  );
+  const studentRegistrationIdsKey = studentRegistrationIds.join("|");
+
+  // Dedicated non-blocking Certificates subscription (re-subscribes when profile or registrations settle)
+  useEffect(() => {
+    if (!user) return;
+    let isCurrent = true;
+    const certEmail = user?.email;
+    const certBtId = user?.btId;
+    const certName = user?.displayName || user?.name;
+    const soloRegIdSet = new Set(soloRegistrationIds);
+
+    let hydratedFromCache = false;
+    if (typeof window !== "undefined") {
+      try {
+        const cached = localStorage.getItem("src_local_certificates_cache");
+        if (cached) {
+          const parsed: CertificateRecord[] = JSON.parse(cached);
+          if (Array.isArray(parsed) && parsed.length > 0) {
+            const normEm = (certEmail || "").trim().toLowerCase();
+            const normBt = (certBtId || "").trim().toUpperCase();
+            const filtered = parsed.filter(
+              (c) =>
+                (normEm && c.recipientEmail?.trim().toLowerCase() === normEm) ||
+                (normBt && c.recipientBtId?.trim().toUpperCase() === normBt) ||
+                (c.registrationId && soloRegIdSet.has(c.registrationId))
+            );
+            if (filtered.length > 0 && isCurrent) {
+              setCertificates(filtered);
+              setIsCertificatesLoading(false);
+              hydratedFromCache = true;
+            }
+          }
+        }
+      } catch {}
+    }
+
+    if (!hydratedFromCache) {
+      setIsCertificatesLoading(true);
+    }
+
+    if (!certEmail && !certBtId && studentRegistrationIds.length === 0) {
+      setIsCertificatesLoading(false);
+      return;
+    }
+
+    const unsubCertificates = subscribeToStudentCertificates(
+      certEmail,
+      certBtId,
+      (cloudCerts) => {
+        if (!isCurrent) return;
+        const hydrated = cloudCerts
+          .filter((c) => c.id !== "preview-cert" && c.status === "PUBLISHED")
+          .map((c) => {
+            if (isCentralizedCertificate(c)) {
+              return { ...c, clubLogoUrl: "" };
+            }
+            if (c.clubLogoUrl) return c;
+            const logo = resolveCertificateClubLogoSync(c);
+            return logo ? { ...c, clubLogoUrl: logo } : c;
+          });
+        setCertificates(hydrated);
+        setIsCertificatesLoading(false);
+        if (typeof window !== "undefined") {
+          try {
+            localStorage.setItem("src_local_certificates_cache", JSON.stringify(hydrated.slice(0, 50)));
+          } catch {}
+        }
+      },
+      {
+        registrationIds: studentRegistrationIds,
+        soloRegistrationIds,
+        displayName: certName,
+        onSettled: () => {
+          if (isCurrent) setIsCertificatesLoading(false);
+        },
+      }
+    );
+
+    return () => {
+      isCurrent = false;
+      unsubCertificates();
+    };
+  }, [user, studentRegistrationIdsKey]);
 
   // Filtered SRC dispatches for this user
   const userSrcDispatches = useMemo(() => {
@@ -1413,7 +1458,11 @@ export default function StudentDashboardPage() {
               </div>
             </div>
             <p className="font-heading font-black text-2xl text-amber-600">
-              {certificates.length}
+              {isCertificatesLoading && certificates.length === 0 ? (
+                <Loader2 className="w-5 h-5 text-amber-500 animate-spin inline-block" />
+              ) : (
+                certificates.length
+              )}
             </p>
             <p className="text-[11px] text-slate-500 font-medium truncate pt-1">
               Verified digital credentials
@@ -1616,7 +1665,11 @@ export default function StudentDashboardPage() {
               <span className={`text-[10px] px-1.5 py-0.2 rounded-full ${
                 activeDashboardTab === "certificates" ? "bg-white/20 text-white" : "bg-amber-100 text-amber-800 font-bold"
               }`}>
-                {certificates.length}
+                {isCertificatesLoading && certificates.length === 0 ? (
+                  <Loader2 className="w-3 h-3 animate-spin inline-block" />
+                ) : (
+                  certificates.length
+                )}
               </span>
             </button>
 
@@ -3224,7 +3277,7 @@ export default function StudentDashboardPage() {
               <div>
                 <h3 className="font-heading font-extrabold text-xl text-slate-900 flex items-center gap-2">
                   <Award className="w-5 h-5 text-amber-500" />
-                  Official E-Certificates ({certificates.length})
+                  Official E-Certificates ({isCertificatesLoading && certificates.length === 0 ? "..." : certificates.length})
                 </h3>
                 <p className="text-xs text-slate-500">
                   Verified certificates issued by the Student Representation Council with permanent authenticity verification
@@ -3232,8 +3285,22 @@ export default function StudentDashboardPage() {
               </div>
             </div>
 
-            {/* Empty State */}
-            {certificates.length === 0 ? (
+            {/* Loading / Empty State / Grid */}
+            {isCertificatesLoading && certificates.length === 0 ? (
+              <div className="bg-white rounded-3xl border border-slate-200 p-8 sm:p-12 text-center max-w-lg mx-auto shadow-xs space-y-4">
+                <div className="h-16 w-16 rounded-2xl bg-amber-50 border border-amber-200 text-amber-500 flex items-center justify-center mx-auto shadow-xs">
+                  <Loader2 className="w-8 h-8 animate-spin" />
+                </div>
+                <div className="space-y-1.5">
+                  <h4 className="font-heading font-extrabold text-base sm:text-lg text-slate-900">
+                    Syncing Your Certificates...
+                  </h4>
+                  <p className="text-xs text-slate-500 leading-relaxed max-w-sm mx-auto">
+                    Checking your verified event credentials and team participation records. You can continue using the rest of your dashboard while this completes.
+                  </p>
+                </div>
+              </div>
+            ) : certificates.length === 0 ? (
               <div className="bg-white rounded-3xl border border-slate-200 p-8 sm:p-12 text-center max-w-lg mx-auto shadow-xs space-y-4">
                 <div className="h-16 w-16 rounded-2xl bg-amber-50 border border-amber-200 text-amber-500 flex items-center justify-center mx-auto shadow-xs">
                   <Award className="w-8 h-8" />
