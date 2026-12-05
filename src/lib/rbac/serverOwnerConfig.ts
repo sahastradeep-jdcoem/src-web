@@ -8,7 +8,7 @@
  */
 
 const EMERGENCY_DEFAULT_RECOVERY_EMAILS = [
-  "shendeha@jdcoem.ac.in",
+  "harshshende0718@gmail.com",
   "studentrepresentcouncil@jdcoem.ac.in",
 ];
 
