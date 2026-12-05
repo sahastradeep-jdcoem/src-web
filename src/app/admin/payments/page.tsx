@@ -3226,17 +3226,17 @@ export default function AdminPaymentsPage() {
                                 className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[11px] px-2.5 py-1 h-auto shadow-xs shrink-0"
                               >
                                 <Check className="w-3 h-3 mr-1" />
-                                <span>Enter UTR &amp; Issue Pass</span>
+                                <span>Issue Pass</span>
                               </Button>
                               <Button
                                 onClick={() => handleDeleteExpiredSession(r)}
                                 variant="outline"
                                 size="sm"
                                 title="Delete abandoned expired checkout session"
-                                className="text-rose-600 border-rose-200 hover:bg-rose-50 font-bold text-[11px] px-2.5 py-1 h-auto shrink-0"
+                                aria-label="Delete expired checkout session"
+                                className="text-rose-600 border-rose-200 hover:bg-rose-50 font-bold p-1.5 h-auto shrink-0"
                               >
-                                <Trash2 className="w-3 h-3 mr-1" />
-                                <span>Delete</span>
+                                <Trash2 className="w-3.5 h-3.5" />
                               </Button>
                             </>
                           )}
