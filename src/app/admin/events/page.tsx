@@ -8,7 +8,6 @@ import {
   Eye, 
   EyeOff,
   Edit3, 
-  Copy, 
   Trash2, 
   Check, 
   X, 
@@ -904,29 +903,6 @@ export default function AdminEventsPage() {
     }
   };
 
-  const handleDuplicate = (evt: EventItem) => {
-    if (isEventCoordinatorOnly || (isClubOwner && !isEntityOwnedByClub(evt, adminAccess))) {
-      showNotice("Only SRC administrators or the owning Club Owner can duplicate this event.");
-      return;
-    }
-    const randSuffix = Math.random().toString(36).substring(2, 6);
-    const tenures = getStoredTenures();
-    const resolvedTenure = resolveTenureForEvent(evt, tenures);
-    const duplicated: EventItem = {
-      ...evt,
-      id: `evt-${Date.now()}-${randSuffix}`,
-      name: `${evt.name} (Copy)`,
-      slug: `${evt.slug}-copy-${randSuffix}`,
-      isLive: evt.isLive,
-      tenureId: resolvedTenure?.id || evt.tenureId || getCurrentTenure()?.id,
-      tenureLabel: resolvedTenure?.label || evt.tenureLabel || getCurrentTenure()?.label,
-    };
-    const updated = [duplicated, ...eventsList];
-    setEventsList(updated);
-    saveStoredEvents(updated);
-    showNotice(`Duplicated "${evt.name}".`);
-  };
-
   /** Clear any running undo timers */
   const clearUndoTimers = () => {
     if (undoTimerRef.current) { clearTimeout(undoTimerRef.current); undoTimerRef.current = null; }
@@ -1750,15 +1726,6 @@ export default function AdminEventsPage() {
                         >
                           <Edit3 className="w-3.5 h-3.5" />
                         </button>
-                        {!isEventCoordinatorOnly && (!isClubOwner || isEntityOwnedByClub(evt, adminAccess)) && (
-                          <button
-                            onClick={() => handleDuplicate(evt)}
-                            className="h-8 w-8 rounded-lg bg-white hover:bg-slate-100 text-slate-700 hover:text-[#17458F] border border-slate-200 transition-all inline-flex items-center justify-center cursor-pointer shadow-2xs"
-                            title="Duplicate Event"
-                          >
-                            <Copy className="w-3.5 h-3.5" />
-                          </button>
-                        )}
                         <button
                           type="button"
                           onClick={() => {
