@@ -27,7 +27,8 @@ import {
   subscribeToSpokespersons,
   syncClubsFromFirestore,
   subscribeToClubs,
-  getClubLeaders
+  getClubLeaders,
+  isCharteredClub
 } from "@/lib/councilStore";
 import { getCurrentTenure, syncTenuresFromFirestore, subscribeToTenures, CouncilTenure } from "@/lib/tenureStore";
 import { reconcileArrayDatasets } from "@/lib/dataSyncEngine";
@@ -194,7 +195,7 @@ export default function TeamPage() {
   const clubLeadMembers = React.useMemo(() => {
     const leaderMap = new Map<string, TeamMember>();
 
-    clubs.forEach((club, clubIndex) => {
+    clubs.filter(isCharteredClub).forEach((club, clubIndex) => {
       const leaders = getClubLeaders(club);
       leaders.forEach((leader, leaderIndex) => {
         if (!leader || (!leader.name && !leader.role)) return;
@@ -406,7 +407,7 @@ export default function TeamPage() {
                 href="/clubs"
                 className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-[#17458F] hover:text-[#E78023] transition-colors"
               >
-                <span>Explore All {clubs.length} Clubs</span>
+                <span>Explore All {clubs.filter((c) => c.isLive !== false && isCharteredClub(c)).length || 12} Clubs</span>
                 <ArrowRight className="w-4 h-4" />
               </Link>
             </div>

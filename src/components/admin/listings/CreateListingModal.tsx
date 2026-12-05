@@ -40,7 +40,7 @@ import { SrcFormsBuilder } from "@/components/admin/forms/SrcFormsBuilder";
 import { UniversalImageUploader } from "@/components/ui/UniversalImageUploader";
 import { SrcFormField, CustomQuestion } from "@/types";
 import { saveStoredListings, getStoredListings } from "@/lib/listingsStore";
-import { getStoredClubs } from "@/lib/councilStore";
+import { getStoredClubs, withHostingCommitteeClub, isCharteredClub } from "@/lib/councilStore";
 import { validateSectionGraph } from "@/lib/srcFormsHelper";
 import { cn } from "@/lib/utils";
 
@@ -357,17 +357,17 @@ export function CreateListingModal({
   const [pendingUploads, setPendingUploads] = useState<number>(0);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  // Clubs List Resolution
-  const [internalClubsList, setInternalClubsList] = useState<Array<{ id?: string; name: string; slug: string }>>(() => {
-    if (clubsList && clubsList.length > 0) return clubsList;
-    return getStoredClubs();
+  // Clubs List Resolution (includes Hosting Committee)
+  const [internalClubsList, setInternalClubsList] = useState<Array<{ id?: string; name: string; slug: string; isCommittee?: boolean }>>(() => {
+    if (clubsList && clubsList.length > 0) return withHostingCommitteeClub(clubsList as any);
+    return withHostingCommitteeClub(getStoredClubs());
   });
 
   useEffect(() => {
     if (clubsList && clubsList.length > 0) {
-      setInternalClubsList(clubsList);
+      setInternalClubsList(withHostingCommitteeClub(clubsList as any));
     } else {
-      setInternalClubsList(getStoredClubs());
+      setInternalClubsList(withHostingCommitteeClub(getStoredClubs()));
     }
   }, [clubsList]);
 
@@ -1072,7 +1072,14 @@ export function CreateListingModal({
                               <option value="SRC JDCOEM">SRC JDCOEM</option>
                             </optgroup>
                             <optgroup label="Chartered Student Clubs">
-                              {internalClubsList.map((c) => (
+                              {internalClubsList.filter(isCharteredClub).map((c) => (
+                                <option key={c.id || c.slug} value={c.name}>
+                                  {c.name}
+                                </option>
+                              ))}
+                            </optgroup>
+                            <optgroup label="Council Committees">
+                              {internalClubsList.filter((c) => !isCharteredClub(c)).map((c) => (
                                 <option key={c.id || c.slug} value={c.name}>
                                   {c.name}
                                 </option>

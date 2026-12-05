@@ -198,6 +198,7 @@ export interface ClubItem {
   pastHighlights: string[];
   galleryImages: string[];
   isLive?: boolean;
+  isCommittee?: boolean; // True for non-chartered council committees (e.g. Hosting Committee)
   status?: "active" | "draft" | string;
   order?: number;
 }

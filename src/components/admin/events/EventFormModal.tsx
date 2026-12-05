@@ -47,7 +47,7 @@ import { SrcFormsBuilder } from "@/components/admin/forms/SrcFormsBuilder";
 import { EventItem, ClubItem, SrcFormField, CustomQuestion, TargetAudience, EventScheduleItem, EventPrize, EventCoordinatorContact } from "@/types";
 import { cn } from "@/lib/utils";
 import { parseDateStringToTimestamp } from "@/lib/eventsStore";
-import { getStoredClubs } from "@/lib/councilStore";
+import { getStoredClubs, withHostingCommitteeClub, isCharteredClub } from "@/lib/councilStore";
 import { getStoredUsers } from "@/lib/usersStore";
 import { 
   getStoredDepartments,
@@ -798,14 +798,16 @@ export function EventFormModal({
     }));
   };
 
-  // List of all chartered clubs for collaboration
+  // List of all chartered clubs & committees for collaboration
   const allClubsPool = useMemo(() => {
-    if (allClubsList && allClubsList.length > 0) return allClubsList;
-    const stored = getStoredClubs();
-    if (stored && stored.length > clubsList.length) {
-      return stored;
-    }
-    return clubsList;
+    const base =
+      allClubsList && allClubsList.length > 0
+        ? allClubsList
+        : (() => {
+            const stored = getStoredClubs();
+            return stored && stored.length > clubsList.length ? stored : clubsList;
+          })();
+    return withHostingCommitteeClub(base);
   }, [allClubsList, clubsList]);
 
   const availableCollabClubs = useMemo(() => {
@@ -1415,7 +1417,7 @@ export function EventFormModal({
                       isCustomOrganizer
                         ? (form.organizer &&
                            form.organizer !== "SRC JDCOEM" &&
-                           !clubsList.some((c) => c.name === form.organizer)
+                           !withHostingCommitteeClub(clubsList).some((c) => c.name === form.organizer)
                             ? form.organizer
                             : "__custom__")
                         : form.organizer
@@ -1432,7 +1434,7 @@ export function EventFormModal({
                         return;
                       }
                       setIsCustomOrganizer(false);
-                      const matchedClub = clubsList.find((c) => c.name === val || `SRC ${c.name}` === val);
+                      const matchedClub = withHostingCommitteeClub(clubsList).find((c) => c.name === val || `SRC ${c.name}` === val);
                       const isCentral = val === "SRC JDCOEM";
                       setForm((prev) => ({
                         ...prev,
@@ -1447,7 +1449,14 @@ export function EventFormModal({
                       <option value="SRC JDCOEM">SRC JDCOEM</option>
                     </optgroup>
                     <optgroup label="Chartered Student Clubs">
-                      {clubsList.map((c) => (
+                      {withHostingCommitteeClub(clubsList).filter(isCharteredClub).map((c) => (
+                        <option key={c.id || c.slug} value={c.name}>
+                          {c.name}
+                        </option>
+                      ))}
+                    </optgroup>
+                    <optgroup label="Council Committees">
+                      {withHostingCommitteeClub(clubsList).filter((c) => !isCharteredClub(c)).map((c) => (
                         <option key={c.id || c.slug} value={c.name}>
                           {c.name}
                         </option>
@@ -1455,7 +1464,7 @@ export function EventFormModal({
                     </optgroup>
                     {form.organizer &&
                       form.organizer !== "SRC JDCOEM" &&
-                      !clubsList.some((c) => c.name === form.organizer) && (
+                      !withHostingCommitteeClub(clubsList).some((c) => c.name === form.organizer) && (
                         <optgroup label="Current Custom Organizer">
                           <option value={form.organizer}>{form.organizer}</option>
                         </optgroup>

@@ -37,6 +37,7 @@ import { Button } from "@/components/ui/Button";
 import { 
   getStoredClubs, 
   saveStoredClubs, 
+  isCharteredClub,
   getStoredCouncilMembers, 
   saveStoredCouncilMembers,
   getStoredHostingCommittee,
@@ -87,7 +88,7 @@ export default function AdminOverviewPage() {
 
   const refreshCounts = () => {
     setCouncilCount(getStoredCouncilMembers().length);
-    setClubsCount(getStoredClubs().length);
+    setClubsCount(getStoredClubs().filter(isCharteredClub).length);
     setEventsCount(getStoredEvents().length);
     if (!hasServerUsersRef.current) {
       setUsersCount(getStoredUsers().length);

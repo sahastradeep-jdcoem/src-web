@@ -15,7 +15,18 @@ import {
   Compass, 
   Image as ImageIcon 
 } from "lucide-react";
-import { getStoredClubs, syncClubsFromFirestore, subscribeToClubs, getClubLeaders, findClub } from "@/lib/councilStore";
+import {
+  getStoredClubs,
+  syncClubsFromFirestore,
+  subscribeToClubs,
+  getClubLeaders,
+  findClub,
+  getStoredHostingCommittee,
+  syncHostingCommitteeFromFirestore,
+  subscribeToHostingCommittee,
+  getStoredSpokespersons,
+  mapHostingMembersToClubLeaders,
+} from "@/lib/councilStore";
 import { getStoredEvents, syncEventsFromFirestore, subscribeToEvents } from "@/lib/eventsStore";
 import { findStudentByBtId, checkBtIdPositionConflict } from "@/lib/usersStore";
 import { getDepartmentShortName } from "@/lib/departmentsStore";
@@ -57,6 +68,32 @@ export default function ClubDetailView({ initialClub, clubEvents }: ClubDetailVi
   const [events, setEvents] = useState<EventItem[]>(clubEvents);
   const [headerImgError, setHeaderImgError] = useState(false);
   const [logoImgError, setLogoImgError] = useState(false);
+  const isCommittee = Boolean(club.isCommittee || club.slug === "hosting-committee" || club.id === "club-hosting-committee");
+  const [hostingLeaders, setHostingLeaders] = useState(() =>
+    isCommittee ? mapHostingMembersToClubLeaders([...getStoredHostingCommittee(), ...getStoredSpokespersons()]) : []
+  );
+
+  useEffect(() => {
+    if (!isCommittee) return;
+    const refreshHosting = () => {
+      const hosting = getStoredHostingCommittee();
+      const spokes = getStoredSpokespersons();
+      const combined = [...hosting];
+      const seen = new Set(hosting.map((m) => m.id));
+      spokes.forEach((s) => {
+        if (s && !seen.has(s.id)) combined.push(s);
+      });
+      setHostingLeaders(mapHostingMembersToClubLeaders(combined));
+    };
+    refreshHosting();
+    syncHostingCommitteeFromFirestore().then(() => refreshHosting());
+    const unsubHosting = subscribeToHostingCommittee(() => refreshHosting());
+    window.addEventListener("src_hosting_updated", refreshHosting);
+    return () => {
+      unsubHosting();
+      window.removeEventListener("src_hosting_updated", refreshHosting);
+    };
+  }, [isCommittee]);
 
   useEffect(() => {
     setHeaderImgError(false);
@@ -150,7 +187,8 @@ export default function ClubDetailView({ initialClub, clubEvents }: ClubDetailVi
     };
   }, [club.slug, club.id]);
 
-  const allLeaders = getClubLeaders(club);
+  const rawClubLeaders = getClubLeaders(club);
+  const allLeaders = isCommittee && rawClubLeaders.length === 0 ? hostingLeaders : rawClubLeaders;
 
   return (
     <div className="min-h-screen bg-[#F8FAFC] text-[#0F172A] pb-20">
@@ -254,10 +292,12 @@ export default function ClubDetailView({ initialClub, clubEvents }: ClubDetailVi
         <section className="space-y-6">
           <div className="border-b border-slate-200 pb-4">
             <h3 className="font-extrabold text-2xl text-[#17458F] uppercase font-heading">
-              CLUB COORDINATORS & LEADERSHIP
+              {isCommittee ? "COMMITTEE LEADERSHIP & MEMBERS" : "CLUB COORDINATORS & LEADERSHIP"}
             </h3>
             <p className="text-xs text-slate-500 font-medium">
-              Council-appointed student heads overseeing the club
+              {isCommittee
+                ? "Council-appointed student members managing hospitality, stage protocol, and official hosting."
+                : "Council-appointed student heads overseeing the club"}
             </p>
           </div>
 

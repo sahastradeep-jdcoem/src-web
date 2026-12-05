@@ -3,7 +3,7 @@
 import React, { useState, useEffect, useRef } from "react";
 import Link from "next/link";
 import { ArrowRight, ChevronLeft, ChevronRight, Play, Pause, Sparkles } from "lucide-react";
-import { getStoredClubs, syncClubsFromFirestore, subscribeToClubs } from "@/lib/councilStore";
+import { getStoredClubs, syncClubsFromFirestore, subscribeToClubs, withHostingCommitteeClub, isCharteredClub } from "@/lib/councilStore";
 import { ClubCard } from "@/components/clubs/ClubCard";
 import { ClubItem } from "@/types";
 
@@ -47,8 +47,9 @@ export default function HomeClubsSection() {
     });
   };
 
-  // Duplicate clubs for seamless infinite loop ticker
-  const liveClubs = clubs.filter(c => c.isLive !== false);
+  // Duplicate clubs for seamless infinite loop ticker (includes Hosting Committee, excluded from count)
+  const liveClubs = withHostingCommitteeClub(clubs).filter(c => c.isLive !== false);
+  const charteredCount = liveClubs.filter(isCharteredClub).length;
   const displayClubs = liveClubs.length > 0 ? liveClubs : [];
   const loopedClubs = [...displayClubs, ...displayClubs, ...displayClubs];
 
@@ -64,7 +65,7 @@ export default function HomeClubsSection() {
               <span>Student Communities</span>
             </span>
             <h2 className="font-section text-3xl sm:text-4xl text-[#0F172A] tracking-tight uppercase">
-              {displayClubs.length > 0 ? displayClubs.length : 12} CLUBS. ONE COMMUNITY.
+              {charteredCount > 0 ? charteredCount : 12} CLUBS. ONE COMMUNITY.
             </h2>
             <p className="text-sm text-slate-600 max-w-xl font-sans font-normal">
               Find your space. Build your people. Create something that matters.
@@ -111,7 +112,7 @@ export default function HomeClubsSection() {
               href="/clubs"
               className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-[#17458F] hover:bg-[#0E2F66] text-white text-xs font-sans font-semibold uppercase tracking-wider transition-all shadow-md shadow-[#17458F]/20 cursor-pointer"
             >
-              <span>Explore All {displayClubs.length > 0 ? displayClubs.length : 12} Clubs</span>
+              <span>Explore All {charteredCount > 0 ? charteredCount : 12} Clubs</span>
               <ArrowRight className="w-4 h-4" />
             </Link>
           </div>

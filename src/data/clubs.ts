@@ -302,3 +302,31 @@ export const mockClubs: ClubItem[] = [
     ]
   }
 ];
+
+export const HOSTING_COMMITTEE_CLUB: ClubItem = {
+  id: "club-hosting-committee",
+  slug: "hosting-committee",
+  name: "Hosting Committee",
+  tagline: "Hospitality, Spokespersons & Stage Operations",
+  category: "Council Committee",
+  description:
+    "The official student hosting, anchoring, hospitality, and spokesperson wing of SRC JDCOEM — orchestrating stage protocol, guest reception, and flagship ceremony presentations.",
+  mission:
+    "To represent JDCOEM with poise, articulate institutional events, and deliver seamless hospitality across every council showcase and campus assembly.",
+  iconName: "Mic2",
+  memberCount: 6,
+  established: "2024",
+  heroImage: "https://images.unsplash.com/photo-1511578314322-379afb476865?q=80&w=1600&auto=format&fit=crop",
+  upcomingEvents: ["Prarambh Inaugural Ceremony", "Annual Council Investiture"],
+  pastHighlights: [
+    "Anchored and hosted flagship college fests, convocations, and national symposiums",
+    "Coordinated VIP guest hospitality and formal stage protocol across all council events",
+    "Trained student spokespersons in public speaking, anchoring, and event compering"
+  ],
+  galleryImages: [
+    "https://images.unsplash.com/photo-1511578314322-379afb476865?q=80&w=800&auto=format&fit=crop",
+    "https://images.unsplash.com/photo-1540575467063-178a50c2df87?q=80&w=800&auto=format&fit=crop"
+  ],
+  isCommittee: true,
+  isLive: true,
+};

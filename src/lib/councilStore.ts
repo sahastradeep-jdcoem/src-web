@@ -6,7 +6,7 @@ import {
   foundingMembers as initialFoundingMembers,
   institutionalPillars as initialPillars
 } from "@/data/team";
-import { mockClubs as initialClubs } from "@/data/clubs";
+import { mockClubs as initialClubs, HOSTING_COMMITTEE_CLUB } from "@/data/clubs";
 import { 
   getSiteContentFromFirestore, 
   saveSiteContentToFirestore,
@@ -27,6 +27,41 @@ import {
   markSessionSynced
 } from "./dataSyncEngine";
 import { formatLinkedinUrl } from "@/lib/utils";
+
+export function isCharteredClub(club?: Partial<ClubItem> | null): boolean {
+  if (!club) return false;
+  return !club.isCommittee && club.slug !== "hosting-committee" && club.id !== "club-hosting-committee";
+}
+
+export function withHostingCommitteeClub(clubs: ClubItem[]): ClubItem[] {
+  if (!Array.isArray(clubs)) return [HOSTING_COMMITTEE_CLUB];
+  const exists = clubs.some(
+    (c) => c?.isCommittee || c?.slug === "hosting-committee" || c?.id === "club-hosting-committee"
+  );
+  return exists ? clubs : [...clubs, HOSTING_COMMITTEE_CLUB];
+}
+
+export function mapHostingMembersToClubLeaders(members: TeamMember[]): ClubLeader[] {
+  if (!Array.isArray(members)) return [];
+  return members
+    .filter((m) => m && m.name && !isPlaceholderLeaderName(m.name))
+    .map((m, i) => ({
+      id: m.id || `hosting-member-${i}`,
+      name: m.name,
+      role: m.role || m.designation || "Hosting Committee",
+      roleType: i === 0 ? "lead" : "coLead",
+      department: m.department || "JDCOEM Nagpur",
+      year: m.year || "",
+      avatar: m.avatar || "",
+      btId: m.btId,
+      bio: m.bio,
+      email: m.email,
+      linkedin: m.linkedin ? formatLinkedinUrl(m.linkedin) : "",
+      clubId: HOSTING_COMMITTEE_CLUB.id,
+      clubSlug: HOSTING_COMMITTEE_CLUB.slug,
+      clubName: HOSTING_COMMITTEE_CLUB.name,
+    }));
+}
 
 export function isPlaceholderLeaderName(name?: string): boolean {
   if (!name || typeof name !== "string") return true;
@@ -390,10 +425,16 @@ export function hydrateClubAvatars(clubs: ClubItem[]): ClubItem[] {
     // Hydrate heroImage: fallback to headerImage or cardImage if empty
     const heroImage = (c as any).heroImage || c.headerImage || c.cardImage || "";
 
+    const isCommittee =
+      Boolean(c.isCommittee) ||
+      c.slug === "hosting-committee" ||
+      c.id === "club-hosting-committee";
+
     return {
       ...c,
       heroImage,
       slug,
+      isCommittee: isCommittee || undefined,
       lead: lead || undefined,
       coLead: coLead || undefined,
       coLeads,
@@ -1106,6 +1147,16 @@ export function findClub(allClubs: ClubItem[], targetSlugOrId: string): ClubItem
     return n.includes(cleanTarget) || cleanTarget.includes(strippedClubName);
   });
   if (byFuzzy) return byFuzzy;
+
+  // 6. Fallback for Hosting Committee if not yet persisted into Firestore site_content/clubs
+  if (
+    cleanTarget === "hosting-committee" ||
+    cleanTarget === "club-hosting-committee" ||
+    cleanTarget === "hosting committee" ||
+    cleanTarget === "hosting"
+  ) {
+    return HOSTING_COMMITTEE_CLUB;
+  }
 
   return null;
 }

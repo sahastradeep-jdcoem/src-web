@@ -56,7 +56,7 @@ import {
   resolveTenureForEvent,
   canUserManageEvent
 } from "@/lib/eventsStore";
-import { getStoredClubs } from "@/lib/councilStore";
+import { getStoredClubs, withHostingCommitteeClub } from "@/lib/councilStore";
 import { 
   deleteRegistrationsForEvent, 
   cancelEventRegistrations,
@@ -128,9 +128,11 @@ export default function AdminEventsPage() {
     return () => unsubRegs();
   }, []);
 
+  const clubsWithCommittee = useMemo(() => withHostingCommitteeClub(clubsList), [clubsList]);
+
   const scopedClubsList = useMemo(() => isClubOwner
-    ? clubsList.filter((club) => isEntityOwnedByClub(club, adminAccess))
-    : clubsList, [clubsList, isClubOwner, adminAccess]);
+    ? clubsWithCommittee.filter((club) => isEntityOwnedByClub(club, adminAccess))
+    : clubsWithCommittee, [clubsWithCommittee, isClubOwner, adminAccess]);
 
   const clubOwnerScope = isClubOwner && scopedClubsList.length === 1
     ? { slug: scopedClubsList[0].slug, name: scopedClubsList[0].name, id: scopedClubsList[0].id }

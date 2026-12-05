@@ -13,11 +13,12 @@ import {
   Dumbbell, 
   CalendarDays, 
   Megaphone, 
+  Mic2,
   ArrowRight, 
   Users 
 } from "lucide-react";
 import { ClubItem } from "@/types";
-import { getClubLeaders } from "@/lib/councilStore";
+import { getClubLeaders, getStoredHostingCommittee, mapHostingMembersToClubLeaders } from "@/lib/councilStore";
 import { Badge } from "@/components/ui/Badge";
 import { ResilientImage } from "@/components/ui/ResilientImage";
 
@@ -38,6 +39,7 @@ const ICON_MAP: Record<string, React.ReactNode> = {
   Dumbbell: <Dumbbell className="w-5 h-5 text-[#E78023]" />,
   CalendarDays: <CalendarDays className="w-5 h-5 text-[#E78023]" />,
   Megaphone: <Megaphone className="w-5 h-5 text-[#E78023]" />,
+  Mic2: <Mic2 className="w-5 h-5 text-[#E78023]" />,
 };
 
 export function ClubCard({ club }: ClubCardProps) {
@@ -86,7 +88,11 @@ export function ClubCard({ club }: ClubCardProps) {
         <div className="absolute top-3.5 right-3.5">
           <span className="text-[10px] font-sans font-semibold text-slate-800 px-2.5 py-0.5 rounded-full bg-white/90 border border-white/40 flex items-center gap-1 shadow-xs">
             <Users className="w-3 h-3 text-[#E78023]" />
-            <span>{club.memberCount}</span>
+            <span>
+              {(club.isCommittee || club.slug === "hosting-committee")
+                ? (getStoredHostingCommittee().length || club.memberCount)
+                : club.memberCount}
+            </span>
           </span>
         </div>
       </div>
@@ -108,7 +114,13 @@ export function ClubCard({ club }: ClubCardProps) {
 
         {/* Lead snippet */}
         {(() => {
-          const leaders = getClubLeaders(club);
+          const baseLeaders = getClubLeaders(club);
+          const leaders =
+            baseLeaders.length > 0
+              ? baseLeaders
+              : (club.isCommittee || club.slug === "hosting-committee")
+                ? mapHostingMembersToClubLeaders(getStoredHostingCommittee())
+                : [];
           const primaryLead = leaders.find((l) => l.roleType === "lead") || leaders[0] || (club.lead?.name ? club.lead : undefined);
           return (
             <div className="pt-3.5 border-t border-slate-100 flex items-center justify-between font-sans">

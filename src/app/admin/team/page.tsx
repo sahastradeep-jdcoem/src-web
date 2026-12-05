@@ -49,6 +49,7 @@ import {
   saveStoredClubs,
   getClubLeaders,
   getClubLeadersDocId,
+  isCharteredClub,
   syncCouncilMembersFromFirestore,
   subscribeToCouncilMembers,
   syncHostingCommitteeFromFirestore,
@@ -613,7 +614,7 @@ export default function AdminTeamPage() {
       clubs: { id: string; name: string; slug: string }[];
     })>();
 
-    clubsList.forEach((club, clubIndex) => {
+    clubsList.filter(isCharteredClub).forEach((club, clubIndex) => {
       const leaders = getClubLeaders(club);
       leaders.forEach((leader, leaderIndex) => {
         if (!leader || (!leader.name && !leader.role)) return;
@@ -722,16 +723,17 @@ export default function AdminTeamPage() {
     return Array.from(leaderMap.values());
   }, [clubsList]);
 
-  // Total club members count across all 12 clubs
+  // Total club members count across all chartered clubs
   const totalClubMembersCount = useMemo(() => {
-    return clubsList.reduce((acc, club) => acc + (club.members?.length || 0), 0);
+    return clubsList.filter(isCharteredClub).reduce((acc, club) => acc + (club.members?.length || 0), 0);
   }, [clubsList]);
 
   // Filtered clubs for the Club Members directory tab
   const filteredClubsForMembers = useMemo(() => {
+    const chartered = clubsList.filter(isCharteredClub);
     const q = clubSearchQuery.toLowerCase().trim();
-    if (!q) return clubsList;
-    return clubsList.filter((c) => {
+    if (!q) return chartered;
+    return chartered.filter((c) => {
       const leaders = getClubLeaders(c);
       return (
         c.name.toLowerCase().includes(q) ||

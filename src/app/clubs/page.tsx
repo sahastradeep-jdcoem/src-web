@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect, useMemo, useDeferredValue } from "react";
 import { Search, Filter, Sparkles, Users } from "lucide-react";
-import { getStoredClubs, syncClubsFromFirestore, subscribeToClubs } from "@/lib/councilStore";
+import { getStoredClubs, syncClubsFromFirestore, subscribeToClubs, withHostingCommitteeClub, isCharteredClub } from "@/lib/councilStore";
 import { ClubItem } from "@/types";
 import { ClubCard } from "@/components/clubs/ClubCard";
 import { Badge } from "@/components/ui/Badge";
@@ -66,8 +66,16 @@ export default function ClubsDirectoryPage() {
     };
   }, []);
 
+  const allVisibleClubs = useMemo(() => {
+    return withHostingCommitteeClub(clubs).filter((c) => c.isLive !== false);
+  }, [clubs]);
+
+  const charteredClubsCount = useMemo(() => {
+    return allVisibleClubs.filter(isCharteredClub).length;
+  }, [allVisibleClubs]);
+
   const filteredClubs = useMemo(() => {
-    return clubs.filter(c => c.isLive !== false).filter((club) => {
+    return allVisibleClubs.filter((club) => {
       const q = deferredSearch.toLowerCase();
       const matchesSearch =
         club.name.toLowerCase().includes(q) ||
@@ -77,7 +85,11 @@ export default function ClubsDirectoryPage() {
 
       return matchesSearch;
     });
-  }, [clubs, deferredSearch]);
+  }, [allVisibleClubs, deferredSearch]);
+
+  const filteredCharteredCount = useMemo(() => {
+    return filteredClubs.filter(isCharteredClub).length;
+  }, [filteredClubs]);
 
   return (
     <div className="min-h-screen bg-[#F8FAFC] py-12 px-4 sm:px-6 lg:px-8 space-y-12 text-[#0F172A]">
@@ -86,7 +98,7 @@ export default function ClubsDirectoryPage() {
         {/* Page Header */}
         <div className="space-y-4 max-w-3xl">
           <h1 className="font-extrabold text-4xl sm:text-6xl text-[#0F172A] tracking-tight uppercase leading-none font-heading">
-            {clubs.length > 0 ? clubs.length : 12} CLUBS.
+            {charteredClubsCount > 0 ? charteredClubsCount : 12} CLUBS.
             <br />
             <span className="text-[#E78023]">ONE COMMUNITY.</span>
           </h1>
@@ -113,7 +125,7 @@ export default function ClubsDirectoryPage() {
         <div className="space-y-6">
           <div className="flex items-center justify-between border-b border-slate-200 pb-4">
             <h3 className="font-extrabold text-xl text-[#17458F] uppercase font-heading">
-              Chartered Clubs ({filteredClubs.length})
+              Chartered Clubs ({filteredCharteredCount})
             </h3>
           </div>
 

@@ -25,7 +25,7 @@ import {
   ArrowDown,
   ArrowUpDown
 } from "lucide-react";
-import { getStoredClubs, saveStoredClubs, saveStoredClubsOrderOnly, syncClubsFromFirestore, getClubLeaders } from "@/lib/councilStore";
+import { getStoredClubs, saveStoredClubs, saveStoredClubsOrderOnly, syncClubsFromFirestore, getClubLeaders, isCharteredClub, withHostingCommitteeClub } from "@/lib/councilStore";
 import { reconcileAllUserDesignations } from "@/lib/usersStore";
 import { compactClubDataset } from "@/lib/dataSyncEngine";
 import { 
@@ -208,11 +208,13 @@ export default function AdminClubsPage() {
     }
   };
 
-  const domains = useMemo(() => ["All", ...Array.from(new Set(clubs.map((c) => c.category).filter(Boolean)))], [clubs]);
+  const displayPool = useMemo(() => withHostingCommitteeClub(clubs), [clubs]);
+
+  const domains = useMemo(() => ["All", ...Array.from(new Set(displayPool.map((c) => c.category).filter(Boolean)))], [displayPool]);
 
   const filteredClubs = useMemo(() => {
     const q = searchQuery.toLowerCase().trim();
-    return clubs.filter((club) => {
+    return displayPool.filter((club) => {
       if (isClubOwner && !isEntityOwnedByClub(club, adminAccess)) return false;
       const leaders = getClubLeaders(club);
       const matchesLeader = leaders.some((l) => l.name?.toLowerCase().includes(q) || l.department?.toLowerCase().includes(q));
@@ -224,7 +226,7 @@ export default function AdminClubsPage() {
       const matchesDomain = selectedDomain === "All" || club.category === selectedDomain;
       return matchesSearch && matchesDomain;
     });
-  }, [clubs, searchQuery, selectedDomain, isClubOwner, adminAccess]);
+  }, [displayPool, searchQuery, selectedDomain, isClubOwner, adminAccess]);
 
   const isFiltering = !!searchQuery.trim() || selectedDomain !== "All";
 
@@ -311,7 +313,10 @@ export default function AdminClubsPage() {
     if (isCreatingNew) {
       updated = [...clubs, clubToSave];
     } else {
-      updated = clubs.map((c) => (c.id === clubToSave.id ? clubToSave : c));
+      const existsInClubs = clubs.some((c) => c.id === clubToSave.id);
+      updated = existsInClubs
+        ? clubs.map((c) => (c.id === clubToSave.id ? clubToSave : c))
+        : [...clubs, clubToSave];
     }
 
     try {
@@ -430,7 +435,7 @@ export default function AdminClubsPage() {
               CLUBS DIRECTORY STUDIO
             </h1>
             <Badge variant="orange" size="sm">
-              {clubs.length} CHARTERED CLUBS
+              {clubs.filter(isCharteredClub).length} CHARTERED CLUBS
             </Badge>
           </div>
           <p className="text-xs text-slate-500 font-medium mt-1">
@@ -639,6 +644,11 @@ export default function AdminClubsPage() {
                     <Badge variant="navy" size="sm">
                       {club.category}
                     </Badge>
+                    {!isCharteredClub(club) && (
+                      <span className="px-2 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-amber-700 text-[10px] font-bold uppercase tracking-wider">
+                        Excluded from Count
+                      </span>
+                    )}
                   </div>
 
                   <div className="flex items-center gap-2">

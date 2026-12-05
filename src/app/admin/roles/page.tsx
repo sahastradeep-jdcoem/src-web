@@ -45,6 +45,9 @@ import {
   getStoredCouncilMembers, 
   getStoredHostingCommittee, 
   getStoredSpokespersons, 
+  withHostingCommitteeClub,
+  isCharteredClub,
+  mapHostingMembersToClubLeaders,
   syncClubsFromFirestore, 
   syncCouncilMembersFromFirestore, 
   syncHostingCommitteeFromFirestore, 
@@ -336,10 +339,15 @@ export default function AdminRolesPage() {
     };
   }, [assignments, nameLookupMap, asyncNames]);
 
-  // Compute club candidate groups (Supports any number of leaders per club)
+  // Compute club candidate groups (Supports any number of leaders per club + Hosting Committee)
   const clubCandidateGroups = useMemo<ClubCandidateGroup[]>(() => {
-    return clubs.map((club) => {
-      const rawLeaders = getClubLeaders(club);
+    const hostingRoster = getStoredHostingCommittee();
+    return withHostingCommitteeClub(clubs).map((club) => {
+      const baseLeaders = getClubLeaders(club);
+      const rawLeaders =
+        !isCharteredClub(club) && baseLeaders.length === 0
+          ? mapHostingMembersToClubLeaders(hostingRoster)
+          : baseLeaders;
 
       // If club has defined leaders in roster, map all of them
       const leadersList: LeaderCandidate[] = rawLeaders.map((leader, idx) => {

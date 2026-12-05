@@ -48,7 +48,7 @@ import { CreateListingModal } from "@/components/admin/listings/CreateListingMod
 import { ListingResponsesView } from "@/components/admin/listings/ListingResponsesView";
 import { EventFormModal, EventFormData, formatDateToReadable } from "@/components/admin/events/EventFormModal";
 import { getStoredEvents, saveStoredEvents, subscribeToEvents } from "@/lib/eventsStore";
-import { getStoredClubs } from "@/lib/councilStore";
+import { getStoredClubs, withHostingCommitteeClub } from "@/lib/councilStore";
 import { syncUsersFromFirestore } from "@/lib/usersStore";
 import { EventItem } from "@/types";
 import { Modal } from "@/components/ui/Modal";
@@ -71,9 +71,11 @@ export default function AdminListingsPage() {
   const [pendingUploads, setPendingUploads] = useState(0);
   const [notice, setNotice] = useState<string | null>(null);
 
+  const clubsWithCommittee = useMemo(() => withHostingCommitteeClub(clubsList), [clubsList]);
+
   const scopedClubsList = useMemo(() => isClubOwner
-    ? clubsList.filter((club) => isEntityOwnedByClub(club, adminAccess))
-    : clubsList, [clubsList, isClubOwner, adminAccess]);
+    ? clubsWithCommittee.filter((club) => isEntityOwnedByClub(club, adminAccess))
+    : clubsWithCommittee, [clubsWithCommittee, isClubOwner, adminAccess]);
 
   const clubOwnerScope = isClubOwner && scopedClubsList.length === 1
     ? { slug: scopedClubsList[0].slug, name: scopedClubsList[0].name }
