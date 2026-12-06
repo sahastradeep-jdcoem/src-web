@@ -21,7 +21,7 @@ import {
   ShieldCheck,
   HelpCircle
 } from "lucide-react";
-import { getStoredEvents, syncEventsFromFirestore, isRegistrationDeadlinePassed, isEventCompletedByDate, getEventEffectiveStatus, formatCloseTimeTo12h } from "@/lib/eventsStore";
+import { getStoredEvents, syncEventsFromFirestore, isRegistrationDeadlinePassed, isEventCompletedByDate, getEventEffectiveStatus, formatCloseTimeTo12h, formatEventDateDisplay } from "@/lib/eventsStore";
 import { EventItem } from "@/types";
 import { RegistrationWizard } from "@/components/registration/RegistrationWizard";
 import { Badge } from "@/components/ui/Badge";
@@ -367,7 +367,7 @@ export default function EventRegisterPage() {
               Registration Notice:
             </span>
             <p className="text-xs text-slate-700 leading-relaxed font-medium">
-              Official registrations for this event have not opened yet. {event.registrationStartDate ? `Registrations are scheduled to open on ${event.registrationStartDate}. ` : ""}Please stay tuned and check back soon!
+              Official registrations for this event have not opened yet. {event.registrationStartDate ? `Registrations are scheduled to open on ${formatEventDateDisplay(event.registrationStartDate)}. ` : ""}Please stay tuned and check back soon!
             </p>
           </div>
         </div>

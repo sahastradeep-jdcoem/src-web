@@ -73,7 +73,7 @@ import {
 } from "@/lib/paymentConfigStore";
 import { getCurrentTenure, getStoredTenures } from "@/lib/tenureStore";
 import { getActiveTenure, resolveEventTenure } from "@/lib/tenureEngine";
-import { isRegistrationDeadlinePassed, isEventCompletedByDate, getEventEffectiveStatus, resolveTenureForEvent, formatCloseTimeTo12h } from "@/lib/eventsStore";
+import { isRegistrationDeadlinePassed, isEventCompletedByDate, getEventEffectiveStatus, resolveTenureForEvent, formatCloseTimeTo12h, formatEventDateDisplay } from "@/lib/eventsStore";
 import { PaytmCheckoutModal, PaytmCheckoutData } from "@/components/registration/PaytmCheckoutModal";
 import { PaymentInstructionsModal } from "@/components/registration/PaymentInstructionsModal";
 
@@ -1877,7 +1877,7 @@ export function RegistrationWizard({ event }: RegistrationWizardProps) {
             {event.name}
           </h3>
           <p className="text-xs text-slate-600 leading-relaxed font-medium">
-            Official registrations for this event have not opened yet. {event.registrationStartDate ? `Registrations are scheduled to open on ${event.registrationStartDate}. ` : ""}Please stay tuned!
+            Official registrations for this event have not opened yet. {event.registrationStartDate ? `Registrations are scheduled to open on ${formatEventDateDisplay(event.registrationStartDate)}. ` : ""}Please stay tuned!
           </p>
         </div>
         <div className="pt-2">

@@ -412,6 +412,27 @@ export function formatCloseTimeTo12h(timeStr?: string): string {
 }
 
 /**
+ * Formats an ISO YYYY-MM-DD date string into human-readable event display format (e.g. "8 December 2026").
+ * Returns already-readable strings untouched.
+ */
+export function formatEventDateDisplay(dateStr?: string): string {
+  if (!dateStr || typeof dateStr !== "string") return "";
+  const trimmed = dateStr.trim();
+  const isoMatch = trimmed.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!isoMatch) return trimmed;
+  const year = Number(isoMatch[1]);
+  const month = Number(isoMatch[2]);
+  const day = Number(isoMatch[3]);
+  if (!year || !month || !day) return trimmed;
+  const dateObj = new Date(year, month - 1, day);
+  return dateObj.toLocaleDateString("en-GB", {
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+  });
+}
+
+/**
  * Computes the exact Unix timestamp when registration closes, factoring in optional registrationCloseTime (HH:mm).
  */
 export function getRegistrationDeadlineTimestamp(event: Partial<EventItem> | null | undefined): number | null {

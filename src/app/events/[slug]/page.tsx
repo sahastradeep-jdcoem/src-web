@@ -34,7 +34,8 @@ import {
   isRegistrationDeadlinePassed,
   isEventCompletedByDate,
   getEventEffectiveStatus,
-  formatCloseTimeTo12h
+  formatCloseTimeTo12h,
+  formatEventDateDisplay
 } from "@/lib/eventsStore";
 import { getPublicTenures } from "@/lib/tenureStore";
 import { EventItem } from "@/types";
@@ -1094,7 +1095,7 @@ export default function EventDetailPage() {
                         : isComingSoon
                         ? "Coming Soon"
                         : isUpcoming
-                        ? (event.registrationStartDate ? `Starts on ${event.registrationStartDate}` : "Opening Soon")
+                        ? (event.registrationStartDate ? `Starts on ${formatEventDateDisplay(event.registrationStartDate)}` : "Opening Soon")
                         : isCompleted
                         ? "Concluded"
                         : isDeadlinePassed
@@ -1222,7 +1223,7 @@ export default function EventDetailPage() {
                     </div>
                     <p className="text-[11px] text-slate-500 text-center font-medium leading-relaxed">
                       {event.registrationStartDate
-                        ? `Official registrations are scheduled to start on ${event.registrationStartDate}. Check back soon!`
+                        ? `Official registrations are scheduled to start on ${formatEventDateDisplay(event.registrationStartDate)}. Check back soon!`
                         : "Official registrations will open soon. Follow updates on this portal!"}
                     </p>
                   </div>
