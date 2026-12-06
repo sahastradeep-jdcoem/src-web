@@ -41,6 +41,7 @@ import { getFormSectionGroups, analyzeSectionResponses } from "@/lib/srcFormsHel
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { cn } from "@/lib/utils";
+import { ResponseChartCard } from "@/components/admin/forms/ResponseChartCard";
 
 type ActiveTab = "summary" | "question" | "individual" | "table";
 
@@ -80,10 +81,22 @@ export function ListingResponsesView({
   // Table search & filter state
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
+  const [chartToast, setChartToast] = useState<string | null>(null);
+
+  const handleChartCopied = (res: "copied" | "downloaded" | "failed") => {
+    if (res === "copied") {
+      setChartToast("Chart copied to clipboard.");
+    } else if (res === "downloaded") {
+      setChartToast("Chart downloaded as PNG.");
+    } else {
+      setChartToast("Could not copy chart. Please try again.");
+    }
+    setTimeout(() => setChartToast(null), 2600);
+  };
 
   // Questions for Question-by-Question tab
   const availableQuestions = useMemo(() => {
-    const list: { id: string; title: string; type: string; options?: string[]; isStandard?: boolean }[] = [
+    const list: { id: string; title: string; type: string; options?: string[]; scaleMin?: number; scaleMax?: number; isStandard?: boolean }[] = [
       { id: "userDepartment", title: "Department / Branch", type: "dropdown", isStandard: true },
       { id: "userYear", title: "Academic Year", type: "dropdown", isStandard: true },
     ];
@@ -100,6 +113,8 @@ export function ListingResponsesView({
             title: q.question || "Custom Question",
             type: q.type,
             options: q.options || [],
+            scaleMin: q.scaleMin,
+            scaleMax: q.scaleMax,
             isStandard: false,
           });
         }
@@ -145,14 +160,20 @@ export function ListingResponsesView({
   }, [responses]);
 
   // Helper for question aggregation
-  const getQuestionAggregation = (q: { id: string; title: string; type: string; options?: string[]; isStandard?: boolean }) => {
+  const getQuestionAggregation = (q: { id: string; title: string; type: string; options?: string[]; scaleMin?: number; scaleMax?: number; isStandard?: boolean }) => {
     const records: { respondent: ListingResponseRecord; answer: any }[] = [];
     const optionCounts: Record<string, { count: number; respondents: ListingResponseRecord[] }> = {};
 
     const isScale = q.type === "linear_scale";
     const isChoice = q.type === "multiple_choice" || q.type === "checkboxes" || q.type === "dropdown" || isScale;
 
-    if (q.options && isChoice && !isScale) {
+    if (isScale) {
+      const sMin = q.scaleMin ?? 1;
+      const sMax = q.scaleMax ?? 5;
+      for (let i = sMin; i <= sMax; i++) {
+        optionCounts[String(i)] = { count: 0, respondents: [] };
+      }
+    } else if (q.options && isChoice) {
       q.options.forEach((opt) => {
         optionCounts[opt] = { count: 0, respondents: [] };
       });
@@ -982,94 +1003,90 @@ export function ListingResponsesView({
           ) : (
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
               
-              {/* EXACT DEPARTMENT BREAKDOWN CARD (FROM REGISTRATIONS PAGE) */}
-              <div className="p-6 rounded-3xl bg-white border border-slate-200 shadow-xs space-y-5">
-                <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-                  <div className="flex items-center gap-2">
-                    <Building2 className="w-4 h-4 text-[#17458F]" />
-                    <h3 className="font-heading font-bold text-sm text-slate-900 uppercase">
-                      Department / Branch Distribution
-                    </h3>
-                  </div>
-                  <span className="text-[11px] font-mono font-bold text-slate-400">
-                    {metrics.departments.length} Branches
+              {/* EXACT DEPARTMENT BREAKDOWN CARD (WITH COPY CHART) */}
+              <ResponseChartCard
+                title="Department / Branch Distribution"
+                subtitle={`${metrics.total} ${metrics.total === 1 ? "response" : "responses"}`}
+                badges={
+                  <span className="inline-flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-[#17458F] bg-blue-50 px-2 py-0.5 rounded-md border border-blue-200">
+                    <Building2 className="w-3 h-3" />
+                    <span>{metrics.departments.length} Branches</span>
                   </span>
-                </div>
+                }
+                kind="pie"
+                totalAnswered={metrics.total}
+                emptyText="No department data recorded."
+                items={metrics.departments.map(([dept, count]) => ({
+                  label: dept,
+                  count,
+                  pct: metrics.total > 0 ? Math.round((count / metrics.total) * 100) : 0,
+                }))}
+                onCopied={handleChartCopied}
+              />
 
-                <div className="space-y-3">
-                  {metrics.departments.length === 0 ? (
-                    <p className="text-xs text-slate-400 italic">No department data recorded.</p>
-                  ) : (
-                    metrics.departments.map(([dept, count]) => {
-                      const pct = Math.round((count / metrics.total) * 100);
-                      return (
-                        <div key={dept} className="space-y-1">
-                          <div className="flex items-center justify-between text-xs font-semibold">
-                            <span className="text-slate-800">{dept}</span>
-                            <span className="text-slate-500 font-mono">
-                              {count} ({pct}%)
-                            </span>
-                          </div>
-                          <div className="w-full bg-slate-100 rounded-full h-2 overflow-hidden">
-                            <div
-                              className="bg-[#17458F] h-full rounded-full transition-all duration-500"
-                              style={{ width: `${pct}%` }}
-                            />
-                          </div>
-                        </div>
-                      );
-                    })
-                  )}
-                </div>
-              </div>
-
-              {/* EXACT ACADEMIC YEAR BREAKDOWN CARD (FROM REGISTRATIONS PAGE) */}
-              <div className="p-6 rounded-3xl bg-white border border-slate-200 shadow-xs space-y-5">
-                <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-                  <div className="flex items-center gap-2">
-                    <GraduationCap className="w-4 h-4 text-[#E78023]" />
-                    <h3 className="font-heading font-bold text-sm text-slate-900 uppercase">
-                      Academic Year Distribution
-                    </h3>
-                  </div>
-                  <span className="text-[11px] font-mono font-bold text-slate-400">
-                    {metrics.years.length} Cohorts
+              {/* EXACT ACADEMIC YEAR BREAKDOWN CARD (WITH COPY CHART) */}
+              <ResponseChartCard
+                title="Academic Year Distribution"
+                subtitle={`${metrics.total} ${metrics.total === 1 ? "response" : "responses"}`}
+                badges={
+                  <span className="inline-flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-[#E78023] bg-amber-50 px-2 py-0.5 rounded-md border border-amber-200">
+                    <GraduationCap className="w-3 h-3" />
+                    <span>{metrics.years.length} Cohorts</span>
                   </span>
-                </div>
-
-                <div className="space-y-3">
-                  {metrics.years.length === 0 ? (
-                    <p className="text-xs text-slate-400 italic">No academic year data recorded.</p>
-                  ) : (
-                    metrics.years.map(([year, count]) => {
-                      const pct = Math.round((count / metrics.total) * 100);
-                      return (
-                        <div key={year} className="space-y-1">
-                          <div className="flex items-center justify-between text-xs font-semibold">
-                            <span className="text-slate-800">{year}</span>
-                            <span className="text-slate-500 font-mono">
-                              {count} ({pct}%)
-                            </span>
-                          </div>
-                          <div className="w-full bg-slate-100 rounded-full h-2 overflow-hidden">
-                            <div
-                              className="bg-[#E78023] h-full rounded-full transition-all duration-500"
-                              style={{ width: `${pct}%` }}
-                            />
-                          </div>
-                        </div>
-                      );
-                    })
-                  )}
-                </div>
-              </div>
-
+                }
+                kind="pie"
+                totalAnswered={metrics.total}
+                emptyText="No academic year data recorded."
+                items={metrics.years.map(([year, count]) => ({
+                  label: year,
+                  count,
+                  pct: metrics.total > 0 ? Math.round((count / metrics.total) * 100) : 0,
+                }))}
+                onCopied={handleChartCopied}
+              />
 
               {/* Custom Questions Breakdown Cards (Excluding Standard Dept and Year so they never repeat) */}
               {availableQuestions
                 .filter((q) => !q.isStandard)
                 .map((q, idx) => {
                   const agg = getQuestionAggregation(q);
+
+                  if (agg.isChoice && agg.optionCounts.length > 0) {
+                    const chartKind =
+                      q.type === "linear_scale"
+                        ? "column"
+                        : q.type === "checkboxes"
+                        ? "bar"
+                        : "pie";
+                    return (
+                      <ResponseChartCard
+                        key={q.id}
+                        title={q.title}
+                        subtitle={`${agg.totalAnswered} ${agg.totalAnswered === 1 ? "response" : "responses"}`}
+                        badges={
+                          <>
+                            <span className="text-[10px] font-mono font-bold text-[#E78023] bg-amber-50 px-2 py-0.5 rounded-md border border-amber-200">
+                              Q{idx + 1}
+                            </span>
+                            <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 bg-slate-100 px-2 py-0.5 rounded-md">
+                              {getQuestionTypeLabel(q.type)}
+                            </span>
+                          </>
+                        }
+                        answeredLabel={`${agg.totalAnswered} / ${responses.length} Answered`}
+                        kind={chartKind}
+                        totalAnswered={agg.totalAnswered}
+                        items={agg.optionCounts.map(([optText, data]) => ({
+                          label: optText,
+                          count: data.count,
+                          pct: agg.totalAnswered > 0 ? Math.round((data.count / agg.totalAnswered) * 100) : 0,
+                        }))}
+                        onCopied={handleChartCopied}
+                        className="lg:col-span-2"
+                      />
+                    );
+                  }
+
                   return (
                     <div
                       key={q.id}
@@ -1094,56 +1111,31 @@ export function ListingResponsesView({
                         </span>
                       </div>
 
-                      {/* Choice Breakdown */}
-                      {agg.isChoice && agg.optionCounts.length > 0 ? (
-                        <div className="space-y-3 pt-1">
-                          {agg.optionCounts.map(([optText, data]) => {
-                            const pct = agg.totalAnswered > 0 ? Math.round((data.count / agg.totalAnswered) * 100) : 0;
-                            return (
-                              <div key={optText} className="space-y-1">
-                                <div className="flex items-center justify-between text-xs font-semibold">
-                                  <span className="text-slate-800">{optText}</span>
-                                  <span className="text-slate-500 font-mono text-[11px]">
-                                    {data.count} ({pct}%)
-                                  </span>
-                                </div>
-                                <div className="w-full bg-slate-100 rounded-full h-2 overflow-hidden">
-                                  <div
-                                    className="bg-[#17458F] h-full rounded-full transition-all duration-500"
-                                    style={{ width: `${pct}%` }}
-                                  />
-                                </div>
+                      {/* Text Answers Feed */}
+                      <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
+                        {agg.records.length === 0 ? (
+                          <p className="text-xs text-slate-400 italic py-2">No responses provided.</p>
+                        ) : (
+                          agg.records.map((item, respIdx) => (
+                            <div
+                              key={respIdx}
+                              className="p-3 rounded-2xl bg-slate-50 border border-slate-200 text-xs space-y-1"
+                            >
+                              <div className="flex items-center justify-between text-[11px]">
+                                <span className="font-bold text-slate-900">
+                                  {item.respondent.userName || "Candidate"}
+                                </span>
+                                <span className="font-mono text-[10px] text-[#E78023] font-bold">
+                                  {item.respondent.btId || item.respondent.ticketCode}
+                                </span>
                               </div>
-                            );
-                          })}
-                        </div>
-                      ) : (
-                        /* Text Answers Feed */
-                        <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
-                          {agg.records.length === 0 ? (
-                            <p className="text-xs text-slate-400 italic py-2">No responses provided.</p>
-                          ) : (
-                            agg.records.map((item, respIdx) => (
-                              <div
-                                key={respIdx}
-                                className="p-3 rounded-2xl bg-slate-50 border border-slate-200 text-xs space-y-1"
-                              >
-                                <div className="flex items-center justify-between text-[11px]">
-                                  <span className="font-bold text-slate-900">
-                                    {item.respondent.userName || "Candidate"}
-                                  </span>
-                                  <span className="font-mono text-[10px] text-[#E78023] font-bold">
-                                    {item.respondent.btId || item.respondent.ticketCode}
-                                  </span>
-                                </div>
-                                <p className="text-slate-800 font-medium leading-relaxed">
-                                  {Array.isArray(item.answer) ? item.answer.join(", ") : String(item.answer)}
-                                </p>
-                              </div>
-                            ))
-                          )}
-                        </div>
-                      )}
+                              <p className="text-slate-800 font-medium leading-relaxed">
+                                {Array.isArray(item.answer) ? item.answer.join(", ") : String(item.answer)}
+                              </p>
+                            </div>
+                          ))
+                        )}
+                      </div>
                     </div>
                   );
                 })}
@@ -1925,6 +1917,14 @@ export function ListingResponsesView({
             </div>
           )}
 
+        </div>
+      )}
+
+      {/* Floating Chart Copied Toast */}
+      {chartToast && (
+        <div className="fixed bottom-5 left-5 z-50 px-4 py-3 rounded-xl bg-slate-900 text-white text-xs font-semibold shadow-xl flex items-center gap-2 animate-in fade-in slide-in-from-bottom-2 duration-200">
+          <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+          <span>{chartToast}</span>
         </div>
       )}
 

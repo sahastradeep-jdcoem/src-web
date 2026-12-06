@@ -37,6 +37,7 @@ import { Button } from "@/components/ui/Button";
 import { Badge } from "@/components/ui/Badge";
 import { cn } from "@/lib/utils";
 import { getFormSectionGroups, analyzeSectionResponses } from "@/lib/srcFormsHelper";
+import { ResponseChartCard } from "@/components/admin/forms/ResponseChartCard";
 
 export interface SrcFormsResponseRecord {
   id: string;
@@ -96,6 +97,18 @@ export function SrcFormsResponseViewer({
   // Search and Filter State
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
+  const [chartToast, setChartToast] = useState<string | null>(null);
+
+  const handleChartCopied = (res: "copied" | "downloaded" | "failed") => {
+    if (res === "copied") {
+      setChartToast("Chart copied to clipboard.");
+    } else if (res === "downloaded") {
+      setChartToast("Chart downloaded as PNG.");
+    } else {
+      setChartToast("Could not copy chart. Please try again.");
+    }
+    setTimeout(() => setChartToast(null), 2600);
+  };
 
   // Non-note, non-section, non-whatsapp fields eligible for analysis
   const activeQuestions = useMemo(() => {
@@ -523,70 +536,46 @@ export function SrcFormsResponseViewer({
           {/* Demographic Distributions */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
             {/* Department Breakdown */}
-            <div className="p-5 rounded-3xl bg-white border border-slate-200 shadow-xs space-y-3">
-              <div className="flex items-center gap-2 border-b border-slate-100 pb-3">
-                <Building2 className="w-4 h-4 text-[#17458F]" />
-                <h3 className="font-heading font-bold text-sm text-slate-900 uppercase tracking-wider">
-                  Department / Branch Breakdown
-                </h3>
-              </div>
-              <div className="space-y-2.5 pt-1">
-                {metrics.departments.length === 0 ? (
-                  <p className="text-xs text-slate-400 italic py-4 text-center">No department data recorded yet.</p>
-                ) : (
-                  metrics.departments.map(([dept, count]) => {
-                    const pct = metrics.total > 0 ? Math.round((count / metrics.total) * 100) : 0;
-                    return (
-                      <div key={dept} className="space-y-1">
-                        <div className="flex items-center justify-between text-xs font-semibold">
-                          <span className="text-slate-800">{dept}</span>
-                          <span className="text-slate-500 font-mono">{count} ({pct}%)</span>
-                        </div>
-                        <div className="w-full bg-slate-100 rounded-full h-2 overflow-hidden">
-                          <div
-                            className="bg-[#17458F] h-full rounded-full transition-all duration-500"
-                            style={{ width: `${pct}%` }}
-                          />
-                        </div>
-                      </div>
-                    );
-                  })
-                )}
-              </div>
-            </div>
+            <ResponseChartCard
+              title="Department / Branch Breakdown"
+              subtitle={`${metrics.total} ${metrics.total === 1 ? "response" : "responses"}`}
+              badges={
+                <span className="inline-flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-[#17458F] bg-blue-50 px-2 py-0.5 rounded-md border border-blue-200">
+                  <Building2 className="w-3 h-3" />
+                  <span>Demographics</span>
+                </span>
+              }
+              kind="pie"
+              totalAnswered={metrics.total}
+              emptyText="No department data recorded yet."
+              items={metrics.departments.map(([dept, count]) => ({
+                label: dept,
+                count,
+                pct: metrics.total > 0 ? Math.round((count / metrics.total) * 100) : 0,
+              }))}
+              onCopied={handleChartCopied}
+            />
 
             {/* Academic Year Breakdown */}
-            <div className="p-5 rounded-3xl bg-white border border-slate-200 shadow-xs space-y-3">
-              <div className="flex items-center gap-2 border-b border-slate-100 pb-3">
-                <GraduationCap className="w-4 h-4 text-[#E78023]" />
-                <h3 className="font-heading font-bold text-sm text-slate-900 uppercase tracking-wider">
-                  Academic Year Distribution
-                </h3>
-              </div>
-              <div className="space-y-2.5 pt-1">
-                {metrics.years.length === 0 ? (
-                  <p className="text-xs text-slate-400 italic py-4 text-center">No academic year data recorded yet.</p>
-                ) : (
-                  metrics.years.map(([year, count]) => {
-                    const pct = metrics.total > 0 ? Math.round((count / metrics.total) * 100) : 0;
-                    return (
-                      <div key={year} className="space-y-1">
-                        <div className="flex items-center justify-between text-xs font-semibold">
-                          <span className="text-slate-800">{year}</span>
-                          <span className="text-slate-500 font-mono">{count} ({pct}%)</span>
-                        </div>
-                        <div className="w-full bg-slate-100 rounded-full h-2 overflow-hidden">
-                          <div
-                            className="bg-[#E78023] h-full rounded-full transition-all duration-500"
-                            style={{ width: `${pct}%` }}
-                          />
-                        </div>
-                      </div>
-                    );
-                  })
-                )}
-              </div>
-            </div>
+            <ResponseChartCard
+              title="Academic Year Distribution"
+              subtitle={`${metrics.total} ${metrics.total === 1 ? "response" : "responses"}`}
+              badges={
+                <span className="inline-flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-[#E78023] bg-amber-50 px-2 py-0.5 rounded-md border border-amber-200">
+                  <GraduationCap className="w-3 h-3" />
+                  <span>Cohorts</span>
+                </span>
+              }
+              kind="pie"
+              totalAnswered={metrics.total}
+              emptyText="No academic year data recorded yet."
+              items={metrics.years.map(([year, count]) => ({
+                label: year,
+                count,
+                pct: metrics.total > 0 ? Math.round((count / metrics.total) * 100) : 0,
+              }))}
+              onCopied={handleChartCopied}
+            />
           </div>
 
           {/* Form Questions Statistical Cards */}
@@ -606,6 +595,43 @@ export function SrcFormsResponseViewer({
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
                 {activeQuestions.map((q, idx) => {
                   const agg = getQuestionAggregation(q);
+
+                  if (agg.isChoice) {
+                    const chartKind =
+                      q.type === "linear_scale"
+                        ? "column"
+                        : q.type === "checkboxes"
+                        ? "bar"
+                        : "pie";
+                    return (
+                      <ResponseChartCard
+                        key={q.id}
+                        title={q.question}
+                        description={q.description}
+                        subtitle={`${agg.totalAnswered} ${agg.totalAnswered === 1 ? "response" : "responses"}`}
+                        badges={
+                          <>
+                            <span className="text-[10px] font-mono font-bold text-[#E78023] bg-amber-50 px-2 py-0.5 rounded-md border border-amber-200">
+                              Q{idx + 1}
+                            </span>
+                            <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 bg-slate-100 px-2 py-0.5 rounded-md">
+                              {q.type.replace("_", " ")}
+                            </span>
+                          </>
+                        }
+                        answeredLabel={`${agg.totalAnswered}/${responses.length} Answered`}
+                        kind={chartKind}
+                        totalAnswered={agg.totalAnswered}
+                        items={agg.optionCounts.map(([opt, data]) => ({
+                          label: opt,
+                          count: data.count,
+                          pct: agg.totalAnswered > 0 ? Math.round((data.count / agg.totalAnswered) * 100) : 0,
+                        }))}
+                        onCopied={handleChartCopied}
+                      />
+                    );
+                  }
+
                   return (
                     <div
                       key={q.id}
@@ -633,54 +659,27 @@ export function SrcFormsResponseViewer({
                         </span>
                       </div>
 
-                      {/* Distribution Bars for Choice Types */}
-                      {agg.isChoice ? (
-                        <div className="space-y-2.5">
-                          {agg.optionCounts.length === 0 ? (
-                            <p className="text-xs text-slate-400 italic">No responses recorded yet.</p>
-                          ) : (
-                            agg.optionCounts.map(([opt, data]) => {
-                              const pct = agg.totalAnswered > 0 ? Math.round((data.count / agg.totalAnswered) * 100) : 0;
-                              return (
-                                <div key={opt} className="space-y-1">
-                                  <div className="flex items-center justify-between text-xs font-semibold">
-                                    <span className="text-slate-800">{opt}</span>
-                                    <span className="text-slate-500 font-mono">{data.count} ({pct}%)</span>
-                                  </div>
-                                  <div className="w-full bg-slate-100 rounded-full h-2 overflow-hidden">
-                                    <div
-                                      className="bg-[#17458F] h-full rounded-full transition-all duration-500"
-                                      style={{ width: `${pct}%` }}
-                                    />
-                                  </div>
-                                </div>
-                              );
-                            })
-                          )}
-                        </div>
-                      ) : (
-                        /* Text Answers Feed */
-                        <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
-                          {agg.textAnswers.length === 0 ? (
-                            <p className="text-xs text-slate-400 italic">No written responses recorded yet.</p>
-                          ) : (
-                            agg.textAnswers.map((item, tIdx) => (
-                              <div
-                                key={tIdx}
-                                className="p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs space-y-1"
-                              >
-                                <p className="font-medium text-slate-900 leading-relaxed break-words">
-                                  "{item.answer}"
-                                </p>
-                                <div className="flex items-center justify-between text-[10px] text-slate-500 pt-1">
-                                  <span>{item.respondent.userName || "Anonymous"}</span>
-                                  <span>{new Date(item.respondent.submittedAt).toLocaleDateString("en-IN")}</span>
-                                </div>
+                      {/* Text Answers Feed */}
+                      <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
+                        {agg.textAnswers.length === 0 ? (
+                          <p className="text-xs text-slate-400 italic">No written responses recorded yet.</p>
+                        ) : (
+                          agg.textAnswers.map((item, tIdx) => (
+                            <div
+                              key={tIdx}
+                              className="p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs space-y-1"
+                            >
+                              <p className="font-medium text-slate-900 leading-relaxed break-words">
+                                "{item.answer}"
+                              </p>
+                              <div className="flex items-center justify-between text-[10px] text-slate-500 pt-1">
+                                <span>{item.respondent.userName || "Anonymous"}</span>
+                                <span>{new Date(item.respondent.submittedAt).toLocaleDateString("en-IN")}</span>
                               </div>
-                            ))
-                          )}
-                        </div>
-                      )}
+                            </div>
+                          ))
+                        )}
+                      </div>
                     </div>
                   );
                 })}
@@ -1251,6 +1250,14 @@ export function SrcFormsResponseViewer({
               </table>
             </div>
           </div>
+        </div>
+      )}
+
+      {/* Floating Chart Copied Toast */}
+      {chartToast && (
+        <div className="fixed bottom-5 left-5 z-50 px-4 py-3 rounded-xl bg-slate-900 text-white text-xs font-semibold shadow-xl flex items-center gap-2 animate-in fade-in slide-in-from-bottom-2 duration-200">
+          <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+          <span>{chartToast}</span>
         </div>
       )}
     </div>
