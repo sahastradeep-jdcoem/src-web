@@ -56,17 +56,19 @@ For detailed standards and implementation examples, refer to [DEVELOPMENT_RULES.
     - Cloud writes (`saveSiteContentToFirestore`, `saveUserProfileToFirestore`, `saveRegisteredUser`) are strictly permitted **ONLY** in response to explicit, intentional user interactions (submitting a form, saving a profile edit, admin roster saves).
     - Resolving local badges or roles on client devices must never push computed client-side state back to the database. Firestore user profiles are authoritative.
 
-11. **Real-Time Dual-Subscription on All Admin & Hub Surfaces**:
-    - Every admin console (`/admin/listings`, `/admin/registrations`, `/admin/events`, `/admin/team`, etc.) and student tracking surface (`/dashboard`, `/hub`) must implement both:
-      1. Immediate asynchronous fetch (`sync*FromFirestore()`) on mount.
-      2. Active real-time document or collection listeners (`subscribeTo*()`).
+11. **Real-Time Single-Listener Subscription on All Admin & Hub Surfaces**:
+    - Every admin console (`/admin/listings`, `/admin/registrations`, `/admin/events`, `/admin/team`, etc.) and student tracking surface (`/dashboard`, `/hub`) must:
+      1. Hydrate synchronously from `localStorage` (`getStored*()`) for 0ms initial render.
+      2. Attach a single multiplexed real-time listener (`subscribeTo*()`), which already delivers the initial cloud snapshot and live updates.
+    - **Never** call `sync*FromFirestore()` or `getAll*FromFirestore()` on mount when `subscribeTo*()` is already attached on the same surface (prevents 2× cold-load reads).
+    - Standalone `sync*FromFirestore()` calls must enforce the 60s session freshness guard (`isSessionSyncFresh` / `markSessionSynced` in `dataSyncEngine.ts`).
     - Submissions, votes, or modifications made on any device must reflect across all active admin and student screens with zero latency without requiring a page refresh.
 
 12. **Dual-Device Usability Invariant (Mobile & Laptop/PC)**:
     - Every feature, dialog, flow, and page must operate reliably and efficiently on both mobile smartphones (360px–420px) and laptop/PC screens (1024px–1920px).
     - **Preserve Desktop Baseline**: Treat the approved desktop visual design, theme, and layout structure as authoritative. Do not redesign desktop surfaces unless resolving explicit functional bugs, alignment glitches, or container overflow issues.
     - **Permitted Mobile Adaptations**: Always adapt cramped mobile elements into full-width stacked touch buttons, responsive single-column layouts, and mobile sticky action bars to ensure friction-free usability on public student/visitor pages.
-    - **Admin Console Desktop Exclusivity**: The Admin Console (`/admin/*`) is strictly for desktop workstations (enforced via a 'Desktop Required' barrier on phones). Never make mobile adaptations or changes to admin console pages.
+    - **Desktop vs. Mobile Admin Console**: Desktop `/admin/*` pages remain strictly for desktop workstations, while `/admin/mobile/*` is the dedicated mobile operations console powered by `MobileAdminContext`. Mobile Admin Home (`/admin/mobile`) must use `getCountFromServer` + bounded `limit()` queries and **lazy-load** full collection listeners only when navigating to `/registrations`, `/payments`, `/events`, or `/inquiries`.
     - **Standards**: Zero horizontal overflow (`overflow-x: hidden`), minimum 44x44px touch targets on buttons/triggers, viewport-safe scrollable modals, and 16px minimum font size on mobile inputs to prevent iOS Safari auto-zooming.
 
 13. **1 Event = 1 Document Invariant (Strict Document Isolation in Present & Future)**:
@@ -74,3 +76,10 @@ For detailed standards and implementation examples, refer to [DEVELOPMENT_RULES.
     - **Never consolidate or aggregate events into a single array document** as the primary datastore.
     - Each event document maintains its own dedicated 1MB quota headroom, independent CRUD operations, sub-second delta writes, and zero cross-event write collisions.
     - All queries, subscriptions (`subscribeToEventsFromFirestore`), single-item lookups (`getEventFromFirestore`), collection fetches (`getAllEventsFromFirestore`), and mutations (`saveEventToFirestore`, `deleteEventFromFirestore`) must target individual documents in `/events/{eventId}`.
+
+14. **Firestore Read/Write Quota & Query Discipline (50K Reads / 20K Writes Daily Guardrail)**:
+    - **Use `getCountFromServer` for Counts & Capacity**: Never use `getDocs` or `onSnapshot` over full collections just to compute `.length`, dashboard KPIs, or `maxRegistrations` caps. Always use `getCountFromServer` (and server-cached routes like `/api/events/capacity`).
+    - **No Unbounded Public Collection Scans**: Public routes (`/events/*`, `/verify`, `/hub`, `/dashboard`) must never call `getAllRegistrationsFromFirestore()` or `getAllUsersFromFirestore()`. Always scope queries with `where(...)` + `limit(...)` or `getCountFromServer`.
+    - **Primitive `useEffect` Dependencies for Listeners**: Never pass full object references (such as `user`) into `useEffect` dependency arrays that attach Firestore listeners; always key on stable primitive fields (`user?.uid`, `user?.email`, `user?.btId`) to prevent multi-mount listener storms.
+    - **No Tab-Switch Recovery Storms**: `visibilitychange` handlers must never broadcast global listener-recovery events (`src_session_recovered`) on brief tab switches; restrict recovery to `online` events or extended backgrounding (`>= 5 min`).
+    - **Deduplicate Batch & Ledger Writes**: Deduplicate shared metadata writes (e.g., event logos in certificate batches) once per unique entity, and avoid redundant intermediate status writes where a single atomic write suffices.
