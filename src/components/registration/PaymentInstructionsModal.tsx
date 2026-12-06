@@ -1,6 +1,7 @@
 "use client";
 
 import React from "react";
+import Image from "next/image";
 import { 
   ShieldCheck, 
   AlertTriangle, 
@@ -50,8 +51,14 @@ export function PaymentInstructionsModal({
         <div className="bg-gradient-to-r from-[#1A56DB] via-[#2065D6] to-[#2563EB] text-white p-4 shadow-sm shrink-0">
           <div className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-2.5 min-w-0">
-              <div className="w-8 h-8 rounded-xl bg-white/20 border border-white/25 flex items-center justify-center font-black text-xs text-white shrink-0 shadow-inner">
-                S
+              <div className="relative w-8 h-8 rounded-xl bg-white border border-white/30 flex items-center justify-center shrink-0 shadow-sm overflow-hidden">
+                <Image
+                  src="/assets/SRC Logo.png"
+                  alt="SRC JDCOEM Logo"
+                  fill
+                  className="object-contain p-0.5"
+                  unoptimized
+                />
               </div>
               <div className="min-w-0">
                 <h3 className="font-heading font-black text-sm text-white uppercase tracking-wide truncate">
@@ -187,8 +194,14 @@ export function PaymentInstructionsModal({
           {/* Top Brand & Event Info */}
           <div className="space-y-3">
             <div className="flex items-center gap-2.5">
-              <div className="w-9 h-9 rounded-xl bg-white/20 border border-white/30 backdrop-blur-md flex items-center justify-center font-black text-base text-white shadow-inner shrink-0">
-                S
+              <div className="relative w-9 h-9 rounded-xl bg-white border border-white/30 flex items-center justify-center shadow-sm shrink-0 overflow-hidden">
+                <Image
+                  src="/assets/SRC Logo.png"
+                  alt="SRC JDCOEM Logo"
+                  fill
+                  className="object-contain p-1"
+                  unoptimized
+                />
               </div>
               <div className="min-w-0">
                 <div className="font-heading font-black text-sm text-white tracking-wide uppercase truncate">
