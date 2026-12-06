@@ -234,12 +234,12 @@ export function PaytmCheckoutModal({
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2.5 min-w-0">
               {/* SRC JDCOEM Logo Crest */}
-              <div className="relative w-8 h-8 rounded-lg bg-white border border-white/30 flex items-center justify-center shrink-0 shadow-sm overflow-hidden">
+              <div className="relative w-9 h-9 flex items-center justify-center shrink-0">
                 <Image
                   src="/assets/SRC Logo.png"
                   alt="SRC JDCOEM Logo"
                   fill
-                  className="object-contain p-0.5"
+                  className="object-contain"
                   unoptimized
                 />
               </div>
@@ -461,12 +461,12 @@ export function PaytmCheckoutModal({
           {/* Top Merchant Identity & Price */}
           <div className="space-y-3">
             <div className="flex items-center gap-2.5">
-              <div className="relative w-9 h-9 rounded-xl bg-white border border-white/30 flex items-center justify-center shadow-sm shrink-0 overflow-hidden">
+              <div className="relative w-11 h-11 flex items-center justify-center shrink-0">
                 <Image
                   src="/assets/SRC Logo.png"
                   alt="SRC JDCOEM Logo"
                   fill
-                  className="object-contain p-1"
+                  className="object-contain"
                   unoptimized
                 />
               </div>
