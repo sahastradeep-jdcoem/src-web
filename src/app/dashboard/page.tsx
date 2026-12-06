@@ -2877,15 +2877,14 @@ export default function StudentDashboardPage() {
 
                           {/* Quick Pass Actions */}
                           <div className="flex flex-wrap items-center gap-2 shrink-0 pt-2 sm:pt-0 border-t sm:border-t-0 border-slate-100">
-                            <Button
+                            <button
+                              type="button"
                               onClick={() => setSelectedTicket(pass)}
-                              variant="primary"
-                              size="sm"
-                              className="font-bold text-xs gap-1.5 shadow-sm shadow-[#E78023]/20 cursor-pointer flex-1 sm:flex-initial"
+                              className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#E78023] hover:bg-[#D26E17] active:scale-[0.98] text-white font-bold text-xs shadow-xs shadow-[#E78023]/20 transition-all cursor-pointer flex-1 sm:flex-initial"
                             >
-                              <QrCode className="w-3.5 h-3.5" />
-                              <span>View Pass</span>
-                            </Button>
+                              <QrCode className="w-3.5 h-3.5 shrink-0" />
+                              <span>PASS</span>
+                            </button>
 
                             {groupUrl && (
                               <a
