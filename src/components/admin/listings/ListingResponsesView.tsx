@@ -96,7 +96,7 @@ export function ListingResponsesView({
 
   // Questions for Question-by-Question tab
   const availableQuestions = useMemo(() => {
-    const list: { id: string; title: string; type: string; options?: string[]; scaleMin?: number; scaleMax?: number; isStandard?: boolean }[] = [
+    const list: { id: string; title: string; type: string; options?: string[]; scaleMin?: number; scaleMax?: number; scaleMinLabel?: string; scaleMaxLabel?: string; isStandard?: boolean }[] = [
       { id: "userDepartment", title: "Department / Branch", type: "dropdown", isStandard: true },
       { id: "userYear", title: "Academic Year", type: "dropdown", isStandard: true },
     ];
@@ -115,6 +115,8 @@ export function ListingResponsesView({
             options: q.options || [],
             scaleMin: q.scaleMin,
             scaleMax: q.scaleMax,
+            scaleMinLabel: q.scaleMinLabel,
+            scaleMaxLabel: q.scaleMaxLabel,
             isStandard: false,
           });
         }
@@ -1076,6 +1078,8 @@ export function ListingResponsesView({
                         answeredLabel={`${agg.totalAnswered} / ${responses.length} Answered`}
                         kind={chartKind}
                         totalAnswered={agg.totalAnswered}
+                        scaleMinLabel={q.scaleMinLabel}
+                        scaleMaxLabel={q.scaleMaxLabel}
                         items={agg.optionCounts.map(([optText, data]) => ({
                           label: optText,
                           count: data.count,

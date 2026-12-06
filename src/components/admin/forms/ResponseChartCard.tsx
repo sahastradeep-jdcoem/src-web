@@ -18,6 +18,8 @@ export interface ResponseChartCardProps {
   kind: "pie" | "column" | "bar";
   items: ChartDataItem[];
   totalAnswered: number;
+  scaleMinLabel?: string;
+  scaleMaxLabel?: string;
   emptyText?: string;
   onCopied?: (result: "copied" | "downloaded" | "failed") => void;
   className?: string;
@@ -32,6 +34,8 @@ export function ResponseChartCard({
   kind,
   items,
   totalAnswered,
+  scaleMinLabel,
+  scaleMaxLabel,
   emptyText = "No responses recorded yet.",
   onCopied,
   className,
@@ -50,6 +54,8 @@ export function ResponseChartCard({
       kind,
       items,
       totalAnswered,
+      scaleMinLabel,
+      scaleMaxLabel,
     });
     if (result === "copied" || result === "downloaded") {
       setCopyState("copied");
@@ -237,13 +243,23 @@ export function ResponseChartCard({
         </div>
 
         {/* X-Axis Scale Labels */}
-        <div className="flex items-center gap-2 sm:gap-3 px-2">
-          {items.map((item) => (
+        <div className="flex items-start gap-2 sm:gap-3 px-2">
+          {items.map((item, idx) => (
             <div
               key={item.label}
-              className="flex-1 text-center text-xs font-bold text-slate-700"
+              className="flex-1 text-center space-y-0.5"
             >
-              {item.label}
+              <div className="text-xs font-bold text-slate-700">{item.label}</div>
+              {idx === 0 && scaleMinLabel && (
+                <div className="text-[11px] font-medium text-slate-500 leading-tight break-words">
+                  {scaleMinLabel}
+                </div>
+              )}
+              {idx === items.length - 1 && scaleMaxLabel && (
+                <div className="text-[11px] font-medium text-slate-500 leading-tight break-words">
+                  {scaleMaxLabel}
+                </div>
+              )}
             </div>
           ))}
         </div>

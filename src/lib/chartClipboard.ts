@@ -11,6 +11,8 @@ export interface ChartRenderOptions {
   kind: "pie" | "column" | "bar";
   items: ChartDataItem[];
   totalAnswered: number;
+  scaleMinLabel?: string;
+  scaleMaxLabel?: string;
 }
 
 export const CHART_PALETTE = [
@@ -77,7 +79,7 @@ function drawRoundedRect(
 }
 
 export async function renderChartToPngBlob(options: ChartRenderOptions): Promise<Blob> {
-  const { title, subtitle, kind, items, totalAnswered } = options;
+  const { title, subtitle, kind, items, totalAnswered, scaleMinLabel, scaleMaxLabel } = options;
   const scale = 2; // 2x Retina DPI for crisp pasting in Word / Docs / PPT
   const width = 900;
 
@@ -99,7 +101,7 @@ export async function renderChartToPngBlob(options: ChartRenderOptions): Promise
     const legendRows = Math.max(items.length, 1);
     bodyHeight = Math.max(250, legendRows * 26 + 24);
   } else if (kind === "column") {
-    bodyHeight = 270;
+    bodyHeight = scaleMinLabel || scaleMaxLabel ? 292 : 270;
   } else if (kind === "bar") {
     bodyHeight = Math.max(200, items.length * 42 + 24);
   }
@@ -227,7 +229,8 @@ export async function renderChartToPngBlob(options: ChartRenderOptions): Promise
     const chartLeft = padX + 44;
     const chartRight = width - padX - 16;
     const chartTop = bodyTop + 26;
-    const chartBottom = bodyTop + bodyHeight - 36;
+    const hasEndpointLabels = Boolean(scaleMinLabel || scaleMaxLabel);
+    const chartBottom = bodyTop + bodyHeight - (hasEndpointLabels ? 58 : 36);
     const chartW = chartRight - chartLeft;
     const chartH = chartBottom - chartTop;
 
@@ -285,6 +288,17 @@ export async function renderChartToPngBlob(options: ChartRenderOptions): Promise
       ctx.font = "600 12px -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif";
       ctx.textBaseline = "top";
       ctx.fillText(item.label, bx + barW / 2, chartBottom + 10);
+
+      // Optional endpoint labels below first & last scale numbers
+      if (idx === 0 && scaleMinLabel) {
+        ctx.fillStyle = "#64748B";
+        ctx.font = "500 11px -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif";
+        ctx.fillText(scaleMinLabel, bx + barW / 2, chartBottom + 29);
+      } else if (idx === items.length - 1 && scaleMaxLabel) {
+        ctx.fillStyle = "#64748B";
+        ctx.font = "500 11px -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif";
+        ctx.fillText(scaleMaxLabel, bx + barW / 2, chartBottom + 29);
+      }
     });
   } else if (kind === "bar") {
     const labelColW = 240;

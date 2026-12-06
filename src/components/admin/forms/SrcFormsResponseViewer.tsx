@@ -622,6 +622,8 @@ export function SrcFormsResponseViewer({
                         answeredLabel={`${agg.totalAnswered}/${responses.length} Answered`}
                         kind={chartKind}
                         totalAnswered={agg.totalAnswered}
+                        scaleMinLabel={q.scaleMinLabel}
+                        scaleMaxLabel={q.scaleMaxLabel}
                         items={agg.optionCounts.map(([opt, data]) => ({
                           label: opt,
                           count: data.count,
