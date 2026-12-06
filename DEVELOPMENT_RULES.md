@@ -44,8 +44,10 @@
        1. **Instant Local Cache Write (0ms)**: Write immediately to `localStorage` and dispatch `window.dispatchEvent` so all local components and open browser tabs update with zero perceived latency.
        2. **Instant Direct Cloud Write (Firestore)**: Simultaneously execute a direct non-blocking write to Firebase Cloud Firestore via `saveSiteContentToFirestore(collection, sanitized)`.
        3. **Atomic Resilience & Retry Queue**: In the same operation, enqueue the sanitized payload into the persistent `enqueueCloudWrite` queue so that if the user's connection drops or fluctuates, writes are guaranteed to be retried automatically with zero data loss.
-   - **Real-Time Multi-Device Reflection**:
-     - Stores must implement real-time Firestore document listeners (`subscribeToSiteContent`) so that cloud changes made on one device or tab immediately reflect across all active sessions without requiring a manual page refresh.
+   - **Real-Time Multi-Device Reflection (Single Multiplexed Listener)**:
+     - Stores must hydrate synchronously from `localStorage` (`getStored*()`) for 0ms initial render and attach a **single** multiplexed Firestore listener (`subscribeToSiteContent` / `subscribeTo*`) so cloud changes reflect immediately across all active sessions.
+     - **Never** call `sync*FromFirestore()` or `getAll*FromFirestore()` on mount when `subscribeTo*()` is already attached on the same surface (prevents 2× cold-load reads).
+     - Standalone `sync*FromFirestore()` calls must enforce the 60s session freshness guard (`isSessionSyncFresh` / `markSessionSynced` in `dataSyncEngine.ts`).
 
 4. **Data Integrity & Field Preservation**:
    - When updating an object in a store or admin form, **never drop optional fields**.
@@ -145,7 +147,8 @@
    - Every commit must follow Conventional Commits format:
      - `feat(...)`: New user-facing capabilities
      - `fix(...)`: Bug fixes and reliability repairs
-     - `refactor(...)`: Performance and architectural hardening
+     - `perf(...)`: Firestore quota, caching, and performance optimizations
+     - `refactor(...)`: Architectural hardening and cleanup
      - `docs(...)`: Documentation and rule updates
    - Never leave uncommitted or unstaged changes after concluding a development task.
 
@@ -174,7 +177,7 @@
 1. **PC & Laptop Baseline Preservation Policy**:
    - The established desktop visual design, theme, color palette, navigation hierarchy, and layout structure are approved baselines. Do NOT overhaul or redesign the desktop experience.
    - However, resolve any functional bugs, alignment glitches, cut-offs, or keyboard interaction flaws discovered on PC/laptops.
-   - **Admin Console Desktop Exclusivity**: The Admin Console (`/admin/*`) is strictly reserved for desktop PC/Mac workstations (enforced via a 'Desktop Required' barrier on mobile viewports). Never make mobile layout adaptations to admin console pages.
+   - **Desktop vs. Mobile Admin Console**: Desktop `/admin/*` pages remain strictly reserved for desktop PC/Mac workstations. `/admin/mobile/*` is the dedicated mobile operations console powered by `MobileAdminContext`; Mobile Admin Home (`/admin/mobile`) must use `getCountFromServer` + bounded `limit()` queries and **lazy-load** full collection listeners only when navigating to `/registrations`, `/payments`, `/events`, or `/inquiries`.
 
 2. **Mobile Layout Adaptation Authority**:
    - Selective adaptations of mobile layout components (360px–420px) are authoritatively permitted and encouraged wherever desktop arrangements feel forced, cramped, or awkward on smartphones.
@@ -183,7 +186,7 @@
    - **Mobile-Adaptive Data Cards**: Multi-column data layouts and forms must stack vertically with zero horizontal clipping.
 
 3. **Core Responsive & Accessibility Standards**:
-   - **Zero Horizontal Overflow**: Every page, dialog, and modal must fit within `100vw` without unwanted horizontal scroll or layout bleed (`overflow-x: hidden`).
+   - **Zero Horizontal Overflow**: Every page, dialog, and modal must fit within `100vw` without unwanted horizontal scroll or layout bleed (`overflow-x: clip` / `overflow-x-clip` — never `overflow-x: hidden` on ancestors of `sticky` elements).
    - **44x44px Minimum Touch Targets**: All buttons, triggers, hamburger icons, close buttons, and tab selectors must provide a minimum touch target area of `44x44px` with adequate adjacent spacing (minimum 8px gap).
    - **16px Input Font Size Rule**: All form inputs, textareas, and `<select>` controls must maintain at least `16px` font size on screens `<= 767px` to prevent iOS Safari from automatically zooming the viewport upon focus.
    - **Viewport-Safe Modals & Navigation Drawers**: All modals must enforce `max-h-[90vh]` or `max-h-[92vh]` with smooth `overflow-y-auto` scrolling. Mobile navigation drawers must feature backdrop tap-to-dismiss and body scroll locking while open.
@@ -207,3 +210,28 @@
    - **Single Event Lookup**: `getEventFromFirestore(idOrSlug)` directly inspects `doc(db, "events", docId)` or queries by slug.
    - **Real-Time Updates**: `subscribeToEventsFromFirestore(callback)` sets up an `onSnapshot` listener on `collection(db, "events")`.
    - **Server-Side Routes** (e.g. payment initiation, sitemap): Always query individual documents or the `events` collection via `getAllEventsFromFirestore()` or `getEventFromFirestore()`.
+
+---
+
+## 10. Firestore Read/Write Quota & Query Discipline (50K Reads / 20K Writes)
+
+1. **Aggregation Counts (`getCountFromServer`)**:
+   - Never use `getDocs` or `onSnapshot` over full collections just to compute `.length`, dashboard KPIs, or `maxRegistrations` caps.
+   - Always use `getCountFromServer` (and server-cached routes like `/api/events/capacity` via `serverDb.ts`).
+
+2. **Scoped Public Queries & Explicit `limit()`**:
+   - Public routes (`/events/*`, `/verify`, `/hub`, `/dashboard`) must never call `getAllRegistrationsFromFirestore()` or `getAllUsersFromFirestore()`.
+   - Always scope queries with `where(...)` + `limit(...)` or `getCountFromServer`, and include explicit `limit(...)` on all fallback/lookup queries.
+
+3. **Stable Primitive `useEffect` Dependencies**:
+   - Never pass full object references (such as `user`) into `useEffect` dependency arrays that attach Firestore listeners.
+   - Always key on stable primitive fields (`user?.uid`, `user?.email`, `user?.btId`) to prevent multi-mount listener storms.
+
+4. **No Tab-Switch Recovery Storms**:
+   - `visibilitychange` handlers must never broadcast global listener-recovery events (`src_session_recovered`) on brief tab switches; restrict recovery to `online` events or extended backgrounding (`>= 5 min`).
+
+5. **Deduplicate Batch & Ledger Writes**:
+   - Deduplicate shared metadata writes (e.g., event club logos in certificate batches) once per unique entity, and avoid redundant intermediate status writes where a single atomic write suffices.
+
+6. **Dev-Only Operation Instrumentation**:
+   - Operation tracking (`devMetrics.ts` / `trackFirestoreOp`) must remain strictly gated to `NODE_ENV === "development"`, log zero PII, and never trigger additional Firebase operations.
