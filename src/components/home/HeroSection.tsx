@@ -69,7 +69,7 @@ export default function HeroSection() {
 
   return (
     <section
-      className="relative w-full h-[calc(100vh-4rem)] min-h-[680px] max-h-[1080px] flex flex-col items-center justify-between overflow-hidden bg-[#F4F1E8] select-none"
+      className="relative w-full h-[calc(100dvh-4rem)] min-h-[540px] sm:min-h-[640px] max-h-[1080px] flex flex-col items-center justify-between overflow-hidden bg-[#F4F1E8] select-none"
     >
       {/* 1. LAYER 0: CRISP STATIC FULL-SCALE BACKGROUND IMAGE */}
       <div 
@@ -133,7 +133,7 @@ export default function HeroSection() {
       </div>
 
       {/* Top Spacer */}
-      <div className="h-6 sm:h-10" />
+      <div className="h-2 sm:h-10" />
 
       {/* 3. LAYER 2: CENTERPIECE — 3D LOGO REVEAL LOOP VIDEO (WITH 0.5s DISSOLVE TRANSITION) */}
       <div 
@@ -148,7 +148,7 @@ export default function HeroSection() {
         />
 
         {/* 3D Animated Logo Reveal Video Container */}
-        <div className="relative w-64 h-64 sm:w-80 sm:h-80 md:w-[380px] md:h-[380px] lg:w-[430px] lg:h-[430px] flex items-center justify-center overflow-hidden mix-blend-multiply">
+        <div className="relative w-52 h-52 sm:w-80 sm:h-80 md:w-[380px] md:h-[380px] lg:w-[430px] lg:h-[430px] flex items-center justify-center overflow-hidden mix-blend-multiply">
           {/* Instant static frame displayed while video buffers / for reduced motion */}
           <div className={cn("absolute inset-0 transition-opacity duration-700", isVideoLoaded ? "opacity-0 pointer-events-none" : "opacity-100")}>
             <Image
@@ -211,7 +211,7 @@ export default function HeroSection() {
           <div className="pt-3 sm:pt-4 flex flex-wrap items-center justify-center gap-3">
             <Link
               href="/events"
-              className="inline-flex items-center gap-2 px-6 py-2.5 rounded-full bg-[#E78023] hover:bg-[#D26E17] text-white text-xs font-semibold uppercase tracking-wider transition-all duration-200 shadow-md shadow-[#E78023]/25 group font-sans cursor-pointer"
+              className="inline-flex items-center justify-center gap-2 px-6 py-2.5 min-h-[44px] rounded-full bg-[#E78023] hover:bg-[#D26E17] text-white text-xs font-semibold uppercase tracking-wider transition-all duration-200 shadow-md shadow-[#E78023]/25 group font-sans cursor-pointer"
             >
               <span>Explore Events</span>
               <ArrowRight className="w-3.5 h-3.5 transition-transform duration-200 group-hover:translate-x-0.5" />
@@ -219,7 +219,7 @@ export default function HeroSection() {
 
             <Link
               href="/clubs"
-              className="inline-flex items-center gap-2 px-6 py-2.5 rounded-full bg-white/80 hover:bg-white text-[#17458F] border border-slate-300 text-xs font-semibold uppercase tracking-wider transition-all duration-200 shadow-xs backdrop-blur-sm font-sans cursor-pointer"
+              className="inline-flex items-center justify-center gap-2 px-6 py-2.5 min-h-[44px] rounded-full bg-white/80 hover:bg-white text-[#17458F] border border-slate-300 text-xs font-semibold uppercase tracking-wider transition-all duration-200 shadow-xs backdrop-blur-sm font-sans cursor-pointer"
             >
               <span>Chartered Clubs</span>
             </Link>

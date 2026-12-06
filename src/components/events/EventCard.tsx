@@ -291,7 +291,7 @@ export function EventCard({ event, featuredLayout = false }: EventCardProps) {
           onClick={handleShare}
           aria-label="Share event"
           title="Share event link"
-          className="absolute top-3 right-3 p-2 rounded-full bg-black/50 hover:bg-black/70 backdrop-blur-md text-white border border-white/25 transition-all shadow-md cursor-pointer hover:scale-110 active:scale-95 z-10 flex items-center justify-center"
+          className="absolute top-3 right-3 w-10 h-10 sm:w-9 sm:h-9 rounded-full bg-black/50 hover:bg-black/70 backdrop-blur-md text-white border border-white/25 transition-all shadow-md cursor-pointer hover:scale-110 active:scale-95 z-10 flex items-center justify-center"
         >
           {copied ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Share2 className="w-3.5 h-3.5 text-white" />}
         </button>
@@ -362,7 +362,7 @@ export function EventCard({ event, featuredLayout = false }: EventCardProps) {
         <div className="pt-2 flex items-center gap-2">
           <Link
             href={`/events/${event.slug}`}
-            className="flex-1 py-2.5 px-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-[#17458F] text-xs font-sans font-semibold uppercase tracking-wider text-center transition-colors cursor-pointer"
+            className="flex-1 py-2.5 px-3 min-h-[44px] flex items-center justify-center rounded-xl bg-slate-100 hover:bg-slate-200 text-[#17458F] text-xs font-sans font-semibold uppercase tracking-wider text-center transition-colors cursor-pointer"
           >
             Details
           </Link>

@@ -72,8 +72,8 @@ export default function ArchivePage() {
   }, [tenures, selectedTenureId]);
 
   return (
-    <div className="min-h-screen bg-[#F8FAFC] text-[#0F172A] py-12 px-4 sm:px-6 lg:px-8 space-y-16 font-sans">
-      <div className="max-w-7xl mx-auto space-y-12">
+    <div className="min-h-screen bg-[#F8FAFC] text-[#0F172A] py-6 sm:py-12 px-4 sm:px-6 lg:px-8 space-y-10 sm:space-y-16 font-sans">
+      <div className="max-w-7xl mx-auto space-y-8 sm:space-y-12">
         
         {/* Page Header */}
         <div className="space-y-4 max-w-3xl">
@@ -89,9 +89,9 @@ export default function ArchivePage() {
         </div>
 
         {/* Tenure Session Selector Bar */}
-        <div className="p-4 sm:p-6 rounded-3xl bg-white border border-slate-200 flex flex-wrap items-center justify-between gap-4 shadow-sm">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-xs font-bold uppercase tracking-wider text-slate-500 mr-2 flex items-center gap-1.5 font-sans">
+        <div className="p-3 sm:p-6 rounded-3xl bg-white border border-slate-200 flex flex-col sm:flex-row sm:flex-wrap sm:items-center justify-between gap-3 sm:gap-4 shadow-sm">
+          <div className="flex items-center gap-2 overflow-x-auto no-scrollbar sm:flex-wrap pb-0.5 sm:pb-0">
+            <span className="text-xs font-bold uppercase tracking-wider text-slate-500 mr-1 sm:mr-2 flex items-center gap-1.5 font-sans shrink-0">
               <History className="w-3.5 h-3.5 text-[#E78023]" />
               <span>Council Tenure:</span>
             </span>
@@ -99,7 +99,7 @@ export default function ArchivePage() {
             <button
               onClick={() => setSelectedTenureId("ALL")}
               className={cn(
-                "px-4 py-1.5 rounded-full text-xs font-bold uppercase tracking-wider transition-all cursor-pointer",
+                "px-4 py-2 sm:py-1.5 min-h-[40px] sm:min-h-0 rounded-full text-xs font-bold uppercase tracking-wider transition-all cursor-pointer shrink-0 whitespace-nowrap",
                 selectedTenureId === "ALL"
                   ? "bg-[#17458F] text-white shadow-xs"
                   : "bg-slate-100 hover:bg-slate-200 text-slate-700"
@@ -113,7 +113,7 @@ export default function ArchivePage() {
                 key={t.id}
                 onClick={() => setSelectedTenureId(t.id)}
                 className={cn(
-                  "px-4 py-1.5 rounded-full text-xs font-bold uppercase tracking-wider transition-all cursor-pointer flex items-center gap-1.5",
+                  "px-4 py-2 sm:py-1.5 min-h-[40px] sm:min-h-0 rounded-full text-xs font-bold uppercase tracking-wider transition-all cursor-pointer flex items-center gap-1.5 shrink-0 whitespace-nowrap",
                   selectedTenureId === t.id
                     ? "bg-[#E78023] text-white shadow-xs"
                     : "bg-slate-100 hover:bg-slate-200 text-slate-700"

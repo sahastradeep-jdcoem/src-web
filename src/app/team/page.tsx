@@ -275,8 +275,8 @@ export default function TeamPage() {
   }, [clubs]);
 
   return (
-    <div className="min-h-screen bg-[#F8FAFC] text-[#0F172A] py-12 px-4 sm:px-6 lg:px-8 space-y-20">
-      <div className="max-w-7xl mx-auto space-y-20">
+    <div className="min-h-screen bg-[#F8FAFC] text-[#0F172A] py-6 sm:py-12 px-4 sm:px-6 lg:px-8 space-y-12 sm:space-y-20">
+      <div className="max-w-7xl mx-auto space-y-12 sm:space-y-20">
         
         {/* Page Header */}
         <div className="space-y-4 max-w-3xl">

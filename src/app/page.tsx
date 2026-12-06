@@ -65,9 +65,9 @@ export default function HomePage() {
       <HomeClubsSection />
 
       {/* 6. PRARAMBH INCEPTION SPOTLIGHT — Sora Bold Section Heading */}
-      <section className="py-20 px-4 sm:px-6 lg:px-8 bg-[#F8FAFC]">
+      <section className="py-12 sm:py-20 px-4 sm:px-6 lg:px-8 bg-[#F8FAFC]">
         <div className="max-w-7xl mx-auto">
-          <div className="rounded-3xl bg-white border border-slate-200 p-8 sm:p-12 lg:p-14 flex flex-col lg:flex-row items-center justify-between gap-10 shadow-xs">
+          <div className="rounded-3xl bg-white border border-slate-200 p-6 sm:p-12 lg:p-14 flex flex-col lg:flex-row items-center justify-between gap-8 sm:gap-10 shadow-xs">
             
             <div className="space-y-5 max-w-2xl">
               <Badge variant="orange" size="md">

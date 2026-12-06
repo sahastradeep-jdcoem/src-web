@@ -257,11 +257,11 @@ export default function ClubDetailView({ initialClub, clubEvents }: ClubDetailVi
       </section>
 
       {/* 2. BODY CONTENT */}
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-12 space-y-16">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-8 sm:pt-12 space-y-10 sm:space-y-16">
         
         {/* Mission & About Grid */}
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
-          <div className="p-8 rounded-3xl bg-white border border-slate-200 space-y-4 shadow-xs">
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 sm:gap-8">
+          <div className="p-5 sm:p-8 rounded-3xl bg-white border border-slate-200 space-y-4 shadow-xs">
             <span className="text-xs font-bold uppercase tracking-wider text-[#E78023] flex items-center gap-1.5">
               <Sparkles className="w-4 h-4" />
               <span>Identity & Purpose</span>
@@ -274,7 +274,7 @@ export default function ClubDetailView({ initialClub, clubEvents }: ClubDetailVi
             </p>
           </div>
 
-          <div className="p-8 rounded-3xl bg-white border border-slate-200 space-y-4 shadow-xs">
+          <div className="p-5 sm:p-8 rounded-3xl bg-white border border-slate-200 space-y-4 shadow-xs">
             <span className="text-xs font-bold uppercase tracking-wider text-[#17458F] flex items-center gap-1.5">
               <Compass className="w-4 h-4" />
               <span>Charter Mandate</span>
@@ -361,7 +361,7 @@ export default function ClubDetailView({ initialClub, clubEvents }: ClubDetailVi
               </span>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
+            <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-4">
               {displayMembers.map((member, idx) => {
                 const studentInfo = findStudentByBtId(member.btId);
                 const displayName = member.name || studentInfo?.name || "Student Member";

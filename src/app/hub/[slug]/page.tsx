@@ -609,7 +609,7 @@ export default function ListingDetailPage() {
       )}
 
       {/* Top Breadcrumb Nav */}
-      <div className="max-w-4xl mx-auto px-4 sm:px-6 pt-24 pb-6 flex items-center justify-between">
+      <div className="max-w-4xl mx-auto px-4 sm:px-6 pt-6 sm:pt-10 pb-4 sm:pb-6 flex items-center justify-between gap-2">
         <Link
           href="/hub"
           className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-500 hover:text-[#17458F] uppercase tracking-wider transition-colors"
@@ -636,7 +636,7 @@ export default function ListingDetailPage() {
           
           {/* Cover Header */}
           {listing.coverImage ? (
-            <div className="relative h-64 sm:h-80 w-full bg-slate-100">
+            <div className="relative h-52 sm:h-80 w-full bg-slate-100">
               <Image
                 src={listing.coverImage}
                 alt={listing.title}
@@ -645,7 +645,7 @@ export default function ListingDetailPage() {
                 className="object-cover"
               />
               <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/20 to-transparent" />
-              <div className="absolute bottom-6 left-6 right-6 text-white space-y-2">
+              <div className="absolute bottom-4 left-4 right-4 sm:bottom-6 sm:left-6 sm:right-6 text-white space-y-2">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="text-[10px] font-extrabold uppercase tracking-widest px-3 py-1 rounded-full bg-[#E78023] text-white">
                     {listing.type === "application" || listing.type === "forms" ? "FORMS" : listing.type.toUpperCase()}

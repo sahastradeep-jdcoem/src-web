@@ -1512,7 +1512,7 @@ export default function StudentDashboardPage() {
                 setActiveDashboardTab("accreditation");
               }
             }}
-            className="p-4 sm:p-5 rounded-2xl bg-white border border-slate-200/80 shadow-sm hover:shadow-md transition-all cursor-pointer group"
+            className="col-span-2 sm:col-span-2 lg:col-span-1 p-4 sm:p-5 rounded-2xl bg-white border border-slate-200/80 shadow-sm hover:shadow-md transition-all cursor-pointer group"
           >
             <div className="flex items-center justify-between pb-2">
               <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
@@ -1588,8 +1588,9 @@ export default function StudentDashboardPage() {
         )}
 
         {/* Navigation Switcher Tabs */}
-        <div className="flex items-center justify-between border-b border-slate-200 pb-4 gap-3 overflow-x-auto">
-          <div className="flex items-center gap-2">
+        <div className="relative">
+          <div className="flex items-center justify-between border-b border-slate-200 pb-4 gap-3 overflow-x-auto no-scrollbar pr-6 sm:pr-0">
+            <div className="flex items-center gap-2">
             
             {/* Tab 1: EXCLUSIVE SRC MEMBER PORTAL (ONLY FOR VERIFIED SRC MEMBERS - FIRST POSITION) */}
             {isVerifiedSrcMember && (
@@ -1703,6 +1704,8 @@ export default function StudentDashboardPage() {
               ? "Verified Council Session" 
               : `Total Active Records: ${registrations.length + hubResponses.length}`}
           </div>
+          </div>
+          <div className="pointer-events-none absolute right-0 top-0 bottom-4 w-8 bg-gradient-to-l from-[#F8FAFC] via-[#F8FAFC]/80 to-transparent sm:hidden" />
         </div>
 
         {/* ------------------------------------------------------------- */}

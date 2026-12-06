@@ -302,7 +302,7 @@ export default function StudentHubPage() {
       )}
 
       {/* Hero Header */}
-      <section className="relative pt-20 sm:pt-24 pb-10 sm:pb-14 px-4 sm:px-6 lg:px-8 bg-gradient-to-b from-slate-900 via-[#17458F] to-slate-900 text-white overflow-hidden">
+      <section className="relative pt-8 sm:pt-12 pb-10 sm:pb-14 px-4 sm:px-6 lg:px-8 bg-gradient-to-b from-slate-900 via-[#17458F] to-slate-900 text-white overflow-hidden">
         <div className="max-w-7xl mx-auto space-y-4 sm:space-y-6 relative z-10 text-center sm:text-left">
           <div className="max-w-3xl space-y-2 sm:space-y-3">
             <h1 className="font-heading font-extrabold text-3xl sm:text-5xl lg:text-6xl text-white tracking-tight uppercase">
@@ -345,7 +345,7 @@ export default function StudentHubPage() {
                   key={pill.id}
                   onClick={() => setSelectedPillar(pill.id as any)}
                   className={cn(
-                    "shrink-0 inline-flex items-center gap-1.5 px-3 sm:px-4 py-2 rounded-xl text-xs font-bold uppercase tracking-wider transition-all cursor-pointer whitespace-nowrap select-none min-h-[38px]",
+                    "shrink-0 inline-flex items-center gap-1.5 px-3 sm:px-4 py-2 rounded-xl text-xs font-bold uppercase tracking-wider transition-all cursor-pointer whitespace-nowrap select-none min-h-[42px] sm:min-h-[38px]",
                     isSelected
                       ? "bg-[#17458F] text-white shadow-xs"
                       : "bg-slate-50 text-slate-600 hover:bg-slate-100 hover:text-slate-900"

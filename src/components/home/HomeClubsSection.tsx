@@ -54,8 +54,8 @@ export default function HomeClubsSection() {
   const loopedClubs = [...displayClubs, ...displayClubs, ...displayClubs];
 
   return (
-    <section className="py-20 border-b border-slate-200 bg-white overflow-hidden">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-8">
+    <section className="py-12 sm:py-20 border-b border-slate-200 bg-white overflow-hidden">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-6 sm:space-y-8">
         
         {/* Section Header */}
         <div className="flex flex-col md:flex-row md:items-end justify-between gap-6">
@@ -79,7 +79,7 @@ export default function HomeClubsSection() {
               <button
                 type="button"
                 onClick={() => handleManualScroll("left")}
-                className="h-8 w-8 rounded-full bg-white hover:bg-slate-50 text-slate-700 hover:text-[#17458F] flex items-center justify-center transition-all shadow-xs cursor-pointer"
+                className="h-10 w-10 sm:h-8 sm:w-8 rounded-full bg-white hover:bg-slate-50 text-slate-700 hover:text-[#17458F] flex items-center justify-center transition-all shadow-xs cursor-pointer"
                 title="Scroll Left"
                 aria-label="Scroll Carousel Left"
               >
@@ -89,7 +89,7 @@ export default function HomeClubsSection() {
               <button
                 type="button"
                 onClick={() => setIsPaused((prev) => !prev)}
-                className="h-8 w-8 rounded-full bg-white hover:bg-slate-50 text-slate-700 hover:text-[#E78023] flex items-center justify-center transition-all shadow-xs cursor-pointer"
+                className="hidden md:flex h-8 w-8 rounded-full bg-white hover:bg-slate-50 text-slate-700 hover:text-[#E78023] items-center justify-center transition-all shadow-xs cursor-pointer"
                 title={isPaused ? "Resume Auto-Gliding" : "Pause Auto-Gliding"}
                 aria-label={isPaused ? "Resume Carousel" : "Pause Carousel"}
               >
@@ -99,7 +99,7 @@ export default function HomeClubsSection() {
               <button
                 type="button"
                 onClick={() => handleManualScroll("right")}
-                className="h-8 w-8 rounded-full bg-white hover:bg-slate-50 text-slate-700 hover:text-[#17458F] flex items-center justify-center transition-all shadow-xs cursor-pointer"
+                className="h-10 w-10 sm:h-8 sm:w-8 rounded-full bg-white hover:bg-slate-50 text-slate-700 hover:text-[#17458F] flex items-center justify-center transition-all shadow-xs cursor-pointer"
                 title="Scroll Right"
                 aria-label="Scroll Carousel Right"
               >
@@ -110,7 +110,7 @@ export default function HomeClubsSection() {
             {/* Explore All Clubs Button */}
             <Link
               href="/clubs"
-              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-[#17458F] hover:bg-[#0E2F66] text-white text-xs font-sans font-semibold uppercase tracking-wider transition-all shadow-md shadow-[#17458F]/20 cursor-pointer"
+              className="inline-flex items-center gap-2 px-5 py-2.5 min-h-[44px] rounded-full bg-[#17458F] hover:bg-[#0E2F66] text-white text-xs font-sans font-semibold uppercase tracking-wider transition-all shadow-md shadow-[#17458F]/20 cursor-pointer"
             >
               <span>Explore All {charteredCount > 0 ? charteredCount : 12} Clubs</span>
               <ArrowRight className="w-4 h-4" />
@@ -129,11 +129,11 @@ export default function HomeClubsSection() {
         {/* Scrolling Viewport */}
         <div
           ref={scrollContainerRef}
-          className="overflow-x-auto no-scrollbar py-4 px-4 sm:px-6 flex scroll-smooth"
+          className="overflow-x-auto no-scrollbar py-4 px-4 sm:px-6 flex scroll-smooth snap-x snap-mandatory md:snap-none"
         >
           <div
-            className={`flex gap-6 ${
-              isPaused ? "" : "animate-marquee-glide"
+            className={`flex gap-4 sm:gap-6 ${
+              isPaused ? "" : "md:animate-marquee-glide"
             }`}
             style={{
               animationPlayState: isPaused ? "paused" : undefined,
@@ -142,7 +142,7 @@ export default function HomeClubsSection() {
             {loopedClubs.map((club, idx) => (
               <div
                 key={`${club.id || club.slug}-${idx}`}
-                className="w-[290px] sm:w-[340px] md:w-[370px] shrink-0 transition-transform duration-300 hover:-translate-y-1"
+                className="w-[280px] sm:w-[340px] md:w-[370px] shrink-0 snap-start transition-transform duration-300 hover:-translate-y-1"
               >
                 <ClubCard club={club} />
               </div>

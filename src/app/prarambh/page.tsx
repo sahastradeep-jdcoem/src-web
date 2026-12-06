@@ -77,10 +77,10 @@ export default function PrarambhPage() {
   ];
 
   return (
-    <div className="min-h-screen bg-[#F8FAFC] text-[#0F172A] pb-20 space-y-20">
+    <div className="min-h-screen bg-[#F8FAFC] text-[#0F172A] pb-14 sm:pb-20 space-y-12 sm:space-y-20">
       
       {/* 1. CEREMONIAL HERO SECTION */}
-      <section className="relative min-h-[55vh] flex items-center justify-center py-16 px-4 sm:px-6 lg:px-8 overflow-hidden bg-gradient-to-b from-white via-slate-50 to-[#F8FAFC] border-b border-slate-200">
+      <section className="relative min-h-[45vh] sm:min-h-[55vh] flex items-center justify-center py-10 sm:py-16 px-4 sm:px-6 lg:px-8 overflow-hidden bg-gradient-to-b from-white via-slate-50 to-[#F8FAFC] border-b border-slate-200">
         
         <div className="max-w-5xl mx-auto relative z-10 text-center space-y-6">
           
@@ -118,7 +118,7 @@ export default function PrarambhPage() {
         </div>
       </section>
 
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-20">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-12 sm:space-y-20">
         
         {/* 2. THREE KEY CEREMONIAL STATS */}
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6">

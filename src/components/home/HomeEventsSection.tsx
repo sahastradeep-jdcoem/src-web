@@ -144,8 +144,8 @@ export default function HomeEventsSection() {
   if (allLiveEvents.length === 0) {
     if (isSyncing) {
       return (
-        <section className="py-20 px-4 sm:px-6 lg:px-8 border-b border-slate-200 bg-[#F8FAFC]">
-          <div className="max-w-7xl mx-auto space-y-12">
+        <section className="py-12 sm:py-20 px-4 sm:px-6 lg:px-8 border-b border-slate-200 bg-[#F8FAFC]">
+          <div className="max-w-7xl mx-auto space-y-8 sm:space-y-12">
             <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 border-b border-slate-200 pb-6">
               <div className="space-y-2">
                 <div className="h-4 w-44 bg-slate-200/80 rounded-md animate-pulse" />
@@ -169,8 +169,8 @@ export default function HomeEventsSection() {
   }
 
   return (
-    <section className="py-20 px-4 sm:px-6 lg:px-8 border-b border-slate-200 bg-[#F8FAFC]">
-      <div className="max-w-7xl mx-auto space-y-12">
+    <section className="py-12 sm:py-20 px-4 sm:px-6 lg:px-8 border-b border-slate-200 bg-[#F8FAFC]">
+      <div className="max-w-7xl mx-auto space-y-8 sm:space-y-12">
         
         <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 border-b border-slate-200 pb-6">
           <div className="space-y-1.5">
@@ -194,7 +194,7 @@ export default function HomeEventsSection() {
 
           <Link
             href="/events"
-            className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-sans font-semibold uppercase tracking-wider text-[#17458F] hover:text-[#E78023] transition-colors"
+            className="inline-flex items-center gap-1.5 px-4 py-2.5 md:p-0 rounded-full md:rounded-none bg-white md:bg-transparent border border-slate-200 md:border-none shadow-xs md:shadow-none min-h-[44px] md:min-h-0 self-start md:self-auto text-xs sm:text-sm font-sans font-semibold uppercase tracking-wider text-[#17458F] hover:text-[#E78023] transition-colors"
           >
             <span>Explore All Events ({totalLiveCount})</span>
             <ArrowRight className="w-4 h-4" />

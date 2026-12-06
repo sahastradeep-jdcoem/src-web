@@ -124,10 +124,10 @@ export function CouncilMemberCard({ member, categoryLabel = "ADMIN" }: CouncilMe
             {hasEmail && (
               <a
                 href={`mailto:${cleanEmail}`}
-                className="p-1.5 sm:p-2 rounded-lg bg-slate-100 hover:bg-[#E78023] text-slate-700 hover:text-white transition-colors"
+                className="min-w-[36px] min-h-[36px] sm:min-w-0 sm:min-h-0 p-2 rounded-lg bg-slate-100 hover:bg-[#E78023] text-slate-700 hover:text-white transition-colors flex items-center justify-center"
                 aria-label="Email"
               >
-                <Mail className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
+                <Mail className="w-3.5 h-3.5" />
               </a>
             )}
             {hasLinkedin && (
@@ -135,10 +135,10 @@ export function CouncilMemberCard({ member, categoryLabel = "ADMIN" }: CouncilMe
                 href={validLinkedinUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="p-1.5 sm:p-2 rounded-lg bg-slate-100 hover:bg-[#17458F] text-slate-700 hover:text-white transition-colors"
+                className="min-w-[36px] min-h-[36px] sm:min-w-0 sm:min-h-0 p-2 rounded-lg bg-slate-100 hover:bg-[#17458F] text-slate-700 hover:text-white transition-colors flex items-center justify-center"
                 aria-label="LinkedIn"
               >
-                <Linkedin className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
+                <Linkedin className="w-3.5 h-3.5" />
               </a>
             )}
           </div>

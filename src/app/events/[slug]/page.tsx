@@ -354,7 +354,7 @@ export default function EventDetailPage() {
     <div className="min-h-screen bg-[#F8FAFC] text-[#0F172A] pb-28 md:pb-20 font-sans">
       
       {/* 1. CINEMATIC HERO BANNER */}
-      <section className="relative h-[55vh] sm:h-[60vh] flex items-end pb-12 px-4 sm:px-6 lg:px-8 overflow-hidden bg-slate-900">
+      <section className="relative min-h-[420px] h-auto pt-12 pb-8 sm:h-[60vh] sm:pt-0 sm:pb-12 flex items-end px-4 sm:px-6 lg:px-8 overflow-hidden bg-slate-900">
         {/* Cinematic Background Backdrop Banner */}
         <Image
           src={event.headerImage || event.cardImage || event.poster || "https://images.unsplash.com/photo-1516450360452-9312f5e86fc7?q=80&w=1920&auto=format&fit=crop"}
@@ -481,7 +481,7 @@ export default function EventDetailPage() {
       </section>
 
       {/* 2. MAIN CONTENT & STICKY REGISTRATION PANEL */}
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-12">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-8 sm:pt-12">
         {isCancelledEvent && (
           <div className="mb-10 p-5 sm:p-6 rounded-3xl bg-rose-50 border border-rose-200 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div className="flex items-start gap-3.5">
@@ -513,10 +513,10 @@ export default function EventDetailPage() {
             </Link>
           </div>
         )}
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-12 items-start">
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-8 lg:gap-12 items-start">
           
           {/* Left 2 Columns: Detailed Sections */}
-          <div className="lg:col-span-2 space-y-16">
+          <div className="lg:col-span-2 space-y-10 sm:space-y-16">
             
             {/* ABOUT */}
             <section className="space-y-4">

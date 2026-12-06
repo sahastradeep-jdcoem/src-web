@@ -64,15 +64,15 @@ export default function Footer() {
   }
 
   return (
-    <footer className="bg-slate-50 border-t border-slate-200 pt-16 pb-12 text-slate-700">
+    <footer className="bg-slate-50 border-t border-slate-200 pt-10 sm:pt-16 pb-8 sm:pb-12 text-slate-700">
       
       {/* Top Accent Line */}
-      <div className="h-1 bg-gradient-to-r from-[#17458F] via-[#E78023] to-[#3D406B] -mt-16 mb-16" />
+      <div className="h-1 bg-gradient-to-r from-[#17458F] via-[#E78023] to-[#3D406B] -mt-10 sm:-mt-16 mb-10 sm:mb-16" />
 
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         
         {/* Top Logos Row */}
-        <div className="flex flex-col lg:flex-row items-start lg:items-center justify-between gap-8 pb-12 border-b border-slate-200">
+        <div className="flex flex-col lg:flex-row items-start lg:items-center justify-between gap-6 sm:gap-8 pb-8 sm:pb-12 border-b border-slate-200">
           
           <div className="flex flex-wrap items-center gap-6 sm:gap-10">
             {/* SRC Updated Horizontal Logo */}
@@ -108,9 +108,9 @@ export default function Footer() {
         </div>
 
         {/* Links Grid */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-8 py-12">
+        <div className="grid grid-cols-2 lg:grid-cols-6 gap-6 sm:gap-8 py-8 sm:py-12">
           
-          <div className="sm:col-span-2 lg:col-span-2 space-y-4">
+          <div className="col-span-2 lg:col-span-2 space-y-4">
             <h3 className="font-extrabold text-lg text-[#17458F] tracking-wide flex items-center gap-2">
               <span>SAHASTRADEEP</span>
               <span className="text-[#E78023] text-sm font-normal">सहस्रदीप</span>
@@ -119,12 +119,12 @@ export default function Footer() {
               The official Student Representative Council (SRC) of JD College of Engineering & Management, Nagpur. Empowering students, incubating leadership, championing diverse clubs, and orchestrating premier collegiate fests.
             </p>
 
-            <div className="pt-2 flex items-center gap-3">
+            <div className="pt-2 flex items-center gap-2.5 sm:gap-3">
               <a
                 href="https://www.instagram.com/jdcoem.src"
                 target="_blank"
                 rel="noopener noreferrer"
-                className="p-2.5 rounded-xl bg-white border border-slate-200 text-slate-700 hover:text-[#E78023] hover:border-[#E78023]/40 shadow-sm transition-colors"
+                className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl bg-white border border-slate-200 text-slate-700 hover:text-[#E78023] hover:border-[#E78023]/40 shadow-sm transition-colors"
                 aria-label="Instagram"
               >
                 <Instagram className="w-4 h-4" />
@@ -133,7 +133,7 @@ export default function Footer() {
                 href="https://www.linkedin.com/company/src-jdcoem/"
                 target="_blank"
                 rel="noopener noreferrer"
-                className="p-2.5 rounded-xl bg-white border border-slate-200 text-slate-700 hover:text-[#17458F] hover:border-[#17458F]/40 shadow-sm transition-colors"
+                className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl bg-white border border-slate-200 text-slate-700 hover:text-[#17458F] hover:border-[#17458F]/40 shadow-sm transition-colors"
                 aria-label="LinkedIn"
               >
                 <Linkedin className="w-4 h-4" />
@@ -142,14 +142,14 @@ export default function Footer() {
                 href="https://www.youtube.com/@srcjdcoem"
                 target="_blank"
                 rel="noopener noreferrer"
-                className="p-2.5 rounded-xl bg-white border border-slate-200 text-slate-700 hover:text-[#DC2626] hover:border-[#DC2626]/40 shadow-sm transition-colors"
+                className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl bg-white border border-slate-200 text-slate-700 hover:text-[#DC2626] hover:border-[#DC2626]/40 shadow-sm transition-colors"
                 aria-label="YouTube Channel"
               >
                 <YoutubeIcon className="w-4 h-4" />
               </a>
               <a
                 href="mailto:srcjdcoem@gmail.com"
-                className="p-2.5 rounded-xl bg-white border border-slate-200 text-slate-700 hover:text-[#E78023] hover:border-[#E78023]/40 shadow-sm transition-colors"
+                className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl bg-white border border-slate-200 text-slate-700 hover:text-[#E78023] hover:border-[#E78023]/40 shadow-sm transition-colors"
                 aria-label="Email SRC"
               >
                 <Mail className="w-4 h-4" />
@@ -236,11 +236,11 @@ export default function Footer() {
           </div>
 
           {/* Legal & Policies */}
-          <div className="space-y-3">
+          <div className="col-span-2 sm:col-span-1 space-y-3">
             <h4 className="text-xs font-extrabold uppercase tracking-widest text-[#E78023]">
               Policies & Legal
             </h4>
-            <ul className="space-y-2 text-xs">
+            <ul className="grid grid-cols-2 sm:grid-cols-1 gap-2 sm:space-y-0 text-xs">
               <li>
                 <Link href="/terms" className="hover:text-[#17458F] transition-colors flex items-center gap-1.5 font-medium">
                   <ChevronRight className="w-3 h-3 text-[#17458F]" />
@@ -269,7 +269,7 @@ export default function Footer() {
           </div>
 
           {/* Secretariat */}
-          <div className="space-y-3">
+          <div className="col-span-2 sm:col-span-1 space-y-3">
             <h4 className="text-xs font-extrabold uppercase tracking-widest text-[#E78023]">
               Secretariat
             </h4>

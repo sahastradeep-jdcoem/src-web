@@ -312,13 +312,13 @@ export default function Navbar() {
         <>
           {/* Backdrop */}
           <div 
-            className="fixed inset-0 top-[65px] bg-slate-900/40 backdrop-blur-xs z-40 transition-opacity animate-in fade-in duration-200"
+            className="fixed inset-0 top-16 bg-slate-900/40 backdrop-blur-xs z-40 transition-opacity animate-in fade-in duration-200"
             onClick={() => setMobileMenuOpen(false)}
             aria-hidden="true"
           />
 
           {/* Drawer Content */}
-          <div className="relative z-50 md:hidden bg-white border-b border-slate-200 px-4 pt-3 pb-6 space-y-3 shadow-2xl animate-in slide-in-from-top-4 duration-200 max-h-[calc(100vh-65px)] overflow-y-auto">
+          <div className="relative z-50 md:hidden bg-white border-b border-slate-200 px-4 pt-3 pb-6 space-y-3 shadow-2xl animate-in slide-in-from-top-4 duration-200 max-h-[calc(100dvh-64px)] overflow-y-auto">
             
             {user && (
               <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 space-y-2.5">
@@ -356,16 +356,24 @@ export default function Navbar() {
             )}
 
             <div className="grid grid-cols-2 gap-2 pt-1">
-              {NAV_LINKS.map((link) => (
-                <Link
-                  key={link.name}
-                  href={link.href}
-                  onClick={() => setMobileMenuOpen(false)}
-                  className="px-4 py-3 min-h-[44px] rounded-xl bg-slate-50 border border-slate-200/80 text-xs font-bold uppercase tracking-wider text-slate-700 hover:bg-[#E78023] hover:text-white transition-all flex items-center justify-center text-center"
-                >
-                  {link.name}
-                </Link>
-              ))}
+              {NAV_LINKS.map((link) => {
+                const isActive = pathname === link.href || (link.href !== "/" && pathname.startsWith(link.href));
+                return (
+                  <Link
+                    key={link.name}
+                    href={link.href}
+                    onClick={() => setMobileMenuOpen(false)}
+                    className={cn(
+                      "px-4 py-3 min-h-[44px] rounded-xl border text-xs font-bold uppercase tracking-wider transition-all flex items-center justify-center text-center",
+                      isActive
+                        ? "bg-[#E78023] border-[#E78023] text-white shadow-xs"
+                        : "bg-slate-50 border-slate-200/80 text-slate-700 hover:bg-[#E78023] hover:text-white"
+                    )}
+                  >
+                    {link.name}
+                  </Link>
+                );
+              })}
             </div>
 
             <div className="pt-2 border-t border-slate-100 flex flex-col gap-2">

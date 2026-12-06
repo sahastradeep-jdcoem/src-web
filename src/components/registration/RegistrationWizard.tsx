@@ -2002,17 +2002,54 @@ export function RegistrationWizard({ event }: RegistrationWizardProps) {
     },
   ];
 
+  const activeStepIndex = Math.max(0, steps.findIndex((s) => s.number === currentStep));
+  const activeStepObj = steps[activeStepIndex] || steps[0];
+
   return (
-    <div className="max-w-4xl mx-auto space-y-10 font-sans">
+    <div className="max-w-4xl mx-auto space-y-6 sm:space-y-10 font-sans">
       
-      {/* Progress Stepper Bar */}
-      <div className={`grid ${
+      {/* Dedicated Mobile Progress Stepper (<640px) */}
+      <div className="sm:hidden p-4 rounded-2xl bg-white border border-slate-200 shadow-xs space-y-3">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="px-2.5 py-1 rounded-lg bg-[#17458F] text-white text-[11px] font-bold font-mono shrink-0">
+              {activeStepIndex + 1}/{steps.length}
+            </span>
+            <span className="text-xs font-heading font-extrabold uppercase tracking-wider text-slate-900 truncate">
+              {activeStepObj?.title}
+            </span>
+          </div>
+          <span className="text-[11px] font-bold text-[#E78023] uppercase tracking-wider shrink-0">
+            {Math.round(((activeStepIndex + 1) / steps.length) * 100)}%
+          </span>
+        </div>
+        <div className="grid gap-1.5" style={{ gridTemplateColumns: `repeat(${steps.length}, minmax(0, 1fr))` }}>
+          {steps.map((step, idx) => {
+            const isActiveOrDone = idx <= activeStepIndex;
+            return (
+              <div
+                key={step.number}
+                className={`h-1.5 rounded-full transition-colors ${
+                  idx === activeStepIndex
+                    ? "bg-[#E78023]"
+                    : isActiveOrDone
+                    ? "bg-[#17458F]"
+                    : "bg-slate-200"
+                }`}
+              />
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Desktop / Tablet Progress Stepper Bar (>=640px) */}
+      <div className={`hidden sm:grid ${
         steps.length === 5 
           ? "grid-cols-5" 
           : steps.length === 4 
           ? "grid-cols-4" 
           : "grid-cols-3"
-      } gap-1.5 sm:gap-4`}>
+      } gap-4`}>
         {steps.map((step) => {
           const isActive = currentStep === step.number;
           const isCompleted = currentStep > step.number;
@@ -2020,7 +2057,7 @@ export function RegistrationWizard({ event }: RegistrationWizardProps) {
           return (
             <div
               key={step.number}
-              className={`relative p-2.5 sm:p-4 rounded-2xl border transition-all ${
+              className={`relative p-4 rounded-2xl border transition-all ${
                 isActive
                   ? "bg-[#17458F] border-[#E78023] text-white shadow-md"
                   : isCompleted
@@ -2029,13 +2066,12 @@ export function RegistrationWizard({ event }: RegistrationWizardProps) {
               }`}
             >
               <div className="flex items-center justify-between gap-1">
-                <span className="text-[9px] sm:text-xs font-bold uppercase tracking-tight sm:tracking-wider font-heading truncate">
-                  <span className="sm:hidden">{step.shortTitle}</span>
-                  <span className="hidden sm:inline">{step.title}</span>
+                <span className="text-xs font-bold uppercase tracking-wider font-heading truncate">
+                  {step.title}
                 </span>
                 {isCompleted && (
-                  <div className="h-3.5 w-3.5 sm:h-4 sm:w-4 rounded-full bg-[#E78023] text-white flex items-center justify-center shrink-0">
-                    <Check className="w-2 sm:w-2.5 h-2 sm:h-2.5 stroke-[3]" />
+                  <div className="h-4 w-4 rounded-full bg-[#E78023] text-white flex items-center justify-center shrink-0">
+                    <Check className="w-2.5 h-2.5 stroke-[3]" />
                   </div>
                 )}
               </div>

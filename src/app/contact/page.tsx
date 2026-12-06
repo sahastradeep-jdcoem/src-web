@@ -142,8 +142,8 @@ export default function ContactPage() {
   ];
 
   return (
-    <div className="min-h-screen bg-[#F8FAFC] text-[#0F172A] py-12 px-4 sm:px-6 lg:px-8 space-y-16">
-      <div className="max-w-7xl mx-auto space-y-16">
+    <div className="min-h-screen bg-[#F8FAFC] text-[#0F172A] py-6 sm:py-12 px-4 sm:px-6 lg:px-8 space-y-10 sm:space-y-16">
+      <div className="max-w-7xl mx-auto space-y-10 sm:space-y-16">
         
         {/* Page Header */}
         <div className="space-y-4 max-w-3xl">
@@ -165,7 +165,7 @@ export default function ContactPage() {
           <div className="space-y-6">
             
             {/* Campus Info Card */}
-            <div className="p-8 rounded-3xl bg-white border border-slate-200 space-y-6 shadow-sm">
+            <div className="p-5 sm:p-8 rounded-3xl bg-white border border-slate-200 space-y-6 shadow-sm">
               <div className="flex items-center gap-4">
                 <div className="relative h-14 w-14 rounded-2xl bg-slate-50 p-2 border border-slate-200 shrink-0">
                   <Image

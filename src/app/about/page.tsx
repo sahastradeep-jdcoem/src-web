@@ -70,14 +70,14 @@ export default function AboutPage() {
   ];
 
   return (
-    <div className="min-h-screen bg-[#F8FAFC] text-[#0F172A] py-12 px-4 sm:px-6 lg:px-8 space-y-20">
-      <div className="max-w-7xl mx-auto space-y-16">
+    <div className="min-h-screen bg-[#F8FAFC] text-[#0F172A] py-6 sm:py-12 px-4 sm:px-6 lg:px-8 space-y-12 sm:space-y-20">
+      <div className="max-w-7xl mx-auto space-y-10 sm:space-y-16">
         
         {/* Pillars header + cards (open layout) */}
         <PillarsOfStrengthSection boxed={false} />
 
         {/* SECTION 1: WHAT IS SAHASTRADEEP? */}
-        <section className="p-8 sm:p-12 rounded-3xl bg-white border border-slate-200 space-y-6 shadow-sm relative overflow-hidden">
+        <section className="p-5 sm:p-12 rounded-3xl bg-white border border-slate-200 space-y-6 shadow-sm relative overflow-hidden">
           <div className="max-w-4xl space-y-4 relative z-10">
             <span className="text-xs font-bold uppercase tracking-wider text-[#E78023] flex items-center gap-1.5">
               <ShieldCheck className="w-4 h-4" />
@@ -96,9 +96,9 @@ export default function AboutPage() {
         </section>
 
         {/* SECTION 2: VISION & CORE CREED */}
-        <section className="grid grid-cols-1 lg:grid-cols-2 gap-8 items-stretch">
+        <section className="grid grid-cols-1 lg:grid-cols-2 gap-6 sm:gap-8 items-stretch">
           
-          <div className="p-8 sm:p-10 rounded-3xl bg-white border border-slate-200 flex flex-col justify-between space-y-6 shadow-sm">
+          <div className="p-5 sm:p-10 rounded-3xl bg-white border border-slate-200 flex flex-col justify-between space-y-6 shadow-sm">
             <div className="space-y-4">
               <span className="text-xs font-bold uppercase tracking-wider text-[#E78023] flex items-center gap-1.5">
                 <Eye className="w-4 h-4" />
@@ -130,7 +130,7 @@ export default function AboutPage() {
             </div>
           </div>
 
-          <div className="p-8 sm:p-10 rounded-3xl bg-white border border-slate-200 flex flex-col justify-between space-y-6 shadow-sm">
+          <div className="p-5 sm:p-10 rounded-3xl bg-white border border-slate-200 flex flex-col justify-between space-y-6 shadow-sm">
             <div className="space-y-4">
               <span className="text-xs font-bold uppercase tracking-wider text-[#17458F] flex items-center gap-1.5">
                 <Layers className="w-4 h-4 text-[#E78023]" />
