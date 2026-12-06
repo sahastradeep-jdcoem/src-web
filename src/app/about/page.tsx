@@ -12,9 +12,8 @@ import {
   ArrowRight,
   Award,
   Layers,
-  Palette,
-  Code2,
-  Linkedin
+  Linkedin,
+  ArrowUpRight
 } from "lucide-react";
 import BrandStrip from "@/components/layout/BrandStrip";
 import { PillarsOfStrengthSection } from "@/components/team/PillarsOfStrengthSection";
@@ -200,129 +199,194 @@ export default function AboutPage() {
         {/* SECTION 4: PERMANENT STUDENT CREDITS */}
         <section id="credits" className="space-y-8 pt-4">
           <div className="space-y-2 text-center max-w-2xl mx-auto">
-            <h2 className="font-extrabold text-3xl sm:text-4xl text-[#0F172A] uppercase">
+            <h2 className="font-extrabold text-2xl sm:text-4xl text-[#0F172A] uppercase">
               CREATIVE &amp; TECHNICAL CREDITS
             </h2>
-            <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
+            <p className="text-sm text-slate-600 leading-relaxed">
               Honoring the student architects behind the foundational visual identity
               <br className="hidden sm:inline" /> and digital web platform of Sahastradeep.
             </p>
           </div>
 
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 max-w-5xl mx-auto items-stretch">
-            
-            {/* Card 1: SRC Logo Design */}
-            <div className="p-7 sm:p-8 rounded-3xl bg-white border border-slate-200 hover:border-[#E78023]/40 shadow-sm transition-all flex flex-col justify-between space-y-6">
-              <div className="space-y-4">
-                <div className="flex items-center justify-between">
-                  <div className="h-12 w-12 rounded-2xl bg-[#E78023]/10 border border-[#E78023]/20 flex items-center justify-center text-[#E78023]">
-                    <Palette className="w-6 h-6" />
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 max-w-6xl mx-auto items-stretch">
+
+            {/* Card 1 (Primary): SRC Website Development */}
+            <article className="lg:col-span-7 p-5 sm:p-7 rounded-3xl bg-white border border-slate-200 hover:border-[#17458F]/35 shadow-sm transition-colors flex flex-col justify-between">
+              {/* Mobile Layout (< lg): Profile-first compact header + full-width touch CTA */}
+              <div className="flex flex-col gap-5 lg:hidden">
+                <div className="flex items-center gap-4">
+                  <div className="relative w-20 h-24 rounded-2xl overflow-hidden border border-[#17458F]/20 bg-slate-100 shrink-0 shadow-xs">
+                    <Image
+                      src="/assets/harsh_shende.jpg"
+                      alt="Harsh Shende, Lead Developer of the SRC Sahastradeep Website"
+                      fill
+                      unoptimized
+                      className="object-cover object-top"
+                    />
                   </div>
-                  <span className="px-3 py-1 rounded-full bg-slate-100 text-slate-600 text-[11px] font-bold uppercase tracking-wider">
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <span className="inline-block px-2.5 py-0.5 rounded-full bg-[#17458F]/10 text-[#17458F] text-[10px] font-bold uppercase tracking-wider">
+                      Digital Platform
+                    </span>
+                    <h3 className="font-extrabold text-lg text-[#0F172A] leading-snug">
+                      Harsh Shende
+                    </h3>
+                    <p className="text-xs text-slate-600 font-medium">
+                      CSE 4th Yr. (2026–27)
+                    </p>
+                  </div>
+                </div>
+
+                <div className="space-y-1.5 pt-4 border-t border-slate-100">
+                  <h4 className="font-extrabold text-lg text-[#0F172A]">
+                    SRC Website Development
+                  </h4>
+                  <p className="text-sm text-slate-600 leading-relaxed">
+                    Architected and engineered the official web portal, real-time event systems, ticketing workflows, and student console architecture.
+                  </p>
+                </div>
+
+                <a
+                  href="https://www.linkedin.com/in/harsh-shende-xfr/"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-3 rounded-2xl bg-[#17458F] text-white hover:bg-[#123670] text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#17458F] focus-visible:ring-offset-2"
+                  aria-label="Harsh Shende LinkedIn Profile"
+                >
+                  <Linkedin className="w-4 h-4 shrink-0" />
+                  <span>Connect on LinkedIn</span>
+                  <ArrowUpRight className="w-4 h-4 shrink-0 opacity-80" />
+                </a>
+              </div>
+
+              {/* Desktop Layout (lg+): Asymmetric portrait + engineering showcase */}
+              <div className="hidden lg:flex lg:flex-row lg:gap-7 lg:h-full">
+                <div className="relative w-52 xl:w-56 shrink-0 rounded-2xl overflow-hidden border border-[#17458F]/15 bg-slate-100 shadow-xs min-h-[270px]">
+                  <Image
+                    src="/assets/harsh_shende.jpg"
+                    alt="Harsh Shende, Lead Developer of the SRC Sahastradeep Website"
+                    fill
+                    unoptimized
+                    className="object-cover object-top"
+                  />
+                </div>
+
+                <div className="flex-1 flex flex-col justify-between py-0.5">
+                  <div className="space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="px-3 py-1 rounded-full bg-[#17458F]/10 text-[#17458F] text-[11px] font-bold uppercase tracking-wider">
+                        Digital Platform
+                      </span>
+                      <span className="text-[11px] font-bold uppercase tracking-widest text-slate-500">
+                        Engineering Lead
+                      </span>
+                    </div>
+
+                    <div className="space-y-2">
+                      <h3 className="font-extrabold text-2xl text-[#0F172A] tracking-tight">
+                        SRC Website Development
+                      </h3>
+                      <p className="text-sm text-slate-600 leading-relaxed">
+                        Architected and engineered the official web portal, real-time event systems, ticketing workflows, and student console architecture.
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="pt-5 mt-6 border-t border-slate-100 flex items-center justify-between gap-4">
+                    <div>
+                      <h4 className="font-bold text-base text-[#0F172A]">Harsh Shende</h4>
+                      <p className="text-xs text-slate-600 font-medium">CSE 4th Yr. (2026–27)</p>
+                    </div>
+                    <a
+                      href="https://www.linkedin.com/in/harsh-shende-xfr/"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#17458F] text-white hover:bg-[#123670] shadow-xs text-xs font-semibold transition-colors min-h-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#17458F] focus-visible:ring-offset-2 shrink-0"
+                      aria-label="Harsh Shende LinkedIn Profile"
+                    >
+                      <Linkedin className="w-4 h-4 shrink-0" />
+                      <span>LinkedIn</span>
+                      <ArrowUpRight className="w-3.5 h-3.5 shrink-0 opacity-80" />
+                    </a>
+                  </div>
+                </div>
+              </div>
+            </article>
+
+            {/* Card 2 (Secondary): SRC Logo Design */}
+            <article className="lg:col-span-5 p-5 sm:p-7 rounded-3xl bg-white border border-slate-200 hover:border-[#E78023]/40 shadow-sm transition-colors flex flex-col justify-between space-y-6">
+              <div className="space-y-4">
+                <div className="flex items-center justify-between gap-3">
+                  <div className="h-12 w-12 rounded-2xl bg-slate-50 border border-slate-200/80 flex items-center justify-center p-1.5 shrink-0">
+                    <Image
+                      src="/assets/SRC Logo.png"
+                      alt="Official Sahastradeep SRC Logo"
+                      width={40}
+                      height={40}
+                      unoptimized
+                      className="w-full h-full object-contain"
+                    />
+                  </div>
+                  <span className="px-3 py-1 rounded-full bg-[#E78023]/12 text-[#B45309] text-[11px] font-bold uppercase tracking-wider">
                     Brand Identity
                   </span>
                 </div>
 
-                <div>
+                <div className="space-y-1.5">
                   <h3 className="font-extrabold text-xl text-[#0F172A]">
                     SRC Logo Design
                   </h3>
-                  <p className="text-xs sm:text-sm text-slate-600 mt-1.5 leading-relaxed">
+                  <p className="text-sm text-slate-600 leading-relaxed">
                     Conceptualized and designed the official Sahastradeep insignia, crest geometry, and institutional visual brand identity.
                   </p>
                 </div>
               </div>
 
               <div className="space-y-3 pt-4 border-t border-slate-100">
-                <span className="text-[10px] font-bold uppercase tracking-widest text-slate-400 block">
+                <span className="text-[11px] font-bold uppercase tracking-widest text-slate-500 block">
                   Design Contributors
                 </span>
 
                 <div className="space-y-2.5">
-                  <div className="flex items-center justify-between p-3.5 rounded-2xl bg-slate-50 border border-slate-200/70 hover:bg-slate-100/70 transition-colors">
-                    <div>
-                      <h4 className="font-bold text-sm text-[#0F172A]">Gokul Pawar</h4>
-                      <p className="text-xs text-slate-500 font-medium">DS 2nd Yr (2025–26)</p>
-                    </div>
-                    <a
-                      href="https://www.linkedin.com/in/gokul-pawar-612664333/"
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white border border-slate-200 text-[#0077B5] hover:bg-[#0077B5] hover:text-white hover:border-[#0077B5] shadow-xs text-xs font-semibold transition-all min-h-[44px] min-w-[44px] justify-center"
-                      aria-label="Gokul Pawar LinkedIn Profile"
+                  {[
+                    {
+                      name: "Gokul Pawar",
+                      meta: "DS 2nd Yr (2025–26)",
+                      href: "https://www.linkedin.com/in/gokul-pawar-612664333/",
+                    },
+                    {
+                      name: "Sakshant Waghmare",
+                      meta: "DS (2025–26)",
+                      href: "https://www.linkedin.com/in/sakshant-waghmare-51340b384/",
+                    },
+                  ].map((contributor) => (
+                    <div
+                      key={contributor.name}
+                      className="flex items-center justify-between gap-3 p-3.5 rounded-2xl bg-slate-50 border border-slate-200/70 hover:bg-slate-100/70 transition-colors"
                     >
-                      <Linkedin className="w-4 h-4 shrink-0" />
-                      <span className="hidden sm:inline">LinkedIn</span>
-                    </a>
-                  </div>
-
-                  <div className="flex items-center justify-between p-3.5 rounded-2xl bg-slate-50 border border-slate-200/70 hover:bg-slate-100/70 transition-colors">
-                    <div>
-                      <h4 className="font-bold text-sm text-[#0F172A]">Sakshant Waghmare</h4>
-                      <p className="text-xs text-slate-500 font-medium">DS (2025–26)</p>
+                      <div className="min-w-0">
+                        <h4 className="font-bold text-sm text-[#0F172A] truncate">
+                          {contributor.name}
+                        </h4>
+                        <p className="text-xs text-slate-600 font-medium">
+                          {contributor.meta}
+                        </p>
+                      </div>
+                      <a
+                        href={contributor.href}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white border border-slate-200 text-[#0077B5] hover:bg-[#0077B5] hover:text-white hover:border-[#0077B5] shadow-xs text-xs font-semibold transition-colors min-h-[44px] min-w-[44px] justify-center shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#17458F] focus-visible:ring-offset-2"
+                        aria-label={`${contributor.name} LinkedIn Profile`}
+                      >
+                        <Linkedin className="w-4 h-4 shrink-0" />
+                        <span className="hidden sm:inline">LinkedIn</span>
+                      </a>
                     </div>
-                    <a
-                      href="https://www.linkedin.com/in/sakshant-waghmare-51340b384/"
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white border border-slate-200 text-[#0077B5] hover:bg-[#0077B5] hover:text-white hover:border-[#0077B5] shadow-xs text-xs font-semibold transition-all min-h-[44px] min-w-[44px] justify-center"
-                      aria-label="Sakshant Waghmare LinkedIn Profile"
-                    >
-                      <Linkedin className="w-4 h-4 shrink-0" />
-                      <span className="hidden sm:inline">LinkedIn</span>
-                    </a>
-                  </div>
+                  ))}
                 </div>
               </div>
-            </div>
-
-            {/* Card 2: SRC Website Development */}
-            <div className="p-7 sm:p-8 rounded-3xl bg-white border border-slate-200 hover:border-[#17458F]/40 shadow-sm transition-all flex flex-col justify-between space-y-6">
-              <div className="space-y-4">
-                <div className="flex items-center justify-between">
-                  <div className="h-12 w-12 rounded-2xl bg-[#17458F]/10 border border-[#17458F]/20 flex items-center justify-center text-[#17458F]">
-                    <Code2 className="w-6 h-6" />
-                  </div>
-                  <span className="px-3 py-1 rounded-full bg-slate-100 text-slate-600 text-[11px] font-bold uppercase tracking-wider">
-                    Digital Platform
-                  </span>
-                </div>
-
-                <div>
-                  <h3 className="font-extrabold text-xl text-[#0F172A]">
-                    SRC Website Development
-                  </h3>
-                  <p className="text-xs sm:text-sm text-slate-600 mt-1.5 leading-relaxed">
-                    Architected and engineered the official web portal, real-time event systems, ticketing workflows, and student console architecture.
-                  </p>
-                </div>
-              </div>
-
-              <div className="space-y-3 pt-4 border-t border-slate-100">
-                <span className="text-[10px] font-bold uppercase tracking-widest text-slate-400 block">
-                  Engineering Lead
-                </span>
-
-                <div className="space-y-2.5">
-                  <div className="flex items-center justify-between p-3.5 rounded-2xl bg-slate-50 border border-slate-200/70 hover:bg-slate-100/70 transition-colors">
-                    <div>
-                      <h4 className="font-bold text-sm text-[#0F172A]">Harsh Shende</h4>
-                      <p className="text-xs text-slate-500 font-medium">CSE 4th Yr. (2026–27)</p>
-                    </div>
-                    <a
-                      href="https://www.linkedin.com/in/harsh-shende-xfr/"
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white border border-slate-200 text-[#0077B5] hover:bg-[#0077B5] hover:text-white hover:border-[#0077B5] shadow-xs text-xs font-semibold transition-all min-h-[44px] min-w-[44px] justify-center"
-                      aria-label="Harsh Shende LinkedIn Profile"
-                    >
-                      <Linkedin className="w-4 h-4 shrink-0" />
-                      <span className="hidden sm:inline">LinkedIn</span>
-                    </a>
-                  </div>
-                </div>
-              </div>
-            </div>
+            </article>
 
           </div>
         </section>
