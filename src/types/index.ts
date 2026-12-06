@@ -31,6 +31,7 @@ export type SrcFormFieldType =
   | "multiple_choice" 
   | "checkboxes" 
   | "dropdown" 
+  | "linear_scale"
   | "note"
   | "section"
   | "whatsapp_link";
@@ -50,6 +51,11 @@ export interface SrcFormField {
   sectionId?: string; // Which section this question belongs to
   goToSection?: Record<string, string>; // Option-level routing: optionValue -> targetSectionId | "next" | "submit"
   afterSection?: "next" | "submit" | string; // For section headers: where to go after this section (default: "next")
+  // Linear Scale config (type === "linear_scale")
+  scaleMin?: number;      // 0 or 1 (default: 1)
+  scaleMax?: number;      // 2 to 10 (default: 5)
+  scaleMinLabel?: string; // Optional label for min value (e.g. "Can do better")
+  scaleMaxLabel?: string; // Optional label for max value (e.g. "Excellent")
   // WhatsApp Group Link inline element (type === "whatsapp_link")
   waGroupUrl?: string;   // e.g. https://chat.whatsapp.com/inviteCode
   waGroupName?: string;  // Display name shown on the join card

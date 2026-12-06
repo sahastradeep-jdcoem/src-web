@@ -1042,7 +1042,7 @@ export default function ListingDetailPage() {
                                 <div key={q.id} className="space-y-1">
                                   <span className="text-[11px] font-bold text-slate-500 block">{q.question}</span>
                                   <p className="text-xs font-semibold text-slate-800 bg-slate-50 p-2.5 rounded-xl border border-slate-100">
-                                    {Array.isArray(ans) ? ans.join(", ") : ans ? String(ans) : "No response provided"}
+                                    {Array.isArray(ans) ? ans.join(", ") : ans !== undefined && ans !== null && ans !== "" ? String(ans) : "No response provided"}
                                   </p>
                                 </div>
                               );
@@ -1491,7 +1491,70 @@ export default function ListingDetailPage() {
                                 <option key={opt} value={opt}>{opt}</option>
                               ))}
                             </select>
-                          ) : (
+                          ) : q.type === "linear_scale" ? (() => {
+                            const sMin = q.scaleMin ?? 1;
+                            const sMax = q.scaleMax ?? 5;
+                            const scaleSteps = Array.from({ length: sMax - sMin + 1 }, (_, i) => sMin + i);
+                            const currentVal = customAnswers[q.id];
+                            return (
+                              <div id={`field-${q.id}`} className="p-4 sm:p-5 rounded-2xl bg-slate-50/70 border border-slate-200 space-y-3">
+                                <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+                                  {q.scaleMinLabel && (
+                                    <span className="hidden sm:inline-block text-xs font-semibold text-slate-600 pb-2 shrink-0 max-w-[140px] leading-snug">
+                                      {q.scaleMinLabel}
+                                    </span>
+                                  )}
+
+                                  <div className="flex flex-wrap items-center justify-center gap-2 sm:gap-4 mx-auto">
+                                    {scaleSteps.map((num) => {
+                                      const isSelected = currentVal !== undefined && currentVal !== null && String(currentVal) === String(num);
+                                      return (
+                                        <button
+                                          key={num}
+                                          type="button"
+                                          onClick={() => setCustomAnswers({ ...customAnswers, [q.id]: String(num) })}
+                                          className={cn(
+                                            "flex flex-col items-center justify-center gap-2 px-2.5 py-2 rounded-xl border transition-all cursor-pointer min-w-[44px] min-h-[56px] active:scale-95 select-none",
+                                            isSelected
+                                              ? "bg-[#17458F]/8 border-[#17458F] text-[#17458F] shadow-2xs"
+                                              : "bg-white border-slate-200 text-slate-700 hover:border-slate-300 hover:bg-slate-50"
+                                          )}
+                                        >
+                                          <span className={cn("text-xs font-bold", isSelected ? "text-[#17458F]" : "text-slate-700")}>
+                                            {num}
+                                          </span>
+                                          <div
+                                            className={cn(
+                                              "w-4 h-4 rounded-full border flex items-center justify-center transition-all",
+                                              isSelected
+                                                ? "border-[#17458F] bg-[#17458F]"
+                                                : "border-slate-300 bg-white"
+                                            )}
+                                          >
+                                            {isSelected && <div className="w-1.5 h-1.5 rounded-full bg-white" />}
+                                          </div>
+                                        </button>
+                                      );
+                                    })}
+                                  </div>
+
+                                  {q.scaleMaxLabel && (
+                                    <span className="hidden sm:inline-block text-xs font-semibold text-slate-600 pb-2 text-right shrink-0 max-w-[140px] leading-snug">
+                                      {q.scaleMaxLabel}
+                                    </span>
+                                  )}
+                                </div>
+
+                                {/* Mobile Endpoint Labels */}
+                                {(q.scaleMinLabel || q.scaleMaxLabel) && (
+                                  <div className="flex sm:hidden items-center justify-between gap-4 pt-1 text-[11px] font-semibold text-slate-500">
+                                    <span>{q.scaleMinLabel ? `${sMin}: ${q.scaleMinLabel}` : ""}</span>
+                                    <span className="text-right">{q.scaleMaxLabel ? `${sMax}: ${q.scaleMaxLabel}` : ""}</span>
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          })() : (
                             <input
                               id={`field-${q.id}`}
                               type="text"

@@ -1262,6 +1262,7 @@ export default function AdminRegistrationsPage() {
       case "multiple_choice": return "Multiple Choice";
       case "checkboxes": return "Checkboxes";
       case "dropdown": return "Dropdown";
+      case "linear_scale": return "Linear Scale";
       default: return "Custom Field";
     }
   };
@@ -1461,7 +1462,8 @@ export default function AdminRegistrationsPage() {
     const responses: { respondent: RegistrationRecord; answer: any }[] = [];
     const optionCounts: Record<string, { count: number; respondents: RegistrationRecord[] }> = {};
 
-    const isChoice = q.type === "multiple_choice" || q.type === "checkboxes" || q.type === "dropdown";
+    const isScale = q.type === "linear_scale";
+    const isChoice = q.type === "multiple_choice" || q.type === "checkboxes" || q.type === "dropdown" || isScale;
 
     if (q.options && isChoice) {
       q.options.forEach((opt) => {

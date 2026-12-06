@@ -139,10 +139,17 @@ export function SrcFormsResponseViewer({
 
   // Question Aggregation Helper
   const getQuestionAggregation = (q: SrcFormField) => {
-    const isChoice = q.type === "multiple_choice" || q.type === "checkboxes" || q.type === "dropdown";
+    const isScale = q.type === "linear_scale";
+    const isChoice = q.type === "multiple_choice" || q.type === "checkboxes" || q.type === "dropdown" || isScale;
     const optionCounts: Record<string, { count: number; respondents: SrcFormsResponseRecord[] }> = {};
 
-    if (isChoice && q.options) {
+    if (isScale) {
+      const sMin = q.scaleMin ?? 1;
+      const sMax = q.scaleMax ?? 5;
+      for (let i = sMin; i <= sMax; i++) {
+        optionCounts[String(i)] = { count: 0, respondents: [] };
+      }
+    } else if (isChoice && q.options) {
       q.options.forEach((opt) => {
         optionCounts[opt] = { count: 0, respondents: [] };
       });
@@ -174,7 +181,9 @@ export function SrcFormsResponseViewer({
     return {
       totalAnswered,
       isChoice,
-      optionCounts: Object.entries(optionCounts).sort((a, b) => b[1].count - a[1].count),
+      optionCounts: isScale
+        ? Object.entries(optionCounts).sort((a, b) => Number(a[0]) - Number(b[0]))
+        : Object.entries(optionCounts).sort((a, b) => b[1].count - a[1].count),
       textAnswers,
     };
   };

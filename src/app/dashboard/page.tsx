@@ -2568,6 +2568,60 @@ export default function StudentDashboardPage() {
                                               ))}
                                             </select>
                                           )}
+
+                                          {/* Linear Scale */}
+                                          {field.type === "linear_scale" && (() => {
+                                            const sMin = field.scaleMin ?? 1;
+                                            const sMax = field.scaleMax ?? 5;
+                                            const scaleSteps = Array.from({ length: sMax - sMin + 1 }, (_, i) => sMin + i);
+                                            return (
+                                              <div className="p-3.5 rounded-xl bg-slate-50/70 border border-slate-200 space-y-2.5">
+                                                <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+                                                  {field.scaleMinLabel && (
+                                                    <span className="hidden sm:inline-block text-xs font-semibold text-slate-600 pb-2 shrink-0 max-w-[140px] leading-snug">
+                                                      {field.scaleMinLabel}
+                                                    </span>
+                                                  )}
+                                                  <div className="flex flex-wrap items-center justify-center gap-2 sm:gap-3 mx-auto">
+                                                    {scaleSteps.map((num) => {
+                                                      const isSelected = qVal !== undefined && qVal !== null && String(qVal) === String(num);
+                                                      return (
+                                                        <button
+                                                          key={num}
+                                                          type="button"
+                                                          onClick={() => handleAnswerChange(item.id, field.id, String(num))}
+                                                          className={cn(
+                                                            "flex flex-col items-center justify-center gap-1.5 px-2.5 py-2 rounded-xl border transition-all cursor-pointer min-w-[40px] min-h-[50px]",
+                                                            isSelected
+                                                              ? "bg-emerald-50 border-emerald-600 text-emerald-900 shadow-2xs"
+                                                              : "bg-white border-slate-200 text-slate-700 hover:bg-slate-100"
+                                                          )}
+                                                        >
+                                                          <span className={cn("text-xs font-bold", isSelected ? "text-emerald-700" : "text-slate-700")}>
+                                                            {num}
+                                                          </span>
+                                                          <div className={cn("w-4 h-4 rounded-full border flex items-center justify-center", isSelected ? "border-emerald-600 bg-emerald-600" : "border-slate-300 bg-white")}>
+                                                            {isSelected && <div className="w-1.5 h-1.5 rounded-full bg-white" />}
+                                                          </div>
+                                                        </button>
+                                                      );
+                                                    })}
+                                                  </div>
+                                                  {field.scaleMaxLabel && (
+                                                    <span className="hidden sm:inline-block text-xs font-semibold text-slate-600 pb-2 text-right shrink-0 max-w-[140px] leading-snug">
+                                                      {field.scaleMaxLabel}
+                                                    </span>
+                                                  )}
+                                                </div>
+                                                {(field.scaleMinLabel || field.scaleMaxLabel) && (
+                                                  <div className="flex sm:hidden items-center justify-between gap-4 pt-1 text-[11px] font-semibold text-slate-500">
+                                                    <span>{field.scaleMinLabel ? `${sMin}: ${field.scaleMinLabel}` : ""}</span>
+                                                    <span className="text-right">{field.scaleMaxLabel ? `${sMax}: ${field.scaleMaxLabel}` : ""}</span>
+                                                  </div>
+                                                )}
+                                              </div>
+                                            );
+                                          })()}
                                         </div>
                                       );
                                     })}

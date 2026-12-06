@@ -149,9 +149,10 @@ export function ListingResponsesView({
     const records: { respondent: ListingResponseRecord; answer: any }[] = [];
     const optionCounts: Record<string, { count: number; respondents: ListingResponseRecord[] }> = {};
 
-    const isChoice = q.type === "multiple_choice" || q.type === "checkboxes" || q.type === "dropdown";
+    const isScale = q.type === "linear_scale";
+    const isChoice = q.type === "multiple_choice" || q.type === "checkboxes" || q.type === "dropdown" || isScale;
 
-    if (q.options && isChoice) {
+    if (q.options && isChoice && !isScale) {
       q.options.forEach((opt) => {
         optionCounts[opt] = { count: 0, respondents: [] };
       });
@@ -193,7 +194,9 @@ export function ListingResponsesView({
       totalAnswered: records.length,
       records,
       isChoice,
-      optionCounts: Object.entries(optionCounts).sort((a, b) => b[1].count - a[1].count),
+      optionCounts: isScale
+        ? Object.entries(optionCounts).sort((a, b) => Number(a[0]) - Number(b[0]))
+        : Object.entries(optionCounts).sort((a, b) => b[1].count - a[1].count),
     };
   };
 
@@ -206,6 +209,8 @@ export function ListingResponsesView({
         return "Checkboxes (Multi)";
       case "dropdown":
         return "Dropdown";
+      case "linear_scale":
+        return "Linear Scale";
       case "long_text":
         return "Long Text / Paragraph";
       case "short_text":

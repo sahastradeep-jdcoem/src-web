@@ -27,6 +27,7 @@ import {
   ArrowRight,
   RotateCcw,
   X,
+  SlidersHorizontal,
 } from "lucide-react";
 import { 
   getFormSectionGroups, 
@@ -104,6 +105,12 @@ const QUESTION_TYPE_CONFIG: Record<SrcFormFieldType, { label: string; icon: any;
     icon: ChevronDown,
     placeholder: "e.g. Academic Department",
     desc: "Compact dropdown list selector",
+  },
+  linear_scale: {
+    label: "Linear Scale",
+    icon: SlidersHorizontal,
+    placeholder: "e.g. How would you rate the overall organization?",
+    desc: "Numeric rating scale (e.g. 1 to 5) with optional endpoint labels",
   },
   note: {
     label: "Council Notice / Banner",
@@ -185,6 +192,10 @@ export function SrcFormsBuilder({
       afterSection: isSection ? "next" : undefined,
       waGroupUrl: isWhatsapp ? "" : undefined,
       waGroupName: isWhatsapp ? "" : undefined,
+      scaleMin: type === "linear_scale" ? 1 : undefined,
+      scaleMax: type === "linear_scale" ? 5 : undefined,
+      scaleMinLabel: type === "linear_scale" ? "" : undefined,
+      scaleMaxLabel: type === "linear_scale" ? "" : undefined,
     };
     onChange([...activeFields, newField]);
   };
@@ -201,6 +212,12 @@ export function SrcFormsBuilder({
         (!merged.options || merged.options.length === 0)
       ) {
         merged.options = ["Option 1", "Option 2"];
+      }
+
+      // Initialize default linear scale bounds if switching to linear_scale
+      if (updates.type === "linear_scale") {
+        if (merged.scaleMin === undefined) merged.scaleMin = 1;
+        if (merged.scaleMax === undefined) merged.scaleMax = 5;
       }
 
       // Clear goToSection if type changes away from branching-eligible
@@ -570,6 +587,14 @@ export function SrcFormsBuilder({
           >
             <Plus className="w-3 h-3 text-emerald-600" />
             <span>+ Checkboxes</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => addField("linear_scale")}
+            className="px-2.5 py-1.5 rounded-xl bg-white hover:bg-slate-100 border border-slate-200 text-[11px] font-bold text-slate-700 transition-colors flex items-center gap-1 cursor-pointer shadow-2xs"
+          >
+            <SlidersHorizontal className="w-3 h-3 text-indigo-600" />
+            <span>+ Linear Scale</span>
           </button>
           <button
             type="button"
@@ -1007,6 +1032,7 @@ export function SrcFormsBuilder({
                                 <option value="multiple_choice">🔘 Multiple Choice</option>
                                 <option value="checkboxes">☑️ Checkboxes</option>
                                 <option value="dropdown">🔽 Dropdown</option>
+                                <option value="linear_scale">📏 Linear Scale</option>
                                 <option value="note">⚠️ Important Note</option>
                                 <option value="section">🗂️ Section Divider</option>
                                 <option value="whatsapp_link">💬 WhatsApp Group Link</option>
@@ -1164,6 +1190,89 @@ export function SrcFormsBuilder({
                               </button>
                             </div>
                           )}
+
+                          {/* Linear Scale Config Editor */}
+                          {f.type === "linear_scale" && (() => {
+                            const sMin = f.scaleMin ?? 1;
+                            const sMax = f.scaleMax ?? 5;
+                            const scaleSteps = Array.from({ length: sMax - sMin + 1 }, (_, i) => sMin + i);
+                            return (
+                              <div className="pl-0 sm:pl-8 space-y-3 pt-2 border-t border-slate-100">
+                                <div className="flex flex-wrap items-center gap-2.5">
+                                  <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                                    Scale Range:
+                                  </span>
+                                  <select
+                                    value={sMin}
+                                    onChange={(e) => updateField(f.id, { scaleMin: Number(e.target.value) })}
+                                    className="px-2.5 py-1.5 rounded-lg bg-slate-50 border border-slate-200 text-xs font-bold text-slate-800 focus:outline-none focus:border-[#17458F] cursor-pointer"
+                                  >
+                                    <option value={0}>0</option>
+                                    <option value={1}>1</option>
+                                  </select>
+                                  <span className="text-xs font-semibold text-slate-500">to</span>
+                                  <select
+                                    value={sMax}
+                                    onChange={(e) => updateField(f.id, { scaleMax: Number(e.target.value) })}
+                                    className="px-2.5 py-1.5 rounded-lg bg-slate-50 border border-slate-200 text-xs font-bold text-slate-800 focus:outline-none focus:border-[#17458F] cursor-pointer"
+                                  >
+                                    {[2, 3, 4, 5, 6, 7, 8, 9, 10].map((n) => (
+                                      <option key={n} value={n}>{n}</option>
+                                    ))}
+                                  </select>
+                                </div>
+
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                                  <div className="flex items-center gap-2">
+                                    <span className="w-6 text-center text-xs font-mono font-bold text-slate-500 shrink-0">
+                                      {sMin}
+                                    </span>
+                                    <input
+                                      type="text"
+                                      value={f.scaleMinLabel || ""}
+                                      onChange={(e) => updateField(f.id, { scaleMinLabel: e.target.value })}
+                                      placeholder="Label (optional, e.g. Can do better)"
+                                      className="flex-1 px-3 py-1.5 rounded-lg bg-slate-50 border border-slate-200 text-xs font-medium text-slate-800 focus:outline-none focus:border-[#17458F] focus:bg-white"
+                                    />
+                                  </div>
+                                  <div className="flex items-center gap-2">
+                                    <span className="w-6 text-center text-xs font-mono font-bold text-slate-500 shrink-0">
+                                      {sMax}
+                                    </span>
+                                    <input
+                                      type="text"
+                                      value={f.scaleMaxLabel || ""}
+                                      onChange={(e) => updateField(f.id, { scaleMaxLabel: e.target.value })}
+                                      placeholder="Label (optional, e.g. Excellent)"
+                                      className="flex-1 px-3 py-1.5 rounded-lg bg-slate-50 border border-slate-200 text-xs font-medium text-slate-800 focus:outline-none focus:border-[#17458F] focus:bg-white"
+                                    />
+                                  </div>
+                                </div>
+
+                                {/* Compact Live Scale Preview */}
+                                <div className="p-3 rounded-xl bg-slate-50/80 border border-slate-200/80 flex items-center justify-between gap-2 overflow-x-auto">
+                                  {f.scaleMinLabel && (
+                                    <span className="text-[11px] font-medium text-slate-500 shrink-0">
+                                      {f.scaleMinLabel}
+                                    </span>
+                                  )}
+                                  <div className="flex items-center justify-center gap-3 mx-auto">
+                                    {scaleSteps.map((num) => (
+                                      <div key={num} className="flex flex-col items-center gap-1">
+                                        <span className="text-[11px] font-bold text-slate-600">{num}</span>
+                                        <div className="w-4 h-4 rounded-full border border-slate-300 bg-white" />
+                                      </div>
+                                    ))}
+                                  </div>
+                                  {f.scaleMaxLabel && (
+                                    <span className="text-[11px] font-medium text-slate-500 shrink-0">
+                                      {f.scaleMaxLabel}
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+                            );
+                          })()}
 
                           {/* Field Bottom Toolbar */}
                           <div className="flex items-center justify-between pt-2.5 border-t border-slate-100 text-xs">
@@ -1596,6 +1705,49 @@ function PreviewField({
           ))}
         </select>
       )}
+
+      {field.type === "linear_scale" && (() => {
+        const sMin = field.scaleMin ?? 1;
+        const sMax = field.scaleMax ?? 5;
+        const scaleSteps = Array.from({ length: sMax - sMin + 1 }, (_, i) => sMin + i);
+        return (
+          <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              {field.scaleMinLabel && (
+                <span className="text-[11px] font-medium text-slate-500">{field.scaleMinLabel}</span>
+              )}
+              <div className="flex items-center gap-2 mx-auto">
+                {scaleSteps.map((num) => {
+                  const isSelected = String(value) === String(num);
+                  return (
+                    <button
+                      key={num}
+                      type="button"
+                      onClick={() => onChange(String(num))}
+                      className="flex flex-col items-center gap-1 cursor-pointer group"
+                    >
+                      <span className={cn("text-[11px] font-bold", isSelected ? "text-[#17458F]" : "text-slate-600")}>
+                        {num}
+                      </span>
+                      <div
+                        className={cn(
+                          "w-4 h-4 rounded-full border flex items-center justify-center transition-all",
+                          isSelected ? "border-[#17458F] bg-[#17458F]" : "border-slate-300 bg-white group-hover:border-slate-400"
+                        )}
+                      >
+                        {isSelected && <div className="w-1.5 h-1.5 rounded-full bg-white" />}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+              {field.scaleMaxLabel && (
+                <span className="text-[11px] font-medium text-slate-500">{field.scaleMaxLabel}</span>
+              )}
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 }
