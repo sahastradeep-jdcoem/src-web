@@ -39,7 +39,6 @@ import {
   ChevronLeft,
   Maximize2,
   CalendarPlus,
-  Compass,
   ClipboardList,
   Send,
   Edit2,
@@ -268,7 +267,6 @@ export default function StudentDashboardPage() {
   // States & Feedbacks
   const [isDownloadingTicket, setIsDownloadingTicket] = useState(false);
   const [ticketDownloadSuccess, setTicketDownloadSuccess] = useState(false);
-  const [copiedBtId, setCopiedBtId] = useState(false);
   const [copiedUpiId, setCopiedUpiId] = useState<string | null>(null);
 
   // SRC Dispatches & Forms state
@@ -322,9 +320,6 @@ export default function StudentDashboardPage() {
       if (isUpi) {
         setCopiedUpiId(text);
         setTimeout(() => setCopiedUpiId(null), 2500);
-      } else {
-        setCopiedBtId(true);
-        setTimeout(() => setCopiedBtId(false), 2500);
       }
     }
   };
@@ -1277,35 +1272,21 @@ export default function StudentDashboardPage() {
 
               {/* Detailed credentials strip */}
               <div className="flex flex-wrap items-center gap-2.5 text-xs text-slate-300 pt-2">
-                {/* BT ID Chip with 1-click Copy */}
-                <button
-                  type="button"
-                  onClick={() => copyToClipboard(displayBtId)}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-900/60 hover:bg-slate-900 text-slate-200 border border-slate-700/80 font-mono font-bold transition-all cursor-pointer group"
-                  title="Click to copy BT ID"
-                >
-                  <span className="text-[#E78023]">{displayBtId}</span>
-                  {copiedBtId ? (
-                    <Check className="w-3.5 h-3.5 text-emerald-400" />
-                  ) : (
-                    <Copy className="w-3 h-3 text-slate-400 group-hover:text-white" />
-                  )}
-                  {copiedBtId && <span className="text-[10px] text-emerald-400 font-sans">Copied!</span>}
-                </button>
-
                 {btIdValidation.isFlagged && (
-                  <button
-                    type="button"
-                    onClick={openProfileModal}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/50 text-amber-300 text-[10px] font-bold tracking-wide transition-colors cursor-pointer"
-                    title="Your BT ID has formatting discrepancies. Click to update."
-                  >
-                    <AlertTriangle className="w-3 h-3 text-amber-400 animate-pulse" />
-                    <span>FLAGGED</span>
-                  </button>
+                  <>
+                    <button
+                      type="button"
+                      onClick={openProfileModal}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/50 text-amber-300 text-[10px] font-bold tracking-wide transition-colors cursor-pointer"
+                      title="Your BT ID has formatting discrepancies. Click to update."
+                    >
+                      <AlertTriangle className="w-3 h-3 text-amber-400 animate-pulse" />
+                      <span>FLAGGED</span>
+                    </button>
+                    <span className="hidden sm:inline text-slate-600">•</span>
+                  </>
                 )}
 
-                <span className="hidden sm:inline text-slate-600">•</span>
                 <span className="font-medium text-slate-200">{displayDepartment}</span>
                 <span className="hidden sm:inline text-slate-600">•</span>
                 <span className="text-slate-300">{displayYear}</span>
@@ -1343,14 +1324,6 @@ export default function StudentDashboardPage() {
                 <Pencil className="w-3.5 h-3.5 mr-1.5" />
                 <span>Edit Profile</span>
               </Button>
-
-              <Link
-                href="/events"
-                className="inline-flex items-center gap-1.5 py-2.5 px-4 rounded-xl bg-[#E78023] hover:bg-[#d57017] text-white font-bold text-xs shadow-md shadow-[#E78023]/20 transition-all cursor-pointer"
-              >
-                <Compass className="w-3.5 h-3.5" />
-                <span>Explore Events</span>
-              </Link>
 
               <Button
                 onClick={() => logout()}
@@ -1428,9 +1401,6 @@ export default function StudentDashboardPage() {
             <p className="font-heading font-black text-2xl text-slate-900">
               {registrations.filter((r) => r.status !== "CHECKED_IN" && r.status !== "CANCELLED").length}
             </p>
-            <p className="text-[11px] text-slate-500 font-medium truncate pt-1">
-              Ready for campus check-in
-            </p>
           </div>
 
           {/* Card 2: My Certificates */}
@@ -1453,9 +1423,6 @@ export default function StudentDashboardPage() {
                 certificates.length
               )}
             </p>
-            <p className="text-[11px] text-slate-500 font-medium truncate pt-1">
-              Verified digital credentials
-            </p>
           </div>
 
           {/* Card 3: Events Attended */}
@@ -1477,9 +1444,6 @@ export default function StudentDashboardPage() {
             <p className="font-heading font-black text-2xl text-emerald-700">
               {registrations.filter((r) => r.status === "CHECKED_IN").length}
             </p>
-            <p className="text-[11px] text-slate-500 font-medium truncate pt-1">
-              Verified attendance records
-            </p>
           </div>
 
           {/* Card 4: Engagement Hub */}
@@ -1497,9 +1461,6 @@ export default function StudentDashboardPage() {
             </div>
             <p className="font-heading font-black text-2xl text-[#17458F]">
               {hubResponses.length}
-            </p>
-            <p className="text-[11px] text-slate-500 font-medium truncate pt-1">
-              Contests, ballots & tickets
             </p>
           </div>
 
@@ -1528,9 +1489,6 @@ export default function StudentDashboardPage() {
                 : isFaculty 
                 ? "Faculty Staff" 
                 : "Student Delegate"}
-            </p>
-            <p className="text-[11px] text-slate-500 font-medium truncate pt-1">
-              {isVerifiedSrcMember ? "Executive access authorized" : "Universal badge issued"}
             </p>
           </div>
 
@@ -2753,14 +2711,6 @@ export default function StudentDashboardPage() {
                     Attended ({registrations.filter((r) => r.status === "CHECKED_IN").length})
                   </button>
                 </div>
-
-                <Link
-                  href="/events"
-                  className="text-xs font-bold text-[#E78023] hover:text-[#d57017] flex items-center gap-1"
-                >
-                  <span>Explore More</span>
-                  <ChevronRight className="w-3.5 h-3.5" />
-                </Link>
               </div>
 
               {/* Passes Cards List */}
@@ -2974,10 +2924,6 @@ export default function StudentDashboardPage() {
                 <h3 className="font-heading font-extrabold text-sm uppercase tracking-wider text-slate-700">
                   Digital Accreditation Pass
                 </h3>
-                <span className="text-[10px] font-bold text-emerald-600 flex items-center gap-1 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200">
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                  VERIFIED
-                </span>
               </div>
 
               {/* Accreditation Badge Card */}
