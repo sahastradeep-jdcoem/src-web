@@ -24,6 +24,8 @@ import {
   documentId 
 } from "firebase/firestore";
 import { getStoredUsers, RegisteredUserRecord } from "./usersStore";
+import { resolveTenureForEvent } from "./eventsStore";
+import { CouncilTenure } from "./tenureStore";
 
 export const LISTINGS_STORAGE_KEY = "src_listings_v1";
 export const RESPONSES_STORAGE_KEY = "src_listing_responses_v1";
@@ -1013,6 +1015,23 @@ function matchesListingRef(
   if (targetSlug && recordListingSlug && recordListingSlug === targetSlug) return true;
   if (targetSlug && recordListingId === targetSlug) return true;
   return false;
+}
+
+export function resolveTenureForListing(
+  listing: Partial<ListingItem> | null | undefined,
+  tenuresList?: CouncilTenure[]
+): CouncilTenure | null {
+  if (!listing || !Array.isArray(tenuresList) || tenuresList.length === 0) return null;
+  const targetDate = listing.deadline || listing.startDate || listing.publishedAt;
+  return resolveTenureForEvent(
+    {
+      date: targetDate,
+      rawDate: targetDate,
+      tenureId: listing.tenureId,
+      tenureLabel: listing.tenureLabel,
+    },
+    tenuresList
+  );
 }
 
 /**

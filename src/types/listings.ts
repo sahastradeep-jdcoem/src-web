@@ -99,6 +99,10 @@ export interface ListingItem {
   deadline?: string;
   publishedAt?: string;
 
+  // Tenure Association
+  tenureId?: string;
+  tenureLabel?: string;
+
   // Generic Hierarchy (Parent-Child)
   isParentFest?: boolean;
   parentEventId?: string;

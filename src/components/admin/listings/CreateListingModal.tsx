@@ -39,7 +39,9 @@ import { ListingItem, ListingType, ListingPillar, TargetAudience, ListingStatus 
 import { SrcFormsBuilder } from "@/components/admin/forms/SrcFormsBuilder";
 import { UniversalImageUploader } from "@/components/ui/UniversalImageUploader";
 import { SrcFormField, CustomQuestion } from "@/types";
-import { saveStoredListings, getStoredListings } from "@/lib/listingsStore";
+import { saveStoredListings, getStoredListings, resolveTenureForListing } from "@/lib/listingsStore";
+import { getStoredTenures } from "@/lib/tenureStore";
+import { getActiveTenure } from "@/lib/tenureEngine";
 import { getStoredClubs, withHostingCommitteeClub, isCharteredClub } from "@/lib/councilStore";
 import { validateSectionGraph } from "@/lib/srcFormsHelper";
 import { cn } from "@/lib/utils";
@@ -636,6 +638,19 @@ export function CreateListingModal({
         const oldSuffix = initialData.slug.split("-").pop() || Date.now().toString().slice(-4);
         const newSlug = initialData.title !== title.trim() ? `${baseSlug}-${oldSuffix}` : initialData.slug;
 
+        const publishedAtVal = asDraft ? initialData.publishedAt : (initialData.publishedAt || new Date().toISOString());
+        const tenures = getStoredTenures();
+        const resolvedTenure = resolveTenureForListing(
+          {
+            deadline: deadline || undefined,
+            startDate: initialData.startDate,
+            publishedAt: publishedAtVal,
+            tenureId: initialData.tenureId,
+            tenureLabel: initialData.tenureLabel,
+          },
+          tenures
+        ) || getActiveTenure();
+
         const updatedListing: ListingItem = {
           ...initialData,
           title: title.trim(),
@@ -645,7 +660,9 @@ export function CreateListingModal({
           status: targetStatus,
           isLive: isLiveFlag,
           isAcceptingResponses: asDraft ? false : isAcceptingResponses,
-          publishedAt: asDraft ? initialData.publishedAt : (initialData.publishedAt || new Date().toISOString()),
+          publishedAt: publishedAtVal,
+          tenureId: initialData.tenureId || resolvedTenure?.id,
+          tenureLabel: initialData.tenureLabel || resolvedTenure?.label,
           summary: summary.trim() || title.trim(),
           description: description.trim() || summary.trim() || title.trim(),
           organizer: organizer.trim() || clubOwnerScope?.name || "SRC JDCOEM",
@@ -729,6 +746,16 @@ export function CreateListingModal({
       const baseSlug = title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, "");
       const uniqueSlug = `${baseSlug}-${Date.now().toString().slice(-4)}`;
 
+      const publishedAtVal = asDraft ? undefined : new Date().toISOString();
+      const tenures = getStoredTenures();
+      const resolvedTenure = resolveTenureForListing(
+        {
+          deadline: deadline || undefined,
+          publishedAt: publishedAtVal || new Date().toISOString(),
+        },
+        tenures
+      ) || getActiveTenure();
+
       const newListing: ListingItem = {
         id: `list-${Date.now()}`,
         slug: uniqueSlug,
@@ -738,7 +765,9 @@ export function CreateListingModal({
         status: targetStatus,
         isLive: isLiveFlag,
         isAcceptingResponses: asDraft ? false : isAcceptingResponses,
-        publishedAt: asDraft ? undefined : new Date().toISOString(),
+        publishedAt: publishedAtVal,
+        tenureId: resolvedTenure?.id,
+        tenureLabel: resolvedTenure?.label,
         targetAudience,
         isInterCollege: targetAudience === "inter_college",
         summary: summary.trim() || title.trim(),

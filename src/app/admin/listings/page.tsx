@@ -37,6 +37,7 @@ import {
   saveStoredListingResponse,
   deleteStoredListingResponse,
   deleteListingPermanentlyFromFirestore,
+  resolveTenureForListing,
   RESPONSES_STORAGE_KEY,
   getPollStats
 } from "@/lib/listingsStore";
@@ -49,6 +50,8 @@ import { ListingResponsesView } from "@/components/admin/listings/ListingRespons
 import { EventFormModal, EventFormData, formatDateToReadable } from "@/components/admin/events/EventFormModal";
 import { getStoredEvents, saveStoredEvents, subscribeToEvents } from "@/lib/eventsStore";
 import { getStoredClubs, withHostingCommitteeClub } from "@/lib/councilStore";
+import { getStoredTenures, syncTenuresFromFirestore, subscribeToTenures, CouncilTenure } from "@/lib/tenureStore";
+import { getActiveTenure } from "@/lib/tenureEngine";
 import { syncUsersFromFirestore } from "@/lib/usersStore";
 import { EventItem } from "@/types";
 import { Modal } from "@/components/ui/Modal";
@@ -68,6 +71,18 @@ export default function AdminListingsPage() {
   const [isCreateEventOpen, setIsCreateEventOpen] = useState(false);
   const [eventsList, setEventsList] = useState<EventItem[]>([]);
   const [clubsList, setClubsList] = useState<any[]>([]);
+  const [tenuresList, setTenuresList] = useState<CouncilTenure[]>(() => {
+    if (typeof window !== "undefined") {
+      try {
+        return getStoredTenures();
+      } catch {}
+    }
+    return [];
+  });
+  const [userSelectedTenure, setUserSelectedTenure] = useState(false);
+  const [selectedTenureId, setSelectedTenureId] = useState<string>(() => {
+    return getActiveTenure().id;
+  });
   const [pendingUploads, setPendingUploads] = useState(0);
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -121,6 +136,35 @@ export default function AdminListingsPage() {
       if (data && Array.isArray(data)) setEventsList(data);
     });
 
+    syncTenuresFromFirestore().then((tenures) => {
+      if (tenures && tenures.length > 0) {
+        setTenuresList(tenures);
+        if (!userSelectedTenure) {
+          const latest = tenures.find((t) => t.isCurrent) || tenures.find((t) => t.status === "active") || tenures[0];
+          if (latest) setSelectedTenureId(latest.id);
+        }
+      }
+    });
+
+    const unsubTenures = subscribeToTenures((tenures) => {
+      if (tenures && tenures.length > 0) {
+        setTenuresList(tenures);
+        if (!userSelectedTenure) {
+          const latest = tenures.find((t) => t.isCurrent) || tenures.find((t) => t.status === "active") || tenures[0];
+          if (latest) setSelectedTenureId(latest.id);
+        }
+      }
+    });
+
+    const handleTenureUpdate = () => {
+      const tenures = getStoredTenures();
+      setTenuresList(tenures);
+      if (!userSelectedTenure && tenures.length > 0) {
+        const latest = tenures.find((t) => t.isCurrent) || tenures.find((t) => t.status === "active") || tenures[0];
+        if (latest) setSelectedTenureId(latest.id);
+      }
+    };
+
     const handleResponsesUpdate = (e: any) => {
       setResponses(e?.detail || getStoredListingResponses());
     };
@@ -142,16 +186,21 @@ export default function AdminListingsPage() {
     window.addEventListener("src_users_updated", handleUsersUpdate);
     window.addEventListener("src_events_updated", handleEventsUpdate);
     window.addEventListener("src_clubs_updated", handleEventsUpdate);
+    window.addEventListener("src_tenure_changed", handleTenureUpdate);
+    window.addEventListener("src_tenures_updated", handleTenureUpdate);
     return () => {
       unsubListings();
       unsubResponses();
       unsubEvents();
+      unsubTenures();
       window.removeEventListener("src_listing_responses_updated", handleResponsesUpdate);
       window.removeEventListener("src_users_updated", handleUsersUpdate);
       window.removeEventListener("src_events_updated", handleEventsUpdate);
       window.removeEventListener("src_clubs_updated", handleEventsUpdate);
+      window.removeEventListener("src_tenure_changed", handleTenureUpdate);
+      window.removeEventListener("src_tenures_updated", handleTenureUpdate);
     };
-  }, []);
+  }, [userSelectedTenure]);
 
   const showToast = (msg: string) => {
     setNotice(msg);
@@ -254,9 +303,37 @@ export default function AdminListingsPage() {
     showToast(`Event "${created.name}" published successfully.`);
   };
 
+  // Listings scoped to the selected tenure (other tenures are not loaded until selected)
+  const tenureFilteredListings = useMemo(() => {
+    const scoped = isClubOwner
+      ? listings.filter((item) => isEntityOwnedByClub(item, adminAccess))
+      : listings;
+
+    if (selectedTenureId === "all") return scoped;
+
+    const matchedTenure = tenuresList.find((t) => t.id === selectedTenureId);
+    if (!matchedTenure) {
+      return scoped.filter((item) => {
+        const resolved = resolveTenureForListing(item, tenuresList);
+        return resolved ? resolved.id === selectedTenureId : item.tenureId === selectedTenureId;
+      });
+    }
+
+    if (matchedTenure.isCurrent || matchedTenure.status === "active") {
+      return scoped.filter((item) => {
+        const resolved = resolveTenureForListing(item, tenuresList);
+        return resolved ? resolved.id === matchedTenure.id : (item.tenureId === matchedTenure.id || !item.tenureId);
+      });
+    }
+
+    return scoped.filter((item) => {
+      const resolved = resolveTenureForListing(item, tenuresList);
+      return resolved ? resolved.id === matchedTenure.id : item.tenureId === matchedTenure.id;
+    });
+  }, [listings, selectedTenureId, tenuresList, isClubOwner, adminAccess]);
+
   const filteredListings = useMemo(() => {
-    return listings.filter((item) => {
-      if (isClubOwner && !isEntityOwnedByClub(item, adminAccess)) return false;
+    return tenureFilteredListings.filter((item) => {
       if (selectedPillar !== "all") {
         if (selectedPillar === "forms" || selectedPillar === "applications") {
           const isFormItem = item.pillar === "forms" || item.pillar === "applications" || item.type === "forms" || item.type === "application";
@@ -277,7 +354,7 @@ export default function AdminListingsPage() {
       }
       return true;
     });
-  }, [listings, selectedPillar, searchQuery, isClubOwner, adminAccess]);
+  }, [tenureFilteredListings, selectedPillar, searchQuery]);
 
   // Responses belonging to the actively inspected listing
   const activeListingResponses = useMemo(() => {
@@ -671,7 +748,7 @@ export default function AdminListingsPage() {
                 <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
                 <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
               </span>
-              <span className="font-bold text-[#17458F] tabular-nums text-xs">{listings.length}</span>
+              <span className="font-bold text-[#17458F] tabular-nums text-xs">{tenureFilteredListings.length}</span>
               <span className="text-slate-500 font-medium text-xs">Active Listings</span>
             </div>
           </div>
@@ -727,16 +804,37 @@ export default function AdminListingsPage() {
             ))}
           </div>
 
-          {/* Search Box */}
-          <div className="relative w-full md:w-72">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search title, type, or entity..."
-              className="w-full pl-10 pr-4 py-2 rounded-xl bg-white border border-slate-200 text-xs font-medium text-slate-900 focus:outline-none focus:border-[#17458F]"
-            />
+          {/* Tenure Filter & Search Box */}
+          <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 w-full md:w-auto">
+            <div className="relative">
+              <select
+                value={selectedTenureId}
+                onChange={(e) => {
+                  setUserSelectedTenure(true);
+                  setSelectedTenureId(e.target.value);
+                }}
+                className="h-9 pl-3 pr-8 rounded-xl bg-white border border-slate-200 text-xs font-semibold text-slate-700 focus:outline-none focus:border-[#17458F] transition-colors cursor-pointer appearance-none shadow-2xs w-full sm:w-auto"
+              >
+                <option value="all">All Tenures</option>
+                {tenuresList.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.tenureNumber} ({t.label})
+                  </option>
+                ))}
+              </select>
+              <Calendar className="w-3.5 h-3.5 text-slate-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            </div>
+
+            <div className="relative w-full md:w-64">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Search title, type, or entity..."
+                className="w-full h-9 pl-10 pr-4 rounded-xl bg-white border border-slate-200 text-xs font-medium text-slate-900 focus:outline-none focus:border-[#17458F]"
+              />
+            </div>
           </div>
         </div>
 
