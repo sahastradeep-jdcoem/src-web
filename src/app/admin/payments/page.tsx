@@ -2438,7 +2438,7 @@ export default function AdminPaymentsPage() {
             }`}
           >
             <Radio className={`w-3.5 h-3.5 ${statusTab === "signals" ? "text-cyan-300" : "text-[#17458F]"} animate-pulse`} />
-            <span>{statusTab === "signals" ? "← Back to Payments" : "📡 PayHook Live Signals"}</span>
+            <span>{statusTab === "signals" ? "← Back to Payments" : "PayHook Live Signals"}</span>
           </button>
 
           <button
@@ -2715,7 +2715,7 @@ export default function AdminPaymentsPage() {
           <button
             type="button"
             onClick={() => setStatusTab("suspicious")}
-            className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all shrink-0 cursor-pointer flex items-center gap-1.5 ${
+            className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all shrink-0 cursor-pointer ${
               statusTab === "suspicious"
                 ? "bg-rose-600 text-white shadow-2xs"
                 : suspiciousAuditMap.size > 0
@@ -2723,13 +2723,12 @@ export default function AdminPaymentsPage() {
                 : "text-slate-600 hover:bg-slate-100"
             }`}
           >
-            <AlertTriangle className={`w-3.5 h-3.5 ${statusTab === "suspicious" ? "text-white" : "text-rose-600"}`} />
-            <span>Suspicious ({!selectedEventSlug ? "—" : suspiciousAuditMap.size})</span>
+            Suspicious ({!selectedEventSlug ? "—" : suspiciousAuditMap.size})
           </button>
           <button
             type="button"
             onClick={() => setStatusTab("duplicates")}
-            className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all shrink-0 cursor-pointer flex items-center gap-1.5 ${
+            className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all shrink-0 cursor-pointer ${
               statusTab === "duplicates"
                 ? "bg-orange-600 text-white shadow-2xs"
                 : duplicatesAuditMap.size > 0
@@ -2737,8 +2736,7 @@ export default function AdminPaymentsPage() {
                 : "text-slate-600 hover:bg-slate-100"
             }`}
           >
-            <Copy className={`w-3.5 h-3.5 ${statusTab === "duplicates" ? "text-white" : "text-orange-600"}`} />
-            <span>Duplicates ({!selectedEventSlug ? "—" : duplicatesAuditMap.size})</span>
+            Duplicates ({!selectedEventSlug ? "—" : duplicatesAuditMap.size})
           </button>
           <button
             type="button"
@@ -2761,7 +2759,7 @@ export default function AdminPaymentsPage() {
           <button
             type="button"
             onClick={() => setStatusTab("expired")}
-            className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all shrink-0 cursor-pointer flex items-center gap-1.5 ${
+            className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all shrink-0 cursor-pointer ${
               statusTab === "expired"
                 ? "bg-slate-800 text-white shadow-2xs"
                 : filteredExpiredSessions.length > 0
@@ -2769,8 +2767,7 @@ export default function AdminPaymentsPage() {
                 : "text-slate-600 hover:bg-slate-100"
             }`}
           >
-            <Clock className={`w-3.5 h-3.5 ${statusTab === "expired" ? "text-amber-300" : "text-amber-600"}`} />
-            <span>Expired ({!selectedEventSlug ? "—" : filteredExpiredSessions.length})</span>
+            Expired ({!selectedEventSlug ? "—" : filteredExpiredSessions.length})
           </button>
           <button
             type="button"
@@ -2782,7 +2779,7 @@ export default function AdminPaymentsPage() {
             }`}
           >
             <Radio className={`w-3.5 h-3.5 ${statusTab === "signals" ? "text-cyan-300" : "text-[#17458F]"} animate-pulse`} />
-            <span>📡 PayHook Signals</span>
+            <span>PayHook Signals</span>
           </button>
         </div>
       </div>
