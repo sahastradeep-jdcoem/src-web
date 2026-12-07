@@ -46,6 +46,7 @@ import { getActiveTenure } from "@/lib/tenureEngine";
 import { 
   getAllRegistrationsFromFirestore, 
   subscribeToRegistrationsFromFirestore, 
+  hasRegistrationsLiveSnapshot,
   updateRegistrationRefundInFirestore, 
   updateRegistrationPaymentStatus,
   cancelEventRegistrations,
@@ -57,6 +58,7 @@ import {
 import { db, auth } from "@/lib/firebase/config";
 import { doc, updateDoc, setDoc, deleteDoc, runTransaction, collection, getDocs, query, where, limit } from "firebase/firestore";
 import { PaymentConfigModal } from "@/components/admin/registrations/PaymentConfigModal";
+import { SyncingPill } from "@/components/ui/LoadingPrimitives";
 import { 
   getStoredPaymentConfig, 
   subscribeToPaymentConfig, 
@@ -312,10 +314,11 @@ function getApprovalBadgeInfo(r: any, verifiedUpiMap: Map<string, any>) {
 }
 
 export default function AdminPaymentsPage() {
-  const { adminAccess, user, isOwner } = useAuth();
+  const { adminAccess, user, isOwner, isAuthReady, isFirebaseAuthenticated } = useAuth();
   const isClubOwner = adminAccess?.role === "CLUB_OWNER" && adminAccess.active !== false;
   const isScopedEventManager = !isOwner && adminAccess?.role !== "TREASURER" && (isClubOwner || adminAccess?.role === "EVENT_COORDINATOR" || Boolean(adminAccess?.hasEventCoordinatorAccess));
   const [registrations, setRegistrations] = useState<RegistrationRecord[]>([]);
+  const [isRegsCloudSyncing, setIsRegsCloudSyncing] = useState(() => !hasRegistrationsLiveSnapshot());
   const [eventsList, setEventsList] = useState<EventItem[]>([]);
   const [tenuresList, setTenuresList] = useState<CouncilTenure[]>([]);
 
@@ -645,6 +648,22 @@ export default function AdminPaymentsPage() {
       }
     } catch {}
 
+    const handleLocalUpdate = (e: any) => {
+      if (e?.detail && Array.isArray(e.detail)) {
+        setRegistrations(formatRecords(e.detail));
+      }
+    };
+    window.addEventListener("src_registrations_updated", handleLocalUpdate);
+
+    return () => {
+      window.removeEventListener("src_registrations_updated", handleLocalUpdate);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!isAuthReady || !isFirebaseAuthenticated || !user?.uid) return;
+    if (!hasRegistrationsLiveSnapshot()) setIsRegsCloudSyncing(true);
+
     // 2. Real-Time Multiplexed Snapshot Listener (delivers initial cloud snapshot & all live deltas)
     const unsubscribeSnapshot = subscribeToRegistrationsFromFirestore((liveList) => {
       if (liveList && Array.isArray(liveList)) {
@@ -654,20 +673,13 @@ export default function AdminPaymentsPage() {
           localStorage.setItem("src_local_registrations", JSON.stringify(formatted));
         } catch {}
       }
+      setIsRegsCloudSyncing(false);
     });
-
-    const handleLocalUpdate = (e: any) => {
-      if (e?.detail && Array.isArray(e.detail)) {
-        setRegistrations(formatRecords(e.detail));
-      }
-    };
-    window.addEventListener("src_registrations_updated", handleLocalUpdate);
 
     return () => {
       unsubscribeSnapshot();
-      window.removeEventListener("src_registrations_updated", handleLocalUpdate);
     };
-  }, []);
+  }, [isAuthReady, isFirebaseAuthenticated, user?.uid]);
 
   // Dual-Subscription for verified incoming UPI payments ledger:
   // 1) Actionable UNCLAIMED queue (never crowded out by historical MATCHED signals)
@@ -2324,10 +2336,11 @@ export default function AdminPaymentsPage() {
       
       {/* 1. TOP HEADER & STUDIO TITLE */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-2 border-b border-slate-200/60">
-        <div>
+        <div className="flex flex-wrap items-center gap-3">
           <h1 className="font-heading font-extrabold text-2xl sm:text-3xl text-[#0F172A] uppercase tracking-tight">
             PAYMENTS STUDIO
           </h1>
+          <SyncingPill isSyncing={isRegsCloudSyncing} label="Syncing live ledger..." />
         </div>
 
         {/* Header Actions: Gateway Settings & Export Excel */}

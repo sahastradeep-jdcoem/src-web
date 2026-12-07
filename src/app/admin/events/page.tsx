@@ -64,8 +64,10 @@ import {
   getEventFromFirestore,
   deleteEventPermanentlyFromFirestore,
   deleteActiveCheckoutSessionsForEvent,
-  subscribeToRegistrationsFromFirestore
+  subscribeToRegistrationsFromFirestore,
+  hasRegistrationsLiveSnapshot
 } from "@/lib/firebase/firestore";
+import { SyncingPill } from "@/components/ui/LoadingPrimitives";
 import { purgePendingQueueFor } from "@/lib/dataSyncEngine";
 import { 
   getCurrentTenure, 
@@ -80,7 +82,7 @@ import { useAuth } from "@/context/AuthContext";
 import { isEntityOwnedByClub } from "@/types/rbac";
 
 export default function AdminEventsPage() {
-  const { adminAccess, user, isOwner } = useAuth();
+  const { adminAccess, user, isOwner, isAuthReady, isFirebaseAuthenticated } = useAuth();
   const isClubOwner = adminAccess?.role === "CLUB_OWNER" && adminAccess.active !== false;
   const isEventCoordinatorOnly = !isOwner && !isClubOwner && (adminAccess?.role === "EVENT_COORDINATOR" || Boolean(adminAccess?.hasEventCoordinatorAccess));
   const isScopedEventManager = !isOwner && (isClubOwner || isEventCoordinatorOnly);
@@ -112,10 +114,13 @@ export default function AdminEventsPage() {
   const [notice, setNotice] = useState<string | null>(null);
   const [isDeletingEvent, setIsDeletingEvent] = useState(false);
   const [isSyncing, setIsSyncing] = useState(false);
+  const [isRegsCloudSyncing, setIsRegsCloudSyncing] = useState(() => !hasRegistrationsLiveSnapshot());
   const [pendingUploads, setPendingUploads] = useState(0);
   const [regCountsByKey, setRegCountsByKey] = useState<Record<string, number>>({});
 
   useEffect(() => {
+    if (!isAuthReady || !isFirebaseAuthenticated || !user?.uid) return;
+    if (!hasRegistrationsLiveSnapshot()) setIsRegsCloudSyncing(true);
     const unsubRegs = subscribeToRegistrationsFromFirestore((regs) => {
       const counts: Record<string, number> = {};
       regs.forEach((r) => {
@@ -124,9 +129,10 @@ export default function AdminEventsPage() {
         if (r.eventId) counts[r.eventId] = (counts[r.eventId] || 0) + 1;
       });
       setRegCountsByKey(counts);
+      setIsRegsCloudSyncing(false);
     });
     return () => unsubRegs();
-  }, []);
+  }, [isAuthReady, isFirebaseAuthenticated, user?.uid]);
 
   const clubsWithCommittee = useMemo(() => withHostingCommitteeClub(clubsList), [clubsList]);
 
@@ -1116,6 +1122,7 @@ export default function AdminEventsPage() {
               <span className="h-1.5 w-1.5 rounded-full bg-blue-600"></span>
               <span className="tabular-nums font-bold">{tenureFilteredEvents.length}</span> Events
             </span>
+            <SyncingPill isSyncing={isRegsCloudSyncing || isSyncing} label="Syncing live counts..." />
           </div>
           <p className="text-xs text-slate-500 font-medium">
             Manage registrations, schedules, audience access, and live listings across the portal.

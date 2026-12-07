@@ -24,6 +24,7 @@ import {
   Globe
 } from "lucide-react";
 import { Badge } from "@/components/ui/Badge";
+import { SyncingPill } from "@/components/ui/LoadingPrimitives";
 import { Button } from "@/components/ui/Button";
 import { UniversalImageUploader } from "@/components/ui/UniversalImageUploader";
 import { 
@@ -47,6 +48,7 @@ export default function AdminHeroSettingsPage() {
   const [isSaved, setIsSaved] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [pendingUploads, setPendingUploads] = useState(0);
+  const [isCloudSyncing, setIsCloudSyncing] = useState(true);
 
   const handleUploadStateChange = (uploading: boolean) => {
     setPendingUploads((prev) => Math.max(0, prev + (uploading ? 1 : -1)));
@@ -66,6 +68,7 @@ export default function AdminHeroSettingsPage() {
 
     const unsubHero = subscribeToHeroSettings((cloudHero) => {
       if (cloudHero) setSettings(cloudHero);
+      setIsCloudSyncing(false);
     });
 
     const handleUpdate = () => {
@@ -215,6 +218,7 @@ export default function AdminHeroSettingsPage() {
             <Badge variant="orange" size="sm">
               LIVE CUSTOMIZER
             </Badge>
+            <SyncingPill isSyncing={isCloudSyncing} label="Syncing hero..." />
           </div>
           <p className="text-xs text-slate-500 font-medium">
             Customize the 100vh background image and the 3 hero motto texts. All edits apply live to the landing page.

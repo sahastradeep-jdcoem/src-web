@@ -26,6 +26,7 @@ import {
   Clock,
 } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
+import { SyncingPill } from "@/components/ui/LoadingPrimitives";
 import { Button } from "@/components/ui/Button";
 import { Badge } from "@/components/ui/Badge";
 import {
@@ -85,7 +86,9 @@ interface OfficerCandidate {
 }
 
 export default function AdminRolesPage() {
-  const { isOwner, user } = useAuth();
+  const { isOwner, user, isAuthReady, isFirebaseAuthenticated } = useAuth();
+  const [isRolesSyncing, setIsRolesSyncing] = useState(true);
+  const [isRostersSyncing, setIsRostersSyncing] = useState(true);
   const [assignments, setAssignments] = useState<AdminAccessAssignment[]>([]);
   const [clubs, setClubs] = useState<ClubItem[]>(() => getStoredClubs());
   const [officers, setOfficers] = useState<TeamMember[]>([]);
@@ -148,6 +151,7 @@ export default function AdminRolesPage() {
 
   // Load reference rosters (clubs, council officers, users) separately from real-time RBAC listeners
   const loadData = useCallback(async () => {
+    setIsRostersSyncing(true);
     try {
       const [remoteClubs, remoteCouncil, remoteHosting, remoteSpokespersons, remoteUsers] = await Promise.all([
         syncClubsFromFirestore(),
@@ -169,12 +173,15 @@ export default function AdminRolesPage() {
       if (remoteUsers && remoteUsers.length > 0) setRegisteredUsers(remoteUsers);
     } catch {
       setNotice({ message: "Notice: Synchronizing latest administrative datasets from Firestore.", type: "info" });
+    } finally {
+      setIsRostersSyncing(false);
     }
   }, []);
 
   const isAuthorizedAdmin = Boolean(isOwner);
 
   useEffect(() => {
+    if (!isAuthReady || !isFirebaseAuthenticated || !user?.uid) return;
     loadData();
     const unsubscribeAccess = subscribeToAllAccessControlDocs((remote) => {
       if (Array.isArray(remote)) {
@@ -183,6 +190,7 @@ export default function AdminRolesPage() {
           .filter((a): a is AdminAccessAssignment => Boolean(a));
         setAssignments(projected);
       }
+      setIsRolesSyncing(false);
     });
     const unsubscribeAudit = subscribeToRecentAuditLogs((logs) => {
       if (Array.isArray(logs)) {
@@ -193,7 +201,7 @@ export default function AdminRolesPage() {
       unsubscribeAccess();
       unsubscribeAudit();
     };
-  }, [loadData, projectAccessDoc]);
+  }, [isAuthReady, isFirebaseAuthenticated, user?.uid, loadData, projectAccessDoc]);
 
   // Map of active assignments keyed by normalized BT ID
   const activeAssignmentsByBtId = useMemo(() => {
@@ -841,6 +849,7 @@ export default function AdminRolesPage() {
               <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
               Live Firestore Sync
             </span>
+            <SyncingPill isSyncing={isRolesSyncing || isRostersSyncing} label="Syncing RBAC & rosters..." />
           </div>
           <h1 className="font-heading text-2xl sm:text-3xl font-extrabold text-[#17458F] tracking-tight">
             Roles &amp; Access Control

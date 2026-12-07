@@ -8,6 +8,7 @@ import { getStoredClubs, syncClubsFromFirestore, subscribeToClubs, findClub } fr
 import { mockClubs } from "@/data/clubs";
 import { ClubItem } from "@/types";
 import ClubDetailView from "@/components/clubs/ClubDetailView";
+import { SectionCardSkeleton } from "@/components/ui/LoadingPrimitives";
 
 export default function ClubDetailPage() {
   const router = useRouter();
@@ -86,11 +87,15 @@ export default function ClubDetailPage() {
 
   if (isLoading && !club) {
     return (
-      <div className="min-h-screen bg-[#F8FAFC] flex flex-col items-center justify-center p-6 space-y-4 font-sans">
-        <div className="w-10 h-10 border-3 border-[#17458F] border-t-transparent rounded-full animate-spin" />
-        <p className="text-sm font-semibold text-slate-500 tracking-wide">
-          Loading club charter...
-        </p>
+      <div className="min-h-screen bg-[#F8FAFC] pt-6 sm:pt-10 pb-16 px-4 sm:px-6 lg:px-8 max-w-6xl mx-auto space-y-6 font-sans">
+        <Link
+          href="/clubs"
+          className="inline-flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-slate-600 hover:text-[#17458F] transition-colors"
+        >
+          <ArrowLeft className="w-4 h-4" />
+          <span>Back to Clubs Directory</span>
+        </Link>
+        <SectionCardSkeleton variant="detail" />
       </div>
     );
   }

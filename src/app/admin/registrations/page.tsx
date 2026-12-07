@@ -74,6 +74,7 @@ import {
   checkInStudentPass, 
   getAllRegistrationsFromFirestore, 
   subscribeToRegistrationsFromFirestore, 
+  hasRegistrationsLiveSnapshot,
   deleteRegistrationFromFirestore,
   updateRegistrationRefundInFirestore,
   updateRegistrationPaymentStatus,
@@ -82,6 +83,7 @@ import {
   isHubRecord
 } from "@/lib/firebase/firestore";
 import { PaymentConfigModal } from "@/components/admin/registrations/PaymentConfigModal";
+import { SyncingPill } from "@/components/ui/LoadingPrimitives";
 import { 
   getStoredPaymentConfig, 
   subscribeToPaymentConfig, 
@@ -141,6 +143,7 @@ export default function AdminRegistrationsPage() {
   const isClubOwner = adminAccess?.role === "CLUB_OWNER" && adminAccess.active !== false;
   const isScopedEventManager = !isOwner && (isClubOwner || adminAccess?.role === "EVENT_COORDINATOR" || Boolean(adminAccess?.hasEventCoordinatorAccess));
   const [registrations, setRegistrations] = useState<RegistrationRecord[]>([]);
+  const [isRegsCloudSyncing, setIsRegsCloudSyncing] = useState(() => !hasRegistrationsLiveSnapshot());
   const [eventsList, setEventsList] = useState<EventItem[]>([]);
   const [tenuresList, setTenuresList] = useState<CouncilTenure[]>(() => {
     if (typeof window !== "undefined") {
@@ -436,6 +439,7 @@ export default function AdminRegistrationsPage() {
   // 2. Auth-gated real-time multiplexed Firestore subscription
   useEffect(() => {
     if (!isAuthReady || !isFirebaseAuthenticated || !user?.uid) return;
+    if (!hasRegistrationsLiveSnapshot()) setIsRegsCloudSyncing(true);
 
     const unsubscribe = subscribeToRegistrationsFromFirestore((cloudRegs) => {
       if (cloudRegs) {
@@ -446,6 +450,7 @@ export default function AdminRegistrationsPage() {
           localStorage.setItem("src_local_registrations", JSON.stringify(formatted));
         } catch {}
       }
+      setIsRegsCloudSyncing(false);
     });
 
     return () => {
@@ -2014,10 +2019,11 @@ export default function AdminRegistrationsPage() {
     <div className="space-y-8 max-w-7xl mx-auto text-[#0F172A] font-sans pb-16">
       
       {/* Top Header */}
-      <div className="pb-1 border-b border-slate-200/60">
+      <div className="pb-1 border-b border-slate-200/60 flex flex-wrap items-center justify-between gap-3">
         <h1 className="font-heading font-extrabold text-2xl sm:text-3xl text-[#0F172A] uppercase tracking-tight">
           REGISTRATION &amp; RESPONSES STUDIO
         </h1>
+        <SyncingPill isSyncing={isRegsCloudSyncing} label="Syncing live passes..." />
       </div>
 
       {/* FILTER MENU BAR */}

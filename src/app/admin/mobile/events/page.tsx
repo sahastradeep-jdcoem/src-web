@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { MobileAdminShell } from "@/components/admin/mobile/MobileAdminShell";
 import { useMobileAdmin } from "@/components/admin/mobile/MobileAdminContext";
+import { SyncingPill } from "@/components/ui/LoadingPrimitives";
 import { MobileDetailSheet } from "@/components/admin/mobile/MobileDetailSheet";
 import { MobileConfirmationDialog } from "@/components/admin/mobile/MobileConfirmationDialog";
 import {
@@ -66,7 +67,7 @@ function getRegistrationWindowBadge(ev: EventItem): { label: string; cls: string
 }
 
 export default function MobileEventsPage() {
-  const { events, registrations, isSyncing } = useMobileAdmin();
+  const { events, registrations, isSyncing, isEventsLoading } = useMobileAdmin();
 
   const [searchInput, setSearchInput] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
@@ -252,7 +253,12 @@ export default function MobileEventsPage() {
           placeholder="Search events by name, venue, or club..."
         />
 
-        {isSyncing && events.length === 0 ? (
+        {(isEventsLoading || isSyncing) && events.length > 0 && (
+          <div className="flex justify-end">
+            <SyncingPill isSyncing={true} label="Syncing events..." />
+          </div>
+        )}
+        {(isEventsLoading || isSyncing) && events.length === 0 ? (
           <MobileLoadingSkeleton count={4} />
         ) : filteredEvents.length === 0 ? (
           <MobileEmptyState

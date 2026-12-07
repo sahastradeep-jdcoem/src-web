@@ -9,6 +9,7 @@ import {
   MobileLoadingSkeleton,
   MobileSearchBar,
 } from "@/components/admin/mobile/MobilePrimitives";
+import { SyncingPill } from "@/components/ui/LoadingPrimitives";
 import {
   getStoredListings,
   subscribeToListings,
@@ -198,6 +199,11 @@ export default function MobileEngagementPage() {
         </div>
 
         {/* Listings Cards */}
+        {isLoading && listings.length > 0 && (
+          <div className="flex justify-end">
+            <SyncingPill isSyncing={true} label="Syncing hub..." />
+          </div>
+        )}
         {isLoading && listings.length === 0 ? (
           <MobileLoadingSkeleton count={4} />
         ) : filteredListings.length === 0 ? (

@@ -29,7 +29,9 @@ import {
   isExternalUser, 
   RegisteredUserRecord 
 } from "@/lib/usersStore";
-import { subscribeToUsersFromFirestore } from "@/lib/firebase/firestore";
+import { subscribeToUsersFromFirestore, hasUsersLiveSnapshot } from "@/lib/firebase/firestore";
+import { useAuth } from "@/context/AuthContext";
+import { SyncingPill } from "@/components/ui/LoadingPrimitives";
 import { 
   getStoredDepartments, 
   syncDepartmentsFromFirestore, 
@@ -147,9 +149,11 @@ function normalizeAcademicYear(user: RegisteredUserRecord): string {
 }
 
 export default function AdminUsersSummaryPage() {
+  const { user, isAuthReady, isFirebaseAuthenticated } = useAuth();
   const [users, setUsers] = useState<RegisteredUserRecord[]>([]);
   const [departments, setDepartments] = useState<string[]>(DEFAULT_DEPARTMENTS);
   const [isSyncing, setIsSyncing] = useState(false);
+  const [isCloudSyncing, setIsCloudSyncing] = useState(() => !hasUsersLiveSnapshot());
   const [notice, setNotice] = useState<string | null>(null);
 
   // Audience Filter: All active accounts vs JDCOEM students vs External delegates
@@ -185,14 +189,6 @@ export default function AdminUsersSummaryPage() {
   useEffect(() => {
     loadData();
 
-    // Live real-time Firestore subscriber
-    const unsubscribeFirestore = subscribeToUsersFromFirestore((remoteUsers) => {
-      if (remoteUsers && remoteUsers.length > 0) {
-        const merged = mergeRemoteUsers(remoteUsers as RegisteredUserRecord[]);
-        setUsers(merged);
-      }
-    });
-
     const handleUsersUpdate = (e: any) => {
       if (e?.detail && Array.isArray(e.detail)) {
         setUsers(e.detail);
@@ -214,12 +210,28 @@ export default function AdminUsersSummaryPage() {
     window.addEventListener("storage", handleUsersUpdate);
 
     return () => {
-      unsubscribeFirestore();
       window.removeEventListener("src_users_updated", handleUsersUpdate);
       window.removeEventListener("src_departments_updated", handleDeptsUpdate);
       window.removeEventListener("storage", handleUsersUpdate);
     };
   }, []);
+
+  useEffect(() => {
+    if (!isAuthReady || !isFirebaseAuthenticated || !user?.uid) return;
+    if (!hasUsersLiveSnapshot()) setIsCloudSyncing(true);
+
+    const unsubscribeFirestore = subscribeToUsersFromFirestore((remoteUsers) => {
+      if (remoteUsers && remoteUsers.length > 0) {
+        const merged = mergeRemoteUsers(remoteUsers as RegisteredUserRecord[]);
+        setUsers(merged);
+      }
+      setIsCloudSyncing(false);
+    });
+
+    return () => {
+      unsubscribeFirestore();
+    };
+  }, [isAuthReady, isFirebaseAuthenticated, user?.uid]);
 
   const handleManualSync = async () => {
     setIsSyncing(true);
@@ -461,6 +473,7 @@ export default function AdminUsersSummaryPage() {
                 <span className="font-bold text-[#17458F] tabular-nums text-xs">{cohortUsers.length}</span>
                 <span className="text-slate-500 font-medium text-xs">Analyzed</span>
               </div>
+              <SyncingPill isSyncing={isCloudSyncing || isSyncing} label="Syncing live users..." />
             </div>
             <p className="text-xs text-slate-500 font-medium">
               Interactive distribution analysis of user academic years of study and enrolled institutional departments.

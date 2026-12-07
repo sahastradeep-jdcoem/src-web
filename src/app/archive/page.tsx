@@ -24,20 +24,23 @@ import {
 import { CouncilMemberCard } from "@/components/team/CouncilMemberCard";
 import { Badge } from "@/components/ui/Badge";
 import { cn } from "@/lib/utils";
+import { SyncingPill } from "@/components/ui/LoadingPrimitives";
 
 export default function ArchivePage() {
   const [tenures, setTenures] = useState<CouncilTenure[]>([]);
   const [selectedTenureId, setSelectedTenureId] = useState<string>("ALL");
+  const [isCloudSyncing, setIsCloudSyncing] = useState(true);
 
   useEffect(() => {
     setTenures(getPublicTenures());
 
     syncTenuresFromFirestore().then((res) => {
       if (res) setTenures(res.filter((t) => !t.isDraft && (t.isCurrent || t.status === "active" || t.status === "archived")));
-    });
+    }).finally(() => setIsCloudSyncing(false));
 
     const unsub = subscribeToTenures((t) => {
       setTenures(t.filter((item) => !item.isDraft && (item.isCurrent || item.status === "active" || item.status === "archived")));
+      setIsCloudSyncing(false);
     });
 
     const handleUpdate = () => {
@@ -77,9 +80,12 @@ export default function ArchivePage() {
         
         {/* Page Header */}
         <div className="space-y-4 max-w-3xl">
-          <Badge variant="orange" size="md">
-            HISTORICAL RETROSPECTIVE
-          </Badge>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <Badge variant="orange" size="md">
+              HISTORICAL RETROSPECTIVE
+            </Badge>
+            <SyncingPill isSyncing={isCloudSyncing} label="Syncing archive..." />
+          </div>
           <h1 className="font-extrabold text-4xl sm:text-6xl text-[#0F172A] tracking-tight uppercase leading-none font-heading">
             THE ARCHIVE.
           </h1>

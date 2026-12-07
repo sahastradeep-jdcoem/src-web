@@ -59,6 +59,7 @@ import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { useAuth } from "@/context/AuthContext";
 import { isEntityOwnedByClub } from "@/types/rbac";
+import { SyncingPill } from "@/components/ui/LoadingPrimitives";
 
 export default function AdminListingsPage() {
   const { adminAccess } = useAuth();
@@ -84,6 +85,7 @@ export default function AdminListingsPage() {
     return getActiveTenure().id;
   });
   const [pendingUploads, setPendingUploads] = useState(0);
+  const [isCloudSyncing, setIsCloudSyncing] = useState(true);
   const [notice, setNotice] = useState<string | null>(null);
 
   const clubsWithCommittee = useMemo(() => withHostingCommitteeClub(clubsList), [clubsList]);
@@ -125,6 +127,7 @@ export default function AdminListingsPage() {
         setListings(data);
         setInspectingListing((prev) => prev ? data.find((l) => l.id === prev.id || l.slug === prev.slug) || prev : null);
       }
+      setIsCloudSyncing(false);
     });
 
     // Single real-time listener on /hub_responses (initial snapshot + live updates)
@@ -751,6 +754,7 @@ export default function AdminListingsPage() {
               <span className="font-bold text-[#17458F] tabular-nums text-xs">{tenureFilteredListings.length}</span>
               <span className="text-slate-500 font-medium text-xs">Active Listings</span>
             </div>
+            <SyncingPill isSyncing={isCloudSyncing} label="Syncing hub & responses..." />
           </div>
           <p className="text-xs text-slate-500 font-medium">
             Manage live student polls, applications, fellowships, contest file drives, and confidential grievance desks.

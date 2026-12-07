@@ -46,6 +46,10 @@ interface MobileAdminContextValue {
   pendingRegistrationsCount: number;
   newInquiriesCount: number;
   isSyncing: boolean;
+  isCountsLoading: boolean;
+  isEventsLoading: boolean;
+  isRegsLoading: boolean;
+  isInquiriesLoading: boolean;
   isOffline: boolean;
   lastUpdated: Date | null;
 }
@@ -61,6 +65,10 @@ const MobileAdminContext = createContext<MobileAdminContextValue>({
   pendingRegistrationsCount: 0,
   newInquiriesCount: 0,
   isSyncing: true,
+  isCountsLoading: true,
+  isEventsLoading: true,
+  isRegsLoading: true,
+  isInquiriesLoading: true,
   isOffline: false,
   lastUpdated: null,
 });
@@ -88,6 +96,8 @@ export function MobileAdminProvider({ children }: { children: React.ReactNode })
   const [hasFullRegsLoaded, setHasFullRegsLoaded] = useState(false);
   const [hasFullInquiriesLoaded, setHasFullInquiriesLoaded] = useState(false);
   const [isSyncing, setIsSyncing] = useState(true);
+  const [isEventsLoading, setIsEventsLoading] = useState(true);
+  const [isInquiriesLoading, setIsInquiriesLoading] = useState(true);
   const [isOffline, setIsOffline] = useState(false);
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
 
@@ -161,6 +171,7 @@ export function MobileAdminProvider({ children }: { children: React.ReactNode })
           setEvents(evts);
           setLastUpdated(new Date());
         }
+        setIsEventsLoading(false);
       })
     );
 
@@ -236,6 +247,7 @@ export function MobileAdminProvider({ children }: { children: React.ReactNode })
           subscribeToContactSubmissionsFromFirestore((items) => {
             setInquiries(items || []);
             setHasFullInquiriesLoaded(true);
+            setIsInquiriesLoading(false);
             setLastUpdated(new Date());
           })
         );
@@ -260,11 +272,14 @@ export function MobileAdminProvider({ children }: { children: React.ReactNode })
             );
           }
           setLastUpdated(new Date());
+          setIsInquiriesLoading(false);
         });
         unsubs.push(() => {
           active = false;
         });
       }
+    } else {
+      setIsInquiriesLoading(false);
     }
 
     return () => {
@@ -380,6 +395,10 @@ export function MobileAdminProvider({ children }: { children: React.ReactNode })
         pendingRegistrationsCount,
         newInquiriesCount,
         isSyncing,
+        isCountsLoading: isSyncing && homeCounts.totalRegs === null,
+        isEventsLoading,
+        isRegsLoading: enableFullRegs ? !hasFullRegsLoaded : isSyncing,
+        isInquiriesLoading,
         isOffline,
         lastUpdated,
       }}

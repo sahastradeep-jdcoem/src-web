@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { MobileAdminShell } from "@/components/admin/mobile/MobileAdminShell";
 import { useMobileAdmin } from "@/components/admin/mobile/MobileAdminContext";
+import { SyncingPill } from "@/components/ui/LoadingPrimitives";
 import { MobileDetailSheet } from "@/components/admin/mobile/MobileDetailSheet";
 import {
   MobileEmptyState,
@@ -52,7 +53,7 @@ function formatDateTime(iso?: string): string {
 
 export default function MobileInquiriesPage() {
   const { user } = useAuth();
-  const { inquiries, isSyncing } = useMobileAdmin();
+  const { inquiries, isSyncing, isInquiriesLoading } = useMobileAdmin();
 
   const [statusFilter, setStatusFilter] = useState<InquiryFilter>("ALL");
   const [searchInput, setSearchInput] = useState("");
@@ -192,7 +193,12 @@ export default function MobileInquiriesPage() {
           placeholder="Search name, subject, email, or dept..."
         />
 
-        {isSyncing && inquiries.length === 0 ? (
+        {(isInquiriesLoading || isSyncing) && inquiries.length > 0 && (
+          <div className="flex justify-end">
+            <SyncingPill isSyncing={true} label="Syncing inquiries..." />
+          </div>
+        )}
+        {(isInquiriesLoading || isSyncing) && inquiries.length === 0 ? (
           <MobileLoadingSkeleton count={4} />
         ) : visibleInquiries.length === 0 ? (
           <MobileEmptyState

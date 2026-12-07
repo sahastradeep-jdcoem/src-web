@@ -29,6 +29,7 @@ import {
   DEFAULT_DEPARTMENTS 
 } from "@/lib/departmentsStore";
 import { Badge } from "@/components/ui/Badge";
+import { SyncingPill } from "@/components/ui/LoadingPrimitives";
 import { Button } from "@/components/ui/Button";
 
 export default function AdminDepartmentsPage() {
@@ -39,6 +40,7 @@ export default function AdminDepartmentsPage() {
   const [editingValue, setEditingValue] = useState("");
   const [isSaved, setIsSaved] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
+  const [isCloudSyncing, setIsCloudSyncing] = useState(true);
   const [noticeMessage, setNoticeMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
@@ -46,6 +48,8 @@ export default function AdminDepartmentsPage() {
     setDepartments(getStoredDepartments());
     syncDepartmentsFromFirestore().then((res) => {
       if (res) setDepartments(res);
+    }).finally(() => {
+      setIsCloudSyncing(false);
     });
 
     const handleUpdate = (e: any) => {
@@ -186,6 +190,7 @@ export default function AdminDepartmentsPage() {
             <Badge variant="orange" size="sm">
               {departments.length} ACTIVE
             </Badge>
+            <SyncingPill isSyncing={isCloudSyncing} label="Syncing departments..." />
           </div>
           <p className="text-xs text-slate-500 font-medium mt-1">
             Manage academic departments, degree programs, and engineering branches across student registration and profile selectors.

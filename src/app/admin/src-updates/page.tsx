@@ -75,13 +75,15 @@ import {
   subscribeToTenures, 
   CouncilTenure 
 } from "@/lib/tenureStore";
-import { subscribeToUsersFromFirestore } from "@/lib/firebase/firestore";
+import { subscribeToUsersFromFirestore, hasUsersLiveSnapshot } from "@/lib/firebase/firestore";
 import { useAuth } from "@/context/AuthContext";
+import { SyncingPill } from "@/components/ui/LoadingPrimitives";
 import { ScannableQRCode } from "@/components/ui/ScannableQRCode";
 import Link from "next/link";
 
 export default function AdminSrcUpdatesPage() {
-  const { user } = useAuth();
+  const { user, isAuthReady, isFirebaseAuthenticated } = useAuth();
+  const [isUsersCloudSyncing, setIsUsersCloudSyncing] = useState(() => !hasUsersLiveSnapshot());
   const [dispatches, setDispatches] = useState<SrcDispatch[]>([]);
   const [dispatchResponses, setDispatchResponses] = useState<SrcDispatchResponseRecord[]>([]);
   const [inspectingDispatch, setInspectingDispatch] = useState<SrcDispatch | null>(null);
@@ -216,12 +218,6 @@ export default function AdminSrcUpdatesPage() {
       }
     });
 
-    const unsubUsersFirestore = subscribeToUsersFromFirestore((remoteUsers) => {
-      if (Array.isArray(remoteUsers) && remoteUsers.length > 0) {
-        setUsers(remoteUsers);
-      }
-    });
-
     const unsubTenures = subscribeToTenures((updatedTenures) => {
       if (Array.isArray(updatedTenures) && updatedTenures.length > 0) {
         setAvailableTenures(updatedTenures);
@@ -256,12 +252,23 @@ export default function AdminSrcUpdatesPage() {
     return () => {
       unsubDispatches();
       unsubResponses();
-      unsubUsersFirestore();
       unsubTenures();
       window.removeEventListener("src_users_updated", handleUsersUpdate);
       window.removeEventListener("src_tenures_updated", handleTenuresUpdate);
     };
   }, []);
+
+  useEffect(() => {
+    if (!isAuthReady || !isFirebaseAuthenticated || !user?.uid) return;
+    if (!hasUsersLiveSnapshot()) setIsUsersCloudSyncing(true);
+    const unsubUsersFirestore = subscribeToUsersFromFirestore((remoteUsers) => {
+      if (Array.isArray(remoteUsers) && remoteUsers.length > 0) {
+        setUsers(remoteUsers);
+      }
+      setIsUsersCloudSyncing(false);
+    });
+    return () => unsubUsersFirestore();
+  }, [isAuthReady, isFirebaseAuthenticated, user?.uid]);
 
   // Council portal adoption statistics (Tenure-wise across all SRC tiers: Admins, Spokespersons, Heads, Co-Heads, Members)
   const councilAdoption = useMemo(() => {
@@ -793,6 +800,7 @@ export default function AdminSrcUpdatesPage() {
               <span className="font-bold text-[#17458F] tabular-nums text-xs">{dispatches.length}</span>
               <span className="text-slate-500 font-medium text-xs">Active Dispatches</span>
             </div>
+            <SyncingPill isSyncing={isUsersCloudSyncing || isLoading} label="Syncing audience & dispatches..." />
           </div>
           <p className="text-xs text-slate-500 font-medium max-w-3xl">
             Internal executive directives, meeting schedules, official notices, and targeted dues/QRs for Student Representative Council officers.

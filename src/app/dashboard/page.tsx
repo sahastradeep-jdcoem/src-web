@@ -124,6 +124,7 @@ import {
 import { syncClubsFromFirestore } from "@/lib/councilStore";
 import { CertificateView } from "@/components/certificates/CertificateView";
 import { downloadCertificateAsImage } from "@/lib/certificateExport";
+import { MetricValueLoader, SectionCardSkeleton, SyncingPill } from "@/components/ui/LoadingPrimitives";
 
 function findMatchingEvent(events: EventItem[], passOrTicket?: { eventSlug?: string; eventId?: string; eventName?: string } | null): EventItem | undefined {
   if (!passOrTicket || !events || events.length === 0) return undefined;
@@ -224,6 +225,8 @@ export default function StudentDashboardPage() {
   );
   const [registrations, setRegistrations] = useState<RegistrationRecord[]>([]);
   const [isInitialLoading, setIsInitialLoading] = useState(true);
+  const [isHubLoading, setIsHubLoading] = useState(true);
+  const [isDispatchesLoading, setIsDispatchesLoading] = useState(true);
   const [events, setEvents] = useState<EventItem[]>([]);
   const [listings, setListings] = useState<ListingItem[]>([]);
   const [hubResponses, setHubResponses] = useState<ListingResponseRecord[]>([]);
@@ -392,6 +395,7 @@ export default function StudentDashboardPage() {
     setSrcDispatches(getStoredSrcDispatches());
     const unsubDispatches = subscribeToSrcDispatches((remote) => {
       if (remote && isCurrent) setSrcDispatches(remote);
+      if (isCurrent) setIsDispatchesLoading(false);
     });
 
     setListings(getStoredListings());
@@ -723,6 +727,7 @@ export default function StudentDashboardPage() {
     updateResponses();
     const unsubHub = subscribeToUserHubResponses(effEmail, (remoteResponses) => {
       if (remoteResponses && isCurrent) updateResponses(remoteResponses);
+      if (isCurrent) setIsHubLoading(false);
     });
 
     return () => {
@@ -1399,7 +1404,11 @@ export default function StudentDashboardPage() {
               </div>
             </div>
             <p className="font-heading font-black text-2xl text-slate-900">
-              {registrations.filter((r) => r.status !== "CHECKED_IN" && r.status !== "CANCELLED").length}
+              <MetricValueLoader
+                isLoading={isInitialLoading}
+                value={registrations.filter((r) => r.status !== "CHECKED_IN" && r.status !== "CANCELLED").length}
+                hasCachedValue={registrations.length > 0 || !isInitialLoading}
+              />
             </p>
           </div>
 
@@ -1417,11 +1426,11 @@ export default function StudentDashboardPage() {
               </div>
             </div>
             <p className="font-heading font-black text-2xl text-amber-600">
-              {isCertificatesLoading && certificates.length === 0 ? (
-                <Loader2 className="w-5 h-5 text-amber-500 animate-spin inline-block" />
-              ) : (
-                certificates.length
-              )}
+              <MetricValueLoader
+                isLoading={isCertificatesLoading}
+                value={certificates.length}
+                hasCachedValue={certificates.length > 0 || !isCertificatesLoading}
+              />
             </p>
           </div>
 
@@ -1442,7 +1451,11 @@ export default function StudentDashboardPage() {
               </div>
             </div>
             <p className="font-heading font-black text-2xl text-emerald-700">
-              {registrations.filter((r) => r.status === "CHECKED_IN").length}
+              <MetricValueLoader
+                isLoading={isInitialLoading}
+                value={registrations.filter((r) => r.status === "CHECKED_IN").length}
+                hasCachedValue={registrations.length > 0 || !isInitialLoading}
+              />
             </p>
           </div>
 
@@ -1460,7 +1473,11 @@ export default function StudentDashboardPage() {
               </div>
             </div>
             <p className="font-heading font-black text-2xl text-[#17458F]">
-              {hubResponses.length}
+              <MetricValueLoader
+                isLoading={isHubLoading}
+                value={hubResponses.length}
+                hasCachedValue={hubResponses.length > 0 || !isHubLoading}
+              />
             </p>
           </div>
 
@@ -3084,16 +3101,21 @@ export default function StudentDashboardPage() {
                   Track the status of your committee applications, contest entries, suggestions, and grievance tickets.
                 </p>
               </div>
-              <Link
-                href="/hub"
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#17458F] text-white text-xs font-bold hover:bg-[#123670] transition-all cursor-pointer"
-              >
-                <span>Visit Hub</span>
-                <ExternalLink className="w-3.5 h-3.5" />
-              </Link>
+              <div className="flex items-center gap-2">
+                <SyncingPill isSyncing={isHubLoading} label="Syncing hub..." />
+                <Link
+                  href="/hub"
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#17458F] text-white text-xs font-bold hover:bg-[#123670] transition-all cursor-pointer"
+                >
+                  <span>Visit Hub</span>
+                  <ExternalLink className="w-3.5 h-3.5" />
+                </Link>
+              </div>
             </div>
 
-            {hubResponses.length === 0 ? (
+            {isHubLoading && hubResponses.length === 0 ? (
+              <SectionCardSkeleton count={2} variant="card" />
+            ) : hubResponses.length === 0 ? (
               <div className="p-12 text-center rounded-3xl bg-white border border-dashed border-slate-200 space-y-3">
                 <div className="w-12 h-12 rounded-2xl bg-blue-50 text-[#17458F] flex items-center justify-center mx-auto">
                   <FileText className="w-6 h-6" />

@@ -31,6 +31,7 @@ import {
   CouncilTenure 
 } from "@/lib/tenureStore";
 import { Badge } from "@/components/ui/Badge";
+import { SyncingPill } from "@/components/ui/LoadingPrimitives";
 import { Button } from "@/components/ui/Button";
 import { Modal } from "@/components/ui/Modal";
 import { TenureSwitcherModal } from "@/components/admin/TenureSwitcherModal";
@@ -39,6 +40,7 @@ import { CouncilMemberCard } from "@/components/team/CouncilMemberCard";
 
 export default function AdminTenuresPage() {
   const [tenures, setTenures] = useState<CouncilTenure[]>([]);
+  const [isCloudSyncing, setIsCloudSyncing] = useState(true);
   const [selectedTenure, setSelectedTenure] = useState<CouncilTenure | null>(null);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isSaved, setIsSaved] = useState(false);
@@ -61,6 +63,8 @@ export default function AdminTenuresPage() {
         setTenures(res);
         setSelectedTenure(res.find((t) => t.isCurrent) || res[0]);
       }
+    }).finally(() => {
+      setIsCloudSyncing(false);
     });
 
     const handleUpdate = () => {
@@ -177,6 +181,7 @@ export default function AdminTenuresPage() {
             <Badge variant="orange" size="sm">
               SESSION MANAGEMENT
             </Badge>
+            <SyncingPill isSyncing={isCloudSyncing} label="Syncing tenures..." />
           </div>
           <p className="text-xs text-slate-500 font-medium mt-1">
             Manage annual council tenures (e.g. 2025-26, 2026-27), archive historic teams, and advance to new academic seasons.

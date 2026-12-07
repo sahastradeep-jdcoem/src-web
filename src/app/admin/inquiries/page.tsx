@@ -31,6 +31,7 @@ import {
   deleteContactSubmissionFromFirestore,
 } from "@/lib/firebase/firestore";
 import { useAuth } from "@/context/AuthContext";
+import { SyncingPill, SectionCardSkeleton } from "@/components/ui/LoadingPrimitives";
 import { toast } from "@/lib/toastStore";
 import { cn } from "@/lib/utils";
 
@@ -275,6 +276,7 @@ export default function AdminInquiriesPage() {
             <Badge variant="orange" size="sm">
               {counts.new} NEW
             </Badge>
+            <SyncingPill isSyncing={isLoading || isRefreshing} label="Syncing inquiries..." />
           </div>
           <p className="text-xs sm:text-sm text-slate-500">
             Live messages, pass queries, and proposals submitted through the public{" "}
@@ -395,11 +397,8 @@ export default function AdminInquiriesPage() {
       {/* Inquiries Table */}
       <div className="bg-white rounded-3xl border border-slate-200 shadow-xs overflow-hidden">
         {isLoading ? (
-          <div className="p-16 text-center space-y-3">
-            <RefreshCw className="w-7 h-7 text-[#17458F] animate-spin mx-auto" />
-            <p className="text-xs font-bold uppercase tracking-wider text-slate-400">
-              Loading Contact Inquiries...
-            </p>
+          <div className="p-6">
+            <SectionCardSkeleton count={4} variant="row" />
           </div>
         ) : filteredInquiries.length === 0 ? (
           <div className="p-16 text-center space-y-3">

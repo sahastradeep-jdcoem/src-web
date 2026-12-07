@@ -25,6 +25,7 @@ import { db } from "@/lib/firebase/config";
 import { collection, query, where, limit, getDocs, getCountFromServer } from "firebase/firestore";
 import { useAuth } from "@/context/AuthContext";
 import { Badge } from "@/components/ui/Badge";
+import { MetricValueLoader } from "@/components/ui/LoadingPrimitives";
 import { EventItem } from "@/types";
 import { 
   getStoredEvents, 
@@ -253,15 +254,21 @@ export default function GateScannerHubPage() {
           <div className="grid grid-cols-3 gap-2 pt-2 text-center">
             <div className="p-3 rounded-2xl bg-slate-50 border border-slate-200">
               <span className="text-[10px] font-mono text-slate-500 uppercase font-bold">Total Passes</span>
-              <p className="font-extrabold text-lg text-slate-900 font-heading">{stats.total}</p>
+              <p className="font-extrabold text-lg text-slate-900 font-heading">
+                <MetricValueLoader isLoading={isLoading} value={stats.total} hasCachedValue={!isLoading} />
+              </p>
             </div>
             <div className="p-3 rounded-2xl bg-emerald-50 border border-emerald-200">
               <span className="text-[10px] font-mono text-emerald-700 uppercase font-bold">Checked In</span>
-              <p className="font-extrabold text-lg text-emerald-700 font-heading">{stats.checkedIn}</p>
+              <p className="font-extrabold text-lg text-emerald-700 font-heading">
+                <MetricValueLoader isLoading={isLoading} value={stats.checkedIn} hasCachedValue={!isLoading} />
+              </p>
             </div>
             <div className="p-3 rounded-2xl bg-blue-50 border border-blue-200">
               <span className="text-[10px] font-mono text-[#17458F] uppercase font-bold">Pending</span>
-              <p className="font-extrabold text-lg text-[#17458F] font-heading">{stats.pending}</p>
+              <p className="font-extrabold text-lg text-[#17458F] font-heading">
+                <MetricValueLoader isLoading={isLoading} value={stats.pending} hasCachedValue={!isLoading} />
+              </p>
             </div>
           </div>
         </div>

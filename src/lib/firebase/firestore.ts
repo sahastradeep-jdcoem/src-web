@@ -855,6 +855,10 @@ function ensureUsersMuxAttached() {
   }
 }
 
+export function hasUsersLiveSnapshot(): boolean {
+  return Boolean(usersMux?.unsubscriber && usersMux.lastEmittedUsers !== null);
+}
+
 /**
  * Subscribe to real-time updates of all registered student users in Firestore.
  * Uses a singleton multiplexer with a 30s grace window across route transitions
@@ -1535,6 +1539,10 @@ function ensureRegistrationsMuxAttached() {
     console.warn("Firestore subscription error for registrations", e);
     if (registrationsMux) registrationsMux.unsubscriber = null;
   }
+}
+
+export function hasRegistrationsLiveSnapshot(): boolean {
+  return Boolean(registrationsMux?.unsubscriber && registrationsMux.lastEmittedRegs !== null);
 }
 
 /**
@@ -3123,4 +3131,20 @@ if (typeof window !== "undefined") {
 
   window.addEventListener("online", recoverAllMultiplexers);
   window.addEventListener("src_session_recovered", recoverAllMultiplexers);
+
+  // Extended background sleep recovery (>= 5 min hidden only — avoids brief tab-switch storms)
+  let lastHiddenAt = 0;
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden") {
+      lastHiddenAt = Date.now();
+    } else if (
+      document.visibilityState === "visible" &&
+      lastHiddenAt > 0 &&
+      Date.now() - lastHiddenAt >= 5 * 60 * 1000
+    ) {
+      lastHiddenAt = 0;
+      recoverAllMultiplexers();
+      window.dispatchEvent(new CustomEvent("src_session_recovered"));
+    }
+  });
 }

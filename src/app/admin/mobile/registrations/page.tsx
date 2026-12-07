@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { MobileAdminShell } from "@/components/admin/mobile/MobileAdminShell";
 import { useMobileAdmin } from "@/components/admin/mobile/MobileAdminContext";
+import { SyncingPill } from "@/components/ui/LoadingPrimitives";
 import { MobileDetailSheet } from "@/components/admin/mobile/MobileDetailSheet";
 import { MobileConfirmationDialog } from "@/components/admin/mobile/MobileConfirmationDialog";
 import {
@@ -50,7 +51,7 @@ function formatCustomAnswer(val: any): string {
 }
 
 export default function MobileRegistrationsPage() {
-  const { registrations, events, isSyncing } = useMobileAdmin();
+  const { registrations, events, isSyncing, isRegsLoading } = useMobileAdmin();
 
   const [selectedEventSlug, setSelectedEventSlug] = useState<string>("");
   const [isEventPickerOpen, setIsEventPickerOpen] = useState(false);
@@ -293,7 +294,12 @@ export default function MobileRegistrationsPage() {
             </div>
 
             {/* List */}
-            {isSyncing && registrations.length === 0 ? (
+            {(isRegsLoading || isSyncing) && registrations.length > 0 && (
+              <div className="flex justify-end">
+                <SyncingPill isSyncing={true} label="Syncing live passes..." />
+              </div>
+            )}
+            {(isRegsLoading || isSyncing) && registrations.length === 0 ? (
               <MobileLoadingSkeleton count={5} />
             ) : visibleRegs.length === 0 ? (
               <MobileEmptyState

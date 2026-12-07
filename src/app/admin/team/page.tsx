@@ -91,6 +91,7 @@ import { TeamMember, ClubItem, ClubLeader, ClubMember, InstitutionalPillar } fro
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Modal } from "@/components/ui/Modal";
+import { SyncingPill } from "@/components/ui/LoadingPrimitives";
 import { PositionFormModal } from "@/components/admin/team/PositionFormModal";
 import { ClubMembersModal } from "@/components/admin/team/ClubMembersModal";
 import { checkBtIdPositionConflict, reconcileAllUserDesignations } from "@/lib/usersStore";
@@ -175,6 +176,7 @@ export default function AdminTeamPage() {
   const [isCreatingNew, setIsCreatingNew] = useState(false);
   const [isSaved, setIsSaved] = useState(false);
   const [isSyncingClubs, setIsSyncingClubs] = useState(false);
+  const [isCloudSyncing, setIsCloudSyncing] = useState(true);
   const [pendingUploads, setPendingUploads] = useState(0);
   const isSavingRef = useRef(false);
 
@@ -384,26 +386,30 @@ export default function AdminTeamPage() {
     loadData();
     setDepartmentsList(getStoredDepartments());
 
-    syncTenuresFromFirestore().then((res) => {
-      if (res && !isSavingRef.current) loadData();
-    });
-    syncCouncilMembersFromFirestore().then((res) => {
-      if (res && !isSavingRef.current) loadData();
-    });
-    syncHostingCommitteeFromFirestore().then((res) => {
-      if (res && !isSavingRef.current) loadData();
-    });
-    syncFoundingMembersFromFirestore().then((res) => {
-      if (res && !isSavingRef.current) loadData();
-    });
-    syncClubsFromFirestore().then((res) => {
-      if (res && !isSavingRef.current) {
-        const allTenures = getStoredTenures();
-        const cur = allTenures.find((t) => t.id === (selectedTenureId || "tenure-2025-26"));
-        if (cur && cur.isCurrent) {
-          setClubsList(res);
+    Promise.allSettled([
+      syncTenuresFromFirestore().then((res) => {
+        if (res && !isSavingRef.current) loadData();
+      }),
+      syncCouncilMembersFromFirestore().then((res) => {
+        if (res && !isSavingRef.current) loadData();
+      }),
+      syncHostingCommitteeFromFirestore().then((res) => {
+        if (res && !isSavingRef.current) loadData();
+      }),
+      syncFoundingMembersFromFirestore().then((res) => {
+        if (res && !isSavingRef.current) loadData();
+      }),
+      syncClubsFromFirestore().then((res) => {
+        if (res && !isSavingRef.current) {
+          const allTenures = getStoredTenures();
+          const cur = allTenures.find((t) => t.id === (selectedTenureId || "tenure-2025-26"));
+          if (cur && cur.isCurrent) {
+            setClubsList(res);
+          }
         }
-      }
+      }),
+    ]).finally(() => {
+      setIsCloudSyncing(false);
     });
 
     if (selectedTenureId) {
@@ -1389,10 +1395,11 @@ export default function AdminTeamPage() {
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-6 border-b border-slate-200">
         <div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2.5">
             <h1 className="font-heading font-extrabold text-2xl sm:text-3xl text-[#0F172A] uppercase tracking-tight">
               COUNCIL LEADERSHIP STUDIO
             </h1>
+            <SyncingPill isSyncing={isCloudSyncing || isSyncingClubs} label="Syncing leadership..." />
           </div>
           <p className="text-xs text-slate-500 font-medium mt-1">
             Create, edit, and organize all council positions, roles, officers, and committee members dynamically.

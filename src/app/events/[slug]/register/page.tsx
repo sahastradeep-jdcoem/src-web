@@ -3,6 +3,7 @@
 import React, { useState, useEffect } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
+import { SectionCardSkeleton } from "@/components/ui/LoadingPrimitives";
 import { 
   ArrowLeft, 
   AlertCircle, 
@@ -157,11 +158,15 @@ export default function EventRegisterPage() {
 
   if (isLoading && !event) {
     return (
-      <div className="min-h-screen bg-[#F8FAFC] flex flex-col items-center justify-center p-6 space-y-4">
-        <div className="w-10 h-10 border-3 border-[#17458F] border-t-transparent rounded-full animate-spin" />
-        <p className="text-xs font-bold uppercase tracking-wider text-slate-500">
-          Loading Registration Portal...
-        </p>
+      <div className="min-h-screen bg-[#F8FAFC] pt-6 sm:pt-10 pb-16 px-4 sm:px-6 lg:px-8 max-w-4xl mx-auto space-y-6">
+        <Link
+          href="/events"
+          className="inline-flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-slate-600 hover:text-[#17458F] transition-colors"
+        >
+          <ArrowLeft className="w-4 h-4" />
+          <span>Back to Events</span>
+        </Link>
+        <SectionCardSkeleton variant="detail" />
       </div>
     );
   }

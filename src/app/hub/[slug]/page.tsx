@@ -4,6 +4,7 @@ import React, { useState, useEffect, useMemo } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Image from "next/image";
 import Link from "next/link";
+import { SectionCardSkeleton } from "@/components/ui/LoadingPrimitives";
 import { 
   Vote, 
   Briefcase, 
@@ -557,13 +558,15 @@ export default function ListingDetailPage() {
 
   if (isLoading && !listing) {
     return (
-      <div className="min-h-screen bg-[#F8FAFC] flex items-center justify-center p-4">
-        <div className="space-y-4 text-center">
-          <div className="w-10 h-10 rounded-full border-3 border-[#17458F]/20 border-t-[#17458F] animate-spin mx-auto" />
-          <p className="text-xs font-bold text-slate-500 uppercase tracking-wider">
-            Loading Engagement Listing...
-          </p>
-        </div>
+      <div className="min-h-screen bg-[#F8FAFC] pt-6 sm:pt-10 pb-16 px-4 sm:px-6 lg:px-8 max-w-5xl mx-auto space-y-6">
+        <Link
+          href="/hub"
+          className="inline-flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-slate-600 hover:text-[#17458F] transition-colors"
+        >
+          <ArrowLeft className="w-4 h-4" />
+          <span>Back to Engagement Hub</span>
+        </Link>
+        <SectionCardSkeleton variant="detail" />
       </div>
     );
   }

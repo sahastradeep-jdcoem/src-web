@@ -56,6 +56,7 @@ import { getStoredHeroSettings, saveStoredHeroSettings } from "@/lib/heroStore";
 import { db } from "@/lib/firebase/config";
 import { collection, getCountFromServer, query, where } from "firebase/firestore";
 import { useAuth } from "@/context/AuthContext";
+import { MetricValueLoader, SyncingPill } from "@/components/ui/LoadingPrimitives";
 import { 
   scanFirestoreImageStorage, 
   migrateAllLegacyImages, 
@@ -73,6 +74,8 @@ export default function AdminOverviewPage() {
   const [usersCount, setUsersCount] = useState(0);
   const hasServerUsersRef = useRef(false);
   const hasServerRegsRef = useRef(false);
+  const [isUsersCountLoading, setIsUsersCountLoading] = useState(true);
+  const [isRegsCountLoading, setIsRegsCountLoading] = useState(true);
   const [isExporting, setIsExporting] = useState(false);
   const [isRestoring, setIsRestoring] = useState(false);
   const [isStorageModalOpen, setIsStorageModalOpen] = useState(false);
@@ -139,7 +142,9 @@ export default function AdminOverviewPage() {
             hasServerUsersRef.current = true;
             setUsersCount(count);
           }
-        }).catch(() => {});
+        }).catch(() => {}).finally(() => {
+          setIsUsersCountLoading(false);
+        });
 
         getCountFromServer(query(collection(db, "registrations"), where("status", "!=", "CANCELLED"))).then((snap) => {
           const count = snap.data().count;
@@ -148,13 +153,15 @@ export default function AdminOverviewPage() {
             setRegistrationsCount(count);
           }
         }).catch(() => {
-          getCountFromServer(collection(db!, "registrations")).then((snap) => {
+          return getCountFromServer(collection(db!, "registrations")).then((snap) => {
             const count = snap.data().count;
             if (typeof count === "number") {
               hasServerRegsRef.current = true;
               setRegistrationsCount(count);
             }
           }).catch(() => {});
+        }).finally(() => {
+          setIsRegsCountLoading(false);
         });
       } catch {}
     };
@@ -313,6 +320,8 @@ export default function AdminOverviewPage() {
     {
       title: "Active Users",
       value: String(usersCount),
+      isLoading: isUsersCountLoading,
+      hasCache: usersCount > 0,
       change: "Google Auth",
       isPositive: true,
       icon: UserCheck,
@@ -321,6 +330,8 @@ export default function AdminOverviewPage() {
     {
       title: "Active Events",
       value: String(eventsCount),
+      isLoading: false,
+      hasCache: true,
       change: "Directory Studio",
       isPositive: true,
       icon: Calendar,
@@ -329,6 +340,8 @@ export default function AdminOverviewPage() {
     {
       title: "Verified Passes",
       value: String(registrationsCount),
+      isLoading: isRegsCountLoading,
+      hasCache: registrationsCount > 0,
       change: "Live Database",
       isPositive: true,
       icon: FileText,
@@ -337,6 +350,8 @@ export default function AdminOverviewPage() {
     {
       title: "Active Clubs",
       value: String(clubsCount),
+      isLoading: false,
+      hasCache: true,
       change: "100% Chartered",
       isPositive: true,
       icon: Sparkles,
@@ -398,7 +413,11 @@ export default function AdminOverviewPage() {
 
               <div className="space-y-1">
                 <h3 className="font-hero font-extrabold text-3xl text-[#0F172A]">
-                  {metric.value}
+                  <MetricValueLoader
+                    isLoading={metric.isLoading}
+                    value={metric.value}
+                    hasCachedValue={metric.hasCache}
+                  />
                 </h3>
                 <div className="flex items-center justify-between text-xs">
                   <span className="font-semibold text-emerald-600">

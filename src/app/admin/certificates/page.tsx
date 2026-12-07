@@ -90,6 +90,7 @@ import {
   getPartitionedCertBackupsCount,
   migratePartitionedCertsToCollection,
 } from "@/lib/certificatesStore";
+import { SyncingPill } from "@/components/ui/LoadingPrimitives";
 import {
   extractPosterColorPalette,
   generatePaletteFromBaseHex,
@@ -1758,9 +1759,12 @@ function AdminCertificatesContent() {
               <Award className="w-6 h-6" />
             </div>
             <div>
-              <h1 className="text-xl sm:text-2xl font-heading font-extrabold text-[#0B132B]">
-                CERTIFICATE STUDIO
-              </h1>
+              <div className="flex flex-wrap items-center gap-2.5">
+                <h1 className="text-xl sm:text-2xl font-heading font-extrabold text-[#0B132B]">
+                  CERTIFICATE STUDIO
+                </h1>
+                <SyncingPill isSyncing={isLoading} label="Syncing certificates & passes..." />
+              </div>
               {isClubOwner && (
                 <p className="text-xs text-[#E78023] font-bold mt-0.5">
                   Club Scope: {adminAccess?.clubNames && adminAccess.clubNames.length > 0 ? adminAccess.clubNames.join(", ") : adminAccess?.clubName || "My Club"}

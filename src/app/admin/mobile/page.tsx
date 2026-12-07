@@ -16,6 +16,7 @@ import {
 import { MobileAdminShell } from "@/components/admin/mobile/MobileAdminShell";
 import { useMobileAdmin } from "@/components/admin/mobile/MobileAdminContext";
 import { MobileLoadingSkeleton, MobileEmptyState } from "@/components/admin/mobile/MobilePrimitives";
+import { MetricValueLoader, SyncingPill } from "@/components/ui/LoadingPrimitives";
 import { useAuth } from "@/context/AuthContext";
 import { hasAdminCapability } from "@/types/rbac";
 
@@ -52,6 +53,9 @@ export default function MobileAdminDashboardPage() {
     pendingPaymentsCount,
     newInquiriesCount,
     isSyncing,
+    isCountsLoading,
+    isEventsLoading,
+    isInquiriesLoading,
     lastUpdated,
   } = useMobileAdmin();
 
@@ -161,6 +165,8 @@ export default function MobileAdminDashboardPage() {
     canRegistrations && {
       label: "Total Registrations",
       value: totalRegistrationsCount,
+      isLoading: isCountsLoading,
+      hasCache: registrations.length > 0 || !isCountsLoading,
       sub: "Live roster",
       icon: FileText,
       href: "/admin/mobile/registrations",
@@ -169,6 +175,8 @@ export default function MobileAdminDashboardPage() {
     canPayments && {
       label: "Pending Payments",
       value: pendingPaymentsCount,
+      isLoading: isCountsLoading,
+      hasCache: registrations.length > 0 || !isCountsLoading,
       sub: pendingPaymentsCount > 0 ? "Needs review" : "All clear",
       icon: CreditCard,
       href: "/admin/mobile/payments",
@@ -180,6 +188,8 @@ export default function MobileAdminDashboardPage() {
     canEvents && {
       label: "Active Events",
       value: activeEventsCount,
+      isLoading: isEventsLoading,
+      hasCache: events.length > 0,
       sub: `${events.length} total`,
       icon: Calendar,
       href: "/admin/mobile/events",
@@ -188,6 +198,8 @@ export default function MobileAdminDashboardPage() {
     canInquiries && {
       label: "New Inquiries",
       value: newInquiriesCount,
+      isLoading: isInquiriesLoading,
+      hasCache: inquiries.length > 0 || !isInquiriesLoading,
       sub: `${totalInquiriesCount} total`,
       icon: Inbox,
       href: "/admin/mobile/inquiries",
@@ -199,6 +211,8 @@ export default function MobileAdminDashboardPage() {
   ].filter(Boolean) as Array<{
     label: string;
     value: number;
+    isLoading: boolean;
+    hasCache: boolean;
     sub: string;
     icon: React.ComponentType<{ className?: string }>;
     href: string;
@@ -215,11 +229,8 @@ export default function MobileAdminDashboardPage() {
       }
     >
       <div className="space-y-6">
-        {/* 1. Operational Summary Grid */}
-        {isSyncing && registrations.length === 0 ? (
-          <MobileLoadingSkeleton count={2} />
-        ) : (
-          <section aria-label="Operational Summary" className="grid grid-cols-2 gap-3">
+        {/* 1. Operational Summary Grid (renders immediately with per-card loading indicators) */}
+        <section aria-label="Operational Summary" className="grid grid-cols-2 gap-3">
             {summaryCards.map((card) => {
               const Icon = card.icon;
               return (
@@ -236,7 +247,11 @@ export default function MobileAdminDashboardPage() {
                   </div>
                   <div>
                     <p className="font-heading font-extrabold text-2xl text-slate-900 tabular-nums leading-none">
-                      {card.value}
+                      <MetricValueLoader
+                        isLoading={card.isLoading}
+                        value={card.value}
+                        hasCachedValue={card.hasCache}
+                      />
                     </p>
                     <p className="text-xs font-semibold text-slate-700 mt-1 truncate">
                       {card.label}
@@ -248,8 +263,7 @@ export default function MobileAdminDashboardPage() {
                 </Link>
               );
             })}
-          </section>
-        )}
+        </section>
 
         {/* Quick Link to Engagement Hub when visible */}
         {canEngagement && (

@@ -31,9 +31,11 @@ import { GalleryPhoto } from "@/types";
 import { Button } from "@/components/ui/Button";
 import { Modal } from "@/components/ui/Modal";
 import { UniversalImageUploader } from "@/components/ui/UniversalImageUploader";
+import { SyncingPill } from "@/components/ui/LoadingPrimitives";
 
 export default function AdminGalleryPage() {
   const [photos, setPhotos] = useState<GalleryPhoto[]>([]);
+  const [isCloudSyncing, setIsCloudSyncing] = useState(true);
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedCategory, setSelectedCategory] = useState("All");
 
@@ -79,6 +81,7 @@ export default function AdminGalleryPage() {
       if (Array.isArray(cloudPhotos)) {
         setPhotos(cloudPhotos);
       }
+      setIsCloudSyncing(false);
     });
 
     const handleUpdate = (e: any) => {
@@ -211,6 +214,7 @@ export default function AdminGalleryPage() {
             <h1 className="font-heading font-extrabold text-2xl sm:text-3xl text-[#0F172A] uppercase tracking-tight">
               GALLERY & VISUAL ARCHIVES STUDIO
             </h1>
+            <SyncingPill isSyncing={isCloudSyncing} label="Syncing gallery..." />
           </div>
           <p className="text-xs text-slate-500 font-medium mt-1">
             Upload, curate, tag, and publish campus photographs and visual archives displayed on the public gallery.

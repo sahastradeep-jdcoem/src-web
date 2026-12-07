@@ -55,7 +55,9 @@ import {
   formatUserRelativeTime,
   compareUsersNewestFirst
 } from "@/lib/usersStore";
-import { subscribeToUsersFromFirestore } from "@/lib/firebase/firestore";
+import { subscribeToUsersFromFirestore, hasUsersLiveSnapshot } from "@/lib/firebase/firestore";
+import { useAuth } from "@/context/AuthContext";
+import { SyncingPill, MetricValueLoader } from "@/components/ui/LoadingPrimitives";
 import { 
   getStoredDepartments, 
   getDepartmentShortName, 
@@ -132,7 +134,9 @@ import {
 } from "lucide-react";
 
 export default function AdminUsersPage() {
+  const { user, isAuthReady, isFirebaseAuthenticated } = useAuth();
   const [users, setUsers] = useState<RegisteredUserRecord[]>([]);
+  const [isCloudSyncing, setIsCloudSyncing] = useState(() => !hasUsersLiveSnapshot());
   const [accessControlMap, setAccessControlMap] = useState<Map<string, AccessControlDocument>>(() => new Map());
   const [departments, setDepartments] = useState<string[]>([]);
   const [searchQuery, setSearchQuery] = useState("");
@@ -568,24 +572,6 @@ export default function AdminUsersPage() {
   useEffect(() => {
     loadData();
 
-    // 1. Subscribe to Firestore live snapshot for instant cross-device updates
-    const unsubscribeFirestore = subscribeToUsersFromFirestore((remoteUsers) => {
-      if (remoteUsers && remoteUsers.length > 0) {
-        const merged = mergeRemoteUsers(remoteUsers as RegisteredUserRecord[]);
-        setUsers(merged);
-      }
-    });
-
-    const unsubscribeAccessControl = subscribeToAllAccessControlDocs((docs) => {
-      if (Array.isArray(docs)) {
-        const nextMap = new Map<string, AccessControlDocument>();
-        docs.forEach((d) => {
-          if (d?.uid) nextMap.set(d.uid, d);
-        });
-        setAccessControlMap(nextMap);
-      }
-    });
-
     const handleUsersUpdate = (e: any) => {
       if (e?.detail && Array.isArray(e.detail)) {
         setUsers(e.detail);
@@ -614,8 +600,6 @@ export default function AdminUsersPage() {
     window.addEventListener("storage", handleUsersUpdate);
 
     return () => {
-      unsubscribeFirestore();
-      unsubscribeAccessControl();
       window.removeEventListener("src_users_updated", handleUsersUpdate);
       window.removeEventListener("src_departments_updated", handleDeptsUpdate);
       window.removeEventListener("src_council_team_updated", handleTeamUpdate);
@@ -624,6 +608,37 @@ export default function AdminUsersPage() {
       window.removeEventListener("storage", handleUsersUpdate);
     };
   }, []);
+
+  // Auth-gated live Firestore listeners (ensures attachment even when Auth finishes after mount)
+  useEffect(() => {
+    if (!isAuthReady || !isFirebaseAuthenticated || !user?.uid) return;
+    if (!hasUsersLiveSnapshot()) {
+      setIsCloudSyncing(true);
+    }
+
+    const unsubscribeFirestore = subscribeToUsersFromFirestore((remoteUsers) => {
+      if (remoteUsers && remoteUsers.length > 0) {
+        const merged = mergeRemoteUsers(remoteUsers as RegisteredUserRecord[]);
+        setUsers(merged);
+      }
+      setIsCloudSyncing(false);
+    });
+
+    const unsubscribeAccessControl = subscribeToAllAccessControlDocs((docs) => {
+      if (Array.isArray(docs)) {
+        const nextMap = new Map<string, AccessControlDocument>();
+        docs.forEach((d) => {
+          if (d?.uid) nextMap.set(d.uid, d);
+        });
+        setAccessControlMap(nextMap);
+      }
+    });
+
+    return () => {
+      unsubscribeFirestore();
+      unsubscribeAccessControl();
+    };
+  }, [isAuthReady, isFirebaseAuthenticated, user?.uid]);
 
   const handleReactivateUser = (user: RegisteredUserRecord) => {
     reactivateUserAccount(user.uid);
@@ -862,6 +877,7 @@ export default function AdminUsersPage() {
               <span className="font-bold text-[#17458F] tabular-nums text-xs">{users.length}</span>
               <span className="text-slate-500 font-medium text-xs">Registered</span>
             </div>
+            <SyncingPill isSyncing={isCloudSyncing || isSyncing} label="Syncing live users..." />
           </div>
           <p className="text-xs text-slate-500 font-medium">
             Real-time roster of authenticated students, faculty credentials, external college delegates, and council access.
@@ -950,7 +966,9 @@ export default function AdminUsersPage() {
           }`}
         >
           <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Total Users</span>
-          <p className="font-hero font-extrabold text-2xl text-[#0F172A]">{users.length}</p>
+          <p className="font-hero font-extrabold text-2xl text-[#0F172A]">
+            <MetricValueLoader isLoading={isCloudSyncing} value={users.length} hasCachedValue={users.length > 0} />
+          </p>
           <span className="text-[10px] text-slate-500 font-medium block">All Accounts</span>
         </button>
 
@@ -962,7 +980,9 @@ export default function AdminUsersPage() {
           }`}
         >
           <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">JDCOEM Students</span>
-          <p className="font-hero font-extrabold text-2xl text-[#17458F]">{jdcoemStudents.length}</p>
+          <p className="font-hero font-extrabold text-2xl text-[#17458F]">
+            <MetricValueLoader isLoading={isCloudSyncing} value={jdcoemStudents.length} hasCachedValue={users.length > 0} />
+          </p>
           <span className="text-[10px] text-slate-500 font-medium block">Verified BT IDs</span>
         </button>
 

@@ -9,19 +9,23 @@ import { ClubItem } from "@/types";
 
 export default function HomeClubsSection() {
   const [clubs, setClubs] = useState<ClubItem[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
   const [isPaused, setIsPaused] = useState(false);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    setClubs(getStoredClubs());
+    const initial = getStoredClubs();
+    setClubs(initial);
+    if (initial.length > 0) setIsLoading(false);
     syncClubsFromFirestore().then((res) => {
       if (res && Array.isArray(res) && res.length > 0) setClubs(res);
-    });
+    }).finally(() => setIsLoading(false));
 
     const unsubscribe = subscribeToClubs((remoteClubs) => {
       if (remoteClubs && Array.isArray(remoteClubs) && remoteClubs.length > 0) {
         setClubs(remoteClubs);
       }
+      setIsLoading(false);
     });
 
     const handleUpdate = () => {

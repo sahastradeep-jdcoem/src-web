@@ -20,9 +20,11 @@ import { foundingMembers as initialFoundingMembers } from "@/data/team";
 import { TeamMember } from "@/types";
 import { CouncilMemberCard } from "@/components/team/CouncilMemberCard";
 import { Badge } from "@/components/ui/Badge";
+import { SyncingPill } from "@/components/ui/LoadingPrimitives";
 
 export default function PrarambhPage() {
   const [foundingMembers, setFoundingMembers] = useState<TeamMember[]>([]);
+  const [isCloudSyncing, setIsCloudSyncing] = useState(true);
 
   const refreshMembers = () => {
     const list = getStoredFoundingMembers();
@@ -34,10 +36,11 @@ export default function PrarambhPage() {
 
     syncFoundingMembersFromFirestore().then((res) => {
       if (res && res.length > 0) setFoundingMembers(res);
-    });
+    }).finally(() => setIsCloudSyncing(false));
 
     const unsubFounding = subscribeToFoundingMembers((members) => {
       if (members && members.length > 0) setFoundingMembers(members);
+      setIsCloudSyncing(false);
     });
 
     const handleUpdate = () => {
@@ -89,6 +92,7 @@ export default function PrarambhPage() {
             <span className="text-xs font-bold uppercase tracking-wider text-[#17458F]">
               Sahastradeep Foundation Day - 24th Sep 2025
             </span>
+            <SyncingPill isSyncing={isCloudSyncing} label="Syncing..." />
           </div>
 
           <div className="space-y-3">

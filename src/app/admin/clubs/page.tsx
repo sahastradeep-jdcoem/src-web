@@ -48,6 +48,7 @@ import { ClubFormModal } from "@/components/admin/clubs/ClubFormModal";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/context/AuthContext";
 import { isEntityOwnedByClub } from "@/types/rbac";
+import { SyncingPill } from "@/components/ui/LoadingPrimitives";
 
 export default function AdminClubsPage() {
   const { adminAccess } = useAuth();
@@ -62,6 +63,7 @@ export default function AdminClubsPage() {
   const [isCreatingNew, setIsCreatingNew] = useState(false);
   const [isSaved, setIsSaved] = useState(false);
   const [isSavingList, setIsSavingList] = useState(false);
+  const [isCloudSyncing, setIsCloudSyncing] = useState(true);
   const [pendingUploads, setPendingUploads] = useState(0);
   const reorderSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -120,6 +122,8 @@ export default function AdminClubsPage() {
       if (res && Array.isArray(res) && res.length > 0) {
         loadData();
       }
+    }).finally(() => {
+      setIsCloudSyncing(false);
     });
 
     if (selectedTenureId) {
@@ -437,6 +441,7 @@ export default function AdminClubsPage() {
             <Badge variant="orange" size="sm">
               {clubs.filter(isCharteredClub).length} CHARTERED CLUBS
             </Badge>
+            <SyncingPill isSyncing={isCloudSyncing} label="Syncing clubs..." />
           </div>
           <p className="text-xs text-slate-500 font-medium mt-1">
             Create, edit, and manage all chartered student clubs, domain categories, taglines, and leadership rosters.

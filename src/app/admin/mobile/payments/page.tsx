@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { MobileAdminShell } from "@/components/admin/mobile/MobileAdminShell";
 import { useMobileAdmin } from "@/components/admin/mobile/MobileAdminContext";
+import { SyncingPill } from "@/components/ui/LoadingPrimitives";
 import { MobileDetailSheet } from "@/components/admin/mobile/MobileDetailSheet";
 import { MobileConfirmationDialog } from "@/components/admin/mobile/MobileConfirmationDialog";
 import {
@@ -67,7 +68,7 @@ function formatDateTime(val?: string): string {
 }
 
 export default function MobilePaymentsPage() {
-  const { registrations, events, isSyncing } = useMobileAdmin();
+  const { registrations, events, isSyncing, isRegsLoading } = useMobileAdmin();
 
   const [selectedEventSlug, setSelectedEventSlug] = useState<string>("");
   const [isEventPickerOpen, setIsEventPickerOpen] = useState(false);
@@ -433,7 +434,12 @@ export default function MobilePaymentsPage() {
             </div>
 
             {/* List */}
-            {isSyncing && registrations.length === 0 ? (
+            {(isRegsLoading || isSyncing) && registrations.length > 0 && (
+              <div className="flex justify-end">
+                <SyncingPill isSyncing={true} label="Syncing live payments..." />
+              </div>
+            )}
+            {(isRegsLoading || isSyncing) && registrations.length === 0 ? (
               <MobileLoadingSkeleton count={4} />
             ) : visibleRecords.length === 0 ? (
               <MobileEmptyState
