@@ -290,7 +290,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           isJdcoem ? "JDCOEM_STUDENT" :
           (storedProfile?.userType as any) || (localProfile?.userType as any) || (registeredUser?.userType as any) || "JDCOEM_STUDENT");
 
-        const isCompleted = determineProfileCompletion(
+        const hasCloudProfile = Boolean(storedProfile && !storedProfile.isDeleted && storedProfile.status !== "deleted");
+        const isCompleted = hasCloudProfile && determineProfileCompletion(
           baseObj,
           resolvedUserType,
           cleanBt
@@ -630,7 +631,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           isJdcoem ? "JDCOEM_STUDENT" :
           (storedProfile?.userType as any) || (localProfile?.userType as any) || (registeredUser?.userType as any) || "JDCOEM_STUDENT");
 
-        const isCompleted = determineProfileCompletion(baseObj, resolvedUserType, cleanBt);
+        const hasCloudProfile = Boolean(storedProfile && !storedProfile.isDeleted && storedProfile.status !== "deleted");
+        const isCompleted = hasCloudProfile && determineProfileCompletion(baseObj, resolvedUserType, cleanBt);
 
         const resolvedIsCollegeStudent = isExplicitFaculty
           ? true 
