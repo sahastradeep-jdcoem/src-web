@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useMemo, useRef } from "react";
+import { FormattedDateInput } from "@/components/ui/FormattedDateInput";
 import { 
   FileText, 
   Ticket, 
@@ -1658,12 +1659,11 @@ export function EventFormModal({
                         <label className="text-[11px] font-bold uppercase tracking-wider text-slate-700">
                           Date (Calendar) *
                         </label>
-                        <input
-                          type="date"
+                        <FormattedDateInput
                           required
                           value={form.rawDate}
-                          onChange={(e) => handleStartDateChange(e.target.value)}
-                          className="w-full px-4 py-2.5 rounded-xl bg-white border border-slate-200 text-slate-900 text-sm font-semibold focus:outline-none focus:border-[#17458F] cursor-pointer"
+                          onChange={(val) => handleStartDateChange(val)}
+                          className="bg-white"
                         />
                       </div>
 
@@ -1705,25 +1705,23 @@ export function EventFormModal({
                           <label className="text-[11px] font-bold uppercase tracking-wider text-slate-700">
                             Start Date *
                           </label>
-                          <input
-                            type="date"
+                          <FormattedDateInput
                             required
                             value={form.rawDate}
-                            onChange={(e) => handleStartDateChange(e.target.value)}
-                            className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-slate-200 text-slate-900 text-sm font-semibold focus:outline-none focus:border-[#17458F] cursor-pointer"
+                            onChange={(val) => handleStartDateChange(val)}
+                            className="bg-white px-3.5"
                           />
                         </div>
                         <div className="space-y-1.5">
                           <label className="text-[11px] font-bold uppercase tracking-wider text-slate-700">
                             End Date *
                           </label>
-                          <input
-                            type="date"
+                          <FormattedDateInput
                             required
                             min={form.rawDate}
                             value={form.rawEndDate || form.rawDate}
-                            onChange={(e) => handleEndDateChange(e.target.value)}
-                            className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-slate-200 text-slate-900 text-sm font-semibold focus:outline-none focus:border-[#17458F] cursor-pointer"
+                            onChange={(val) => handleEndDateChange(val)}
+                            className="bg-white px-3.5"
                           />
                         </div>
                       </div>
@@ -2437,11 +2435,9 @@ export function EventFormModal({
                       <Clock className="w-3.5 h-3.5 text-[#E78023]" />
                       <span>Registration Opens</span>
                     </label>
-                    <input
-                      type="date"
+                    <FormattedDateInput
                       value={form.registrationStartDate}
-                      onChange={(e) => setForm({ ...form, registrationStartDate: e.target.value })}
-                      className="w-full px-4 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-slate-900 text-sm font-semibold focus:outline-none focus:border-[#17458F] cursor-pointer"
+                      onChange={(val) => setForm({ ...form, registrationStartDate: val })}
                     />
                   </div>
                   <div className="space-y-1.5">
@@ -2450,12 +2446,12 @@ export function EventFormModal({
                       <span>Registration Closes (Date &amp; Time)</span>
                     </label>
                     <div className="flex flex-col sm:flex-row gap-2">
-                      <input
-                        type="date"
-                        value={form.registrationDeadline}
-                        onChange={(e) => setForm({ ...form, registrationDeadline: e.target.value })}
-                        className="flex-1 px-4 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-slate-900 text-sm font-semibold focus:outline-none focus:border-[#17458F] cursor-pointer"
-                      />
+                      <div className="flex-1">
+                        <FormattedDateInput
+                          value={form.registrationDeadline}
+                          onChange={(val) => setForm({ ...form, registrationDeadline: val })}
+                        />
+                      </div>
                       <input
                         type="time"
                         value={form.registrationCloseTime || ""}
