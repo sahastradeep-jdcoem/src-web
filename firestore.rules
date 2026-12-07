@@ -153,8 +153,8 @@ service cloud.firestore {
       allow create: if isAdmin() || (
         isUserOwner(userId) &&
         !('role' in request.resource.data && request.resource.data.role in ['OWNER', 'ADMIN', 'COUNCIL_ADMIN']) &&
-        !('adminAccess' in request.resource.data) &&
-        !('adminAccessManaged' in request.resource.data)
+        (!('adminAccess' in request.resource.data) || request.resource.data.adminAccess == null) &&
+        (!('adminAccessManaged' in request.resource.data) || request.resource.data.adminAccessManaged == false)
       );
 
       allow update: if isAdmin() || hasCapability('users_manage') || (

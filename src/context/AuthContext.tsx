@@ -797,9 +797,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     saveRegisteredUser(updatedUser);
     setIsProfileModalOpen(false);
 
-    // Save to Firestore asynchronously
+    // Save to Firestore asynchronously (strip client-only RBAC flags so /users rules never reject)
     try {
-      await saveUserProfileToFirestore(user.uid, updatedUser);
+      const { adminAccess: _a, adminAccessManaged: _m, ...firestoreProfilePayload } = updatedUser;
+      await saveUserProfileToFirestore(user.uid, firestoreProfilePayload);
     } catch (e) {
       console.warn("Firestore sync background notice", e);
     }

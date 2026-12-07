@@ -1293,7 +1293,8 @@ export function saveRegisteredUser(user: Partial<RegisteredUserRecord>): void {
     window.dispatchEvent(new CustomEvent("src_users_updated", { detail: updated }));
 
     // Also persist profile to Firestore (/users/{uid} is for identity & profile only)
-    saveUserProfileToFirestore(record.uid, record);
+    const { adminAccess: _a, adminAccessManaged: _m, ...firestoreRecord } = record as any;
+    saveUserProfileToFirestore(record.uid, firestoreRecord);
   } catch (e) {
     console.error("Could not save registered user", e);
   }
