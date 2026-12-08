@@ -24,15 +24,72 @@ export interface AuthUserProfile {
 }
 
 /**
- * 1-Click Google Sign-In with real Google Account Selector
+ * Detects embedded mobile in-app WebViews (WhatsApp, Instagram, Facebook, LinkedIn, Telegram, etc.)
+ * where Google OAuth popups are commonly blocked or fail with auth/network-request-failed.
+ */
+export function isInAppBrowser(): boolean {
+  if (typeof navigator === "undefined") return false;
+  const ua = navigator.userAgent || "";
+  return /(Instagram|FBAN|FBAV|WhatsApp|LinkedInApp|Line\/|Snapchat|Twitter|Telegram|MicroMessenger|\bwv\b)/i.test(ua);
+}
+
+/**
+ * Detects mobile/touch browsers where redirect OAuth is more reliable than popups on flaky networks.
+ */
+export function isMobileDevice(): boolean {
+  if (typeof window === "undefined" || typeof navigator === "undefined") return false;
+  return (
+    /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || "") ||
+    window.matchMedia?.("(pointer: coarse)")?.matches === true
+  );
+}
+
+function mapFirebaseAuthError(error: any): string {
+  const code = error?.code || "";
+  if (code === "auth/network-request-failed") {
+    if (isInAppBrowser()) {
+      return "In-app browsers (WhatsApp / Instagram) often block Google Sign-In. Please copy this link and open it in Chrome or Safari.";
+    }
+    return "Network connection dropped during Google Sign-In. Please check your internet/VPN or disable Private DNS/Ad-Blocker, or try Alternate Sign-In below.";
+  }
+  if (code === "auth/popup-blocked") {
+    return "Your browser blocked the Google Sign-In popup. Please allow popups or use Alternate Sign-In below.";
+  }
+  if (code === "auth/web-storage-unsupported") {
+    return "Browser cookies/storage are disabled. Please enable cookies or open in a standard Chrome/Safari tab.";
+  }
+  if (code === "auth/unauthorized-domain") {
+    const hostname = typeof window !== "undefined" ? window.location.hostname : "this domain";
+    return `Domain '${hostname}' is not authorized in Firebase Console. Please add '${hostname}' in Firebase Console -> Authentication -> Settings -> Authorized Domains.`;
+  }
+  return error?.message || "Failed to sign in with Google. Please try again.";
+}
+
+/**
+ * Trigger full-page Google OAuth redirect (used as fallback when popups fail on mobile/network).
+ */
+export async function signInWithGoogleRedirect(): Promise<void> {
+  if (!auth) {
+    throw new Error("Firebase Authentication is not initialized.");
+  }
+  await signInWithRedirect(auth, googleProvider);
+}
+
+/**
+ * 1-Click Google Sign-In with real Google Account Selector, transient network retry,
+ * and automatic mobile redirect fallback.
  */
 export async function signInWithGoogle(): Promise<AuthUserProfile | null> {
   if (!auth) {
     throw new Error("Firebase Authentication is not initialized.");
   }
 
-  try {
-    const result = await signInWithPopup(auth, googleProvider);
+  if (typeof navigator !== "undefined" && !navigator.onLine) {
+    throw new Error("You appear to be offline. Please connect to mobile data or Wi-Fi and try again.");
+  }
+
+  const attemptPopup = async () => {
+    const result = await signInWithPopup(auth!, googleProvider);
     const user = result.user;
     const email = user.email || "";
     const isCollegeStudent = email.endsWith("@jdcoem.ac.in") || email.endsWith("@jdcoem.in");
@@ -44,35 +101,45 @@ export async function signInWithGoogle(): Promise<AuthUserProfile | null> {
       photoURL: user.photoURL,
       isCollegeStudent,
     };
-
-    // Full profile assembly and non-stripping local storage caching is handled centrally by AuthContext
     return profile;
+  };
+
+  try {
+    return await attemptPopup();
   } catch (error: any) {
     console.error("Google Sign-In Error:", error);
 
-    if (error.code === "auth/popup-closed-by-user" || error.code === "auth/cancelled-popup-request") {
-      // User closed the popup intentionally
+    if (error?.code === "auth/popup-closed-by-user" || error?.code === "auth/cancelled-popup-request") {
       return null;
     }
 
-    if (error.code === "auth/unauthorized-domain") {
-      const hostname = typeof window !== "undefined" ? window.location.hostname : "this domain";
-      throw new Error(
-        `Domain '${hostname}' is not authorized in Firebase Console. Please add '${hostname}' in Firebase Console -> Authentication -> Settings -> Authorized Domains.`
-      );
+    // Retry once on transient network/internal errors (common on cellular 4G/5G handshakes)
+    if (error?.code === "auth/network-request-failed" || error?.code === "auth/internal-error") {
+      await new Promise((r) => setTimeout(r, 600));
+      try {
+        return await attemptPopup();
+      } catch (retryErr: any) {
+        if (retryErr?.code === "auth/popup-closed-by-user" || retryErr?.code === "auth/cancelled-popup-request") {
+          return null;
+        }
+        error = retryErr;
+      }
     }
 
-    if (error.code === "auth/popup-blocked") {
-      // If popup was blocked by browser, try redirect method
+    // Fallback to redirect on mobile when popup is blocked or drops network (outside embedded WebViews)
+    if (
+      (error?.code === "auth/popup-blocked" ||
+        (isMobileDevice() && !isInAppBrowser() && error?.code === "auth/network-request-failed"))
+    ) {
       try {
         await signInWithRedirect(auth, googleProvider);
         return null;
       } catch (redirectErr: any) {
-        throw new Error("Google Sign-In popup was blocked by your browser. Please allow popups for this site.");
+        throw new Error(mapFirebaseAuthError(redirectErr));
       }
     }
 
-    throw new Error(error.message || "Failed to sign in with Google. Please try again.");
+    throw new Error(mapFirebaseAuthError(error));
   }
 }
 

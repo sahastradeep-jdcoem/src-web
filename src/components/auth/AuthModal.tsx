@@ -15,9 +15,13 @@ import {
   ArrowRight,
   ArrowLeft,
   CheckCircle2,
-  HelpCircle
+  HelpCircle,
+  Copy,
+  Check,
+  ExternalLink
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { isInAppBrowser, signInWithGoogleRedirect } from "@/lib/firebase/auth";
 
 type UserRoleOption = "JDCOEM_STUDENT" | "FACULTY" | "EXTERNAL_STUDENT";
 
@@ -69,6 +73,8 @@ export function AuthModal() {
   const [step, setStep] = useState<"SELECT_ROLE" | "GOOGLE_SIGNIN">("SELECT_ROLE");
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [copiedLink, setCopiedLink] = useState(false);
+  const inAppWebView = isInAppBrowser();
 
   if (!isAuthModalOpen) return null;
 
@@ -95,6 +101,30 @@ export function AuthModal() {
     } finally {
       setIsSubmitting(false);
     }
+  };
+
+  const handleRedirectFallback = async () => {
+    if (!selectedRole) return;
+    setError(null);
+    setIsSubmitting(true);
+    try {
+      setPendingUserType(selectedRole);
+      try {
+        sessionStorage.setItem("src_pending_user_type", selectedRole);
+      } catch {}
+      await signInWithGoogleRedirect();
+    } catch (e: any) {
+      setError(e?.message || "Redirect sign-in could not be started. Please open this page in Chrome or Safari.");
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleCopyCurrentUrl = async () => {
+    try {
+      await navigator.clipboard.writeText(window.location.href);
+      setCopiedLink(true);
+      setTimeout(() => setCopiedLink(false), 2500);
+    } catch {}
   };
 
   const currentRoleConfig = ROLE_OPTIONS.find((r) => r.id === selectedRole);
@@ -239,13 +269,30 @@ export function AuthModal() {
               </button>
             </div>
 
+            {/* In-App WebView Guidance Banner (WhatsApp / Instagram / etc.) */}
+            {inAppWebView && (
+              <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs space-y-2">
+                <p className="font-semibold leading-snug">
+                  Opening inside an in-app browser? Google Sign-In works best in Chrome or Safari.
+                </p>
+                <button
+                  type="button"
+                  onClick={handleCopyCurrentUrl}
+                  className="w-full min-h-[44px] px-3 py-2 rounded-lg bg-white border border-amber-300 text-amber-900 font-bold text-xs flex items-center justify-center gap-1.5 hover:bg-amber-100/60 transition-colors cursor-pointer"
+                >
+                  {copiedLink ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
+                  <span>{copiedLink ? "Link Copied! Paste in Chrome / Safari" : "Copy Link to Open in Chrome / Safari"}</span>
+                </button>
+              </div>
+            )}
+
             {/* 1-Click Google Sign-In */}
             <div className="space-y-2.5">
               <button
                 type="button"
                 onClick={handleGoogleSignIn}
                 disabled={isSubmitting}
-                className="w-full py-2.5 px-4 rounded-xl sm:rounded-2xl bg-white hover:bg-slate-50 border-2 border-slate-200 hover:border-[#17458F] text-slate-800 text-xs sm:text-sm font-bold transition-all shadow-xs flex items-center justify-center gap-3 cursor-pointer group hover:scale-[1.01] active:scale-[0.99]"
+                className="w-full min-h-[44px] py-2.5 px-4 rounded-xl sm:rounded-2xl bg-white hover:bg-slate-50 border-2 border-slate-200 hover:border-[#17458F] text-slate-800 text-xs sm:text-sm font-bold transition-all shadow-xs flex items-center justify-center gap-3 cursor-pointer group hover:scale-[1.01] active:scale-[0.99]"
               >
                 {/* Google Color G SVG */}
                 <svg className="w-4 h-4 sm:w-5 sm:h-5 shrink-0" viewBox="0 0 24 24">
@@ -270,6 +317,18 @@ export function AuthModal() {
                   {isSubmitting ? "Signing In..." : "Continue with Google"}
                 </span>
               </button>
+
+              {error && (
+                <button
+                  type="button"
+                  onClick={handleRedirectFallback}
+                  disabled={isSubmitting}
+                  className="w-full min-h-[44px] px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-200 text-[#17458F] text-xs font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                >
+                  <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+                  <span>Try Alternate Sign-In (Redirect)</span>
+                </button>
+              )}
 
               <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-100 space-y-0.5 text-center">
                 <div className="flex items-center justify-center gap-1.5 text-[10.5px] font-bold text-[#17458F]">
