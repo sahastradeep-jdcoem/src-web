@@ -235,3 +235,8 @@
 
 6. **Dev-Only Operation Instrumentation**:
    - Operation tracking (`devMetrics.ts` / `trackFirestoreOp`) must remain strictly gated to `NODE_ENV === "development"`, log zero PII, and never trigger additional Firebase operations.
+
+7. **Server-Cached Public Catalog & SSR/Auth Memoization**:
+   - Anonymous public catalog pages (`/`, `/events`, `/events/[slug]`, `/events/past`, `/clubs`, `/clubs/[slug]`, `/team`, `/archive`) must fetch from `/api/public/catalog` via `fetchPublicCatalog(scope)` (60s server/CDN cache + `localStorage` sync) instead of attaching live `onSnapshot` listeners.
+   - Admin mutations to public catalog entities (`saveEventToFirestore`, `saveSiteContentToFirestore` for catalog `docId`s) must invalidate `/api/public/catalog` via `POST /api/public/catalog`.
+   - SSR metadata helpers (`getHeroOgMetadata`, `getSEOLeadershipData`, `sitemap.ts`) must use a 5-minute server cache, and high-frequency session checks (`breakglass_owners`, `checkExistingStudentRegistration`) must use `sessionStorage` TTL memoization.
