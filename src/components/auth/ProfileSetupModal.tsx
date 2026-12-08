@@ -261,7 +261,7 @@ export function ProfileSetupModal() {
         setYear("");
         setExternalYear("");
       }
-      if (user.phone) setPhone(user.phone);
+      if (user.phone) setPhone(normalizePhoneInput(user.phone));
       if (user.title) setTitle(user.title);
       if (user.facultyDesignation) setFacultyDesignation(user.facultyDesignation);
       if (user.employeeId) setEmployeeId(user.employeeId);
@@ -387,11 +387,22 @@ export function ProfileSetupModal() {
     }
   };
 
+function normalizePhoneInput(raw: string): string {
+  const digits = raw.replace(/\D/g, "");
+  if (digits.length === 12 && digits.startsWith("91")) {
+    return digits.slice(2, 12);
+  }
+  if (digits.length === 11 && digits.startsWith("0")) {
+    return digits.slice(1, 11);
+  }
+  return digits.slice(0, 10);
+}
+
   // Form validity across all roles - all required fields must be filled
   const isJdcoemStudentValid = Boolean(
     firstName.trim() &&
     lastName.trim() &&
-    phone.trim() &&
+    phone.trim().length === 10 &&
     btId.trim().length >= 3 &&
     btIdAvailability.available &&
     !btIdAvailability.checking &&
@@ -402,7 +413,7 @@ export function ProfileSetupModal() {
   const isFacultyValid = Boolean(
     firstName.trim() &&
     lastName.trim() &&
-    phone.trim() &&
+    phone.trim().length === 10 &&
     title.trim() &&
     facultyDesignation.trim() &&
     facultyDepartment.trim()
@@ -411,7 +422,7 @@ export function ProfileSetupModal() {
   const isExternalValid = Boolean(
     firstName.trim() &&
     lastName.trim() &&
-    phone.trim() &&
+    phone.trim().length === 10 &&
     collegeName.trim() &&
     city.trim() &&
     (degree.trim() || customBranch.trim()) &&
@@ -431,7 +442,12 @@ export function ProfileSetupModal() {
 
     const cleanFirst = firstName.trim();
     const cleanLast = lastName.trim();
-    const cleanPhone = phone.trim();
+    const cleanPhone = normalizePhoneInput(phone);
+
+    if (cleanPhone.length !== 10) {
+      setError("Please enter a valid 10-digit WhatsApp mobile number (without +91 or leading 0).");
+      return;
+    }
 
     if (!cleanFirst || !cleanLast) {
       setError("Please enter both your First Name and Last Name.");
@@ -1410,11 +1426,12 @@ export function ProfileSetupModal() {
                     <input
                       type="tel"
                       inputMode="numeric"
-                      pattern="[0-9]*"
+                      pattern="[0-9]{10}"
+                      maxLength={10}
                       required
                       placeholder="e.g. 9823011223"
                       value={phone}
-                      onChange={(e) => setPhone(e.target.value.replace(/[^0-9]/g, ""))}
+                      onChange={(e) => setPhone(normalizePhoneInput(e.target.value))}
                       className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50/80 border border-slate-200 text-xs font-medium text-slate-900 placeholder:text-slate-400 focus:bg-white focus:outline-none focus:border-[#17458F] transition-all min-h-[44px]"
                     />
                   </div>
@@ -1560,11 +1577,12 @@ export function ProfileSetupModal() {
                       <input
                         type="tel"
                         inputMode="numeric"
-                        pattern="[0-9]*"
+                        pattern="[0-9]{10}"
+                        maxLength={10}
                         required
                         placeholder="e.g. 9823011223"
                         value={phone}
-                        onChange={(e) => setPhone(e.target.value.replace(/[^0-9]/g, ""))}
+                        onChange={(e) => setPhone(normalizePhoneInput(e.target.value))}
                         className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50/80 border border-slate-200 text-xs font-medium text-slate-900 focus:bg-white focus:outline-none focus:border-[#17458F] transition-all min-h-[44px]"
                       />
                     </div>
@@ -1706,11 +1724,12 @@ export function ProfileSetupModal() {
                     <input
                       type="tel"
                       inputMode="numeric"
-                      pattern="[0-9]*"
+                      pattern="[0-9]{10}"
+                      maxLength={10}
                       required
                       placeholder="e.g. 9823011223"
                       value={phone}
-                      onChange={(e) => setPhone(e.target.value.replace(/[^0-9]/g, ""))}
+                      onChange={(e) => setPhone(normalizePhoneInput(e.target.value))}
                       className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50/80 border border-slate-200 text-xs font-medium text-slate-900 focus:bg-white focus:outline-none focus:border-[#17458F] transition-all min-h-[44px]"
                     />
                   </div>
