@@ -22,6 +22,11 @@ export default function HeroSection() {
     }
   };
 
+  const handleVideoReady = () => {
+    setIsVideoLoaded(true);
+    setPlaybackSpeed();
+  };
+
   // 0.5-second loop cross-dissolve transition handler
   const handleTimeUpdate = () => {
     if (!videoRef.current) return;
@@ -32,7 +37,7 @@ export default function HeroSection() {
     const timeRemaining = duration - v.currentTime;
     // Activate 0.5s dissolve transition near the loop boundary
     const shouldDissolve = timeRemaining <= 0.5 || v.currentTime <= 0.35;
-    setIsLoopDissolving(shouldDissolve);
+    setIsLoopDissolving((prev) => (prev === shouldDissolve ? prev : shouldDissolve));
   };
 
   // Real-time dynamic hero settings synchronization
@@ -64,7 +69,13 @@ export default function HeroSection() {
   }, []);
 
   useEffect(() => {
+    const v = videoRef.current;
+    if (!v) return;
     setPlaybackSpeed();
+    if (v.readyState >= 2) {
+      setIsVideoLoaded(true);
+      v.play().catch(() => {});
+    }
   }, []);
 
   return (
@@ -168,7 +179,6 @@ export default function HeroSection() {
           {/* Video with object-cover, circular radial mask, 1.5x speed, and 0.5s loop dissolve transition */}
           <video
             ref={videoRef}
-            src="/assets/0830.mp4"
             poster="/assets/hero-video-poster.png"
             preload="auto"
             autoPlay
@@ -178,10 +188,8 @@ export default function HeroSection() {
             onLoadedMetadata={setPlaybackSpeed}
             onTimeUpdate={handleTimeUpdate}
             onPlay={setPlaybackSpeed}
-            onLoadedData={() => {
-              setIsVideoLoaded(true);
-              setPlaybackSpeed();
-            }}
+            onLoadedData={handleVideoReady}
+            onCanPlay={handleVideoReady}
             className={cn(
               "w-full h-full object-cover rounded-full mix-blend-multiply motion-reduce:hidden transition-all duration-500 ease-in-out",
               isLoopDissolving ? "opacity-35 blur-[0.6px]" : "opacity-100 blur-0"
@@ -190,7 +198,9 @@ export default function HeroSection() {
               WebkitMaskImage: "radial-gradient(circle at 50% 50%, black 46%, rgba(0,0,0,0.85) 54%, transparent 64%)",
               maskImage: "radial-gradient(circle at 50% 50%, black 46%, rgba(0,0,0,0.85) 54%, transparent 64%)",
             }}
-          />
+          >
+            <source src="/assets/hero-logo-loop.mp4" type="video/mp4" />
+          </video>
         </div>
 
         {/* 4. LAYER 3: EDITORIAL MOTTO & CALL TO ACTION */}
