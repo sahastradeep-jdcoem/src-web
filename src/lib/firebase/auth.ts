@@ -65,6 +65,43 @@ function mapFirebaseAuthError(error: any): string {
   return error?.message || "Failed to sign in with Google. Please try again.";
 }
 
+const REDIRECT_PENDING_KEY = "src_auth_redirect_pending";
+const REDIRECT_PENDING_TTL_MS = 3 * 60 * 1000;
+
+export function markRedirectPending(): void {
+  if (typeof window === "undefined") return;
+  try {
+    localStorage.setItem(
+      REDIRECT_PENDING_KEY,
+      JSON.stringify({
+        startedAt: Date.now(),
+        returnPath: window.location.pathname + window.location.search,
+      })
+    );
+  } catch {}
+}
+
+export function clearRedirectPending(): void {
+  if (typeof window === "undefined") return;
+  try {
+    localStorage.removeItem(REDIRECT_PENDING_KEY);
+  } catch {}
+}
+
+export function consumeRedirectPending(): { startedAt: number; returnPath?: string } | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = localStorage.getItem(REDIRECT_PENDING_KEY);
+    if (!raw) return null;
+    localStorage.removeItem(REDIRECT_PENDING_KEY);
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed.startedAt === "number" && Date.now() - parsed.startedAt < REDIRECT_PENDING_TTL_MS) {
+      return parsed;
+    }
+  } catch {}
+  return null;
+}
+
 /**
  * Trigger full-page Google OAuth redirect (used as fallback when popups fail on mobile/network).
  */
@@ -72,6 +109,10 @@ export async function signInWithGoogleRedirect(): Promise<void> {
   if (!auth) {
     throw new Error("Firebase Authentication is not initialized.");
   }
+  if (isInAppBrowser()) {
+    throw new Error("In-app browsers (WhatsApp / Instagram) often block Google Sign-In. Please copy this link and open it in Chrome or Safari.");
+  }
+  markRedirectPending();
   await signInWithRedirect(auth, googleProvider);
 }
 
@@ -132,9 +173,11 @@ export async function signInWithGoogle(): Promise<AuthUserProfile | null> {
         (isMobileDevice() && !isInAppBrowser() && error?.code === "auth/network-request-failed"))
     ) {
       try {
+        markRedirectPending();
         await signInWithRedirect(auth, googleProvider);
         return null;
       } catch (redirectErr: any) {
+        clearRedirectPending();
         throw new Error(mapFirebaseAuthError(redirectErr));
       }
     }
@@ -183,26 +226,36 @@ export function subscribeToAuth(callback: (user: AuthUserProfile | null) => void
   });
 }
 
+export interface RedirectAuthResolution {
+  user: AuthUserProfile | null;
+  error: string | null;
+}
+
 /**
- * Resolve any pending Google redirect sign-in result (when popup was blocked).
+ * Resolve any pending Google redirect sign-in result (when popup was blocked or mobile redirect was used).
  */
-export async function resolveGoogleRedirectResult(): Promise<AuthUserProfile | null> {
-  if (!auth) return null;
+export async function resolveGoogleRedirectResult(): Promise<RedirectAuthResolution> {
+  if (!auth) return { user: null, error: null };
   try {
     const result = await getRedirectResult(auth);
-    if (!result?.user) return null;
+    if (!result?.user) return { user: null, error: null };
+    clearRedirectPending();
     const user = result.user;
     const email = user.email || "";
     return {
-      uid: user.uid,
-      email: user.email,
-      displayName: user.displayName,
-      photoURL: user.photoURL,
-      isCollegeStudent: email.endsWith("@jdcoem.ac.in") || email.endsWith("@jdcoem.in"),
+      user: {
+        uid: user.uid,
+        email: user.email,
+        displayName: user.displayName,
+        photoURL: user.photoURL,
+        isCollegeStudent: email.endsWith("@jdcoem.ac.in") || email.endsWith("@jdcoem.in"),
+      },
+      error: null,
     };
-  } catch (error) {
+  } catch (error: any) {
+    clearRedirectPending();
     console.warn("Google redirect sign-in notice:", error);
-    return null;
+    return { user: null, error: mapFirebaseAuthError(error) };
   }
 }
 

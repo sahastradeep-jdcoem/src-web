@@ -25,6 +25,10 @@ const securityHeaders = [
     key: "Permissions-Policy",
     value: "camera=(), microphone=(), geolocation=(), browsing-topics=()",
   },
+  {
+    key: "Cross-Origin-Opener-Policy",
+    value: "same-origin-allow-popups",
+  },
 ];
 
 const nextConfig: NextConfig = {
@@ -67,6 +71,10 @@ const nextConfig: NextConfig = {
       {
         source: "/__/auth/:path*",
         destination: "https://src-jdcoem.firebaseapp.com/__/auth/:path*",
+      },
+      {
+        source: "/__/firebase/:path*",
+        destination: "https://src-jdcoem.firebaseapp.com/__/firebase/:path*",
       },
     ];
   },

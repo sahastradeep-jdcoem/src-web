@@ -7,6 +7,8 @@ import {
   subscribeToAuth,
   subscribeToIdToken,
   resolveGoogleRedirectResult,
+  consumeRedirectPending,
+  clearRedirectPending,
   refreshCurrentUserToken,
   AuthUserProfile
 } from "@/lib/firebase/auth";
@@ -145,7 +147,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
   const [isProfileModalOpen, setIsProfileModalOpen] = useState(false);
   const [pendingUserType, setPendingUserType] = useState<"JDCOEM_STUDENT" | "FACULTY" | "EXTERNAL_STUDENT" | null>(null);
+  const [authError, setAuthError] = useState<string | null>(null);
   const lastAuthUidRef = useRef<string | null>(null);
+  const clearAuthError = useCallback(() => setAuthError(null), []);
 
   const refreshSession = useCallback(async (): Promise<boolean> => {
     if (!auth?.currentUser) {
@@ -163,8 +167,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   useEffect(() => {
-    // Handle any pending Google redirect login result (when popup was blocked)
-    resolveGoogleRedirectResult().catch(() => {});
+    // Resolve any pending Google redirect login result BEFORE treating onAuthStateChanged(null) as logged out
+    const redirectResolutionPromise = resolveGoogleRedirectResult().catch(() => ({
+      user: null,
+      error: null,
+    }));
 
     // Check initial cached user in localStorage & pending user type in sessionStorage
     try {
@@ -210,9 +217,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
 
     // Subscribe to Auth listener
-    const unsubscribe = subscribeToAuth(async (fbUser) => {
+    const unsubscribe = subscribeToAuth(async (rawFbUser) => {
       try {
+        const redirectResult = await redirectResolutionPromise;
+        const fbUser = rawFbUser || redirectResult?.user || null;
+
         if (fbUser && fbUser.email) {
+          clearRedirectPending();
+          setAuthError(null);
           setIsFirebaseAuthenticated(true);
           lastAuthUidRef.current = fbUser.uid;
           let storedProfile = await resolveOrMigrateUserProfile(fbUser);
@@ -381,6 +393,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           setIsProfileModalOpen(false);
         }
         } else {
+          // Wait-free check: redirectResolutionPromise has already settled above.
+          const pendingRedirect = consumeRedirectPending();
+          if (redirectResult?.error) {
+            setAuthError(redirectResult.error);
+            setIsAuthModalOpen(true);
+          } else if (pendingRedirect) {
+            setAuthError(
+              "Google sign-in could not complete after returning from Google. Your browser may have blocked session storage during redirect. Please tap 'Continue with Google' or open srcjdcoem.in in Chrome/Safari."
+            );
+            setIsAuthModalOpen(true);
+          }
           // Firebase Auth reports no active session: clear any stale cached identity immediately
           // so the user never appears logged in without a valid server session.
           lastAuthUidRef.current = null;
@@ -542,6 +565,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const loginWithGoogle = async (selectedUserType?: "JDCOEM_STUDENT" | "FACULTY" | "EXTERNAL_STUDENT") => {
     setIsLoading(true);
+    setAuthError(null);
     try {
       if (selectedUserType) {
         setPendingUserType(selectedUserType);
@@ -551,6 +575,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
       const fbUser = await firebaseGoogleSignIn();
       if (fbUser) {
+        clearRedirectPending();
         let storedProfile = await resolveOrMigrateUserProfile(fbUser);
         let localProfile: Partial<UserProfile> = {};
         try {
@@ -948,12 +973,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         adminAccess: effectiveAdminAccess,
         isAuthModalOpen,
         openAuthModal: () => setIsAuthModalOpen(true),
-        closeAuthModal: () => setIsAuthModalOpen(false),
+        closeAuthModal: () => {
+          setAuthError(null);
+          setIsAuthModalOpen(false);
+        },
         isProfileModalOpen,
         openProfileModal: () => setIsProfileModalOpen(true),
         closeProfileModal: () => setIsProfileModalOpen(false),
         pendingUserType,
         setPendingUserType,
+        authError,
+        clearAuthError,
         loginWithGoogle,
         loginWithEmail,
         registerWithEmail,

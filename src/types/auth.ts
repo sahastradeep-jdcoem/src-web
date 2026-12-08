@@ -73,6 +73,8 @@ export interface AuthContextType {
   closeProfileModal: () => void;
   pendingUserType: "JDCOEM_STUDENT" | "FACULTY" | "EXTERNAL_STUDENT" | null;
   setPendingUserType: (type: "JDCOEM_STUDENT" | "FACULTY" | "EXTERNAL_STUDENT" | null) => void;
+  authError: string | null;
+  clearAuthError: () => void;
   loginWithGoogle: (selectedUserType?: "JDCOEM_STUDENT" | "FACULTY" | "EXTERNAL_STUDENT") => Promise<void>;
   loginWithEmail: (email: string, pass: string) => Promise<void>;
   registerWithEmail: (email: string, pass: string, name: string) => Promise<void>;

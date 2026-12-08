@@ -68,13 +68,14 @@ const ROLE_OPTIONS: {
 ];
 
 export function AuthModal() {
-  const { isAuthModalOpen, closeAuthModal, loginWithGoogle, pendingUserType, setPendingUserType } = useAuth();
+  const { isAuthModalOpen, closeAuthModal, loginWithGoogle, pendingUserType, setPendingUserType, authError, clearAuthError } = useAuth();
   const [selectedRole, setSelectedRole] = useState<UserRoleOption | null>(pendingUserType || "JDCOEM_STUDENT");
   const [step, setStep] = useState<"SELECT_ROLE" | "GOOGLE_SIGNIN">("SELECT_ROLE");
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
   const inAppWebView = isInAppBrowser();
+  const displayError = error || authError;
 
   if (!isAuthModalOpen) return null;
 
@@ -82,6 +83,7 @@ export function AuthModal() {
     setSelectedRole(roleId);
     setPendingUserType(roleId);
     setError(null);
+    clearAuthError();
     setStep("GOOGLE_SIGNIN");
   };
 
@@ -93,6 +95,7 @@ export function AuthModal() {
     }
 
     setError(null);
+    clearAuthError();
     setIsSubmitting(true);
     try {
       await loginWithGoogle(selectedRole);
@@ -106,6 +109,7 @@ export function AuthModal() {
   const handleRedirectFallback = async () => {
     if (!selectedRole) return;
     setError(null);
+    clearAuthError();
     setIsSubmitting(true);
     try {
       setPendingUserType(selectedRole);
@@ -164,10 +168,10 @@ export function AuthModal() {
           </div>
         </div>
 
-        {error && (
+        {displayError && (
           <div className="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-semibold flex items-center gap-2">
             <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
-            <span>{error}</span>
+            <span>{displayError}</span>
           </div>
         )}
 
