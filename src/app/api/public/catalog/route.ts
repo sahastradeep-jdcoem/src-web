@@ -1,0 +1,223 @@
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+import { NextRequest, NextResponse } from "next/server";
+import { db, collection, doc, getDoc, getDocs } from "@/lib/firebase/serverDb";
+
+type CatalogScope = "home" | "events" | "clubs" | "team" | "all";
+
+interface CacheEntry {
+  data: Record<string, any>;
+  expiresAt: number;
+}
+
+const CATALOG_TTL_MS = 60_000;
+const serverCatalogCache = new Map<string, CacheEntry>();
+
+function invalidatePublicCatalogCache(): void {
+  serverCatalogCache.clear();
+}
+
+async function readSiteContentDoc<T>(docId: string): Promise<T | null> {
+  if (!db) return null;
+  try {
+    const snap = await getDoc(doc(db, "site_content", docId));
+    if (snap.exists() && snap.data()?.payload !== undefined) {
+      return snap.data().payload as T;
+    }
+  } catch {}
+  return null;
+}
+
+async function fetchPublicEvents(): Promise<any[]> {
+  if (!db) return [];
+  try {
+    const [eventsSnapRes, tombRes] = await Promise.allSettled([
+      getDocs(collection(db, "events")),
+      getDoc(doc(db, "site_content", "deleted_events_tombstones")),
+    ]);
+
+    const tombstones = new Set<string>();
+    if (tombRes.status === "fulfilled" && tombRes.value.exists()) {
+      const tData = tombRes.value.data();
+      if (tData) {
+        Object.keys(tData).forEach((k) => {
+          if (tData[k] === true) tombstones.add(k.toLowerCase().trim());
+        });
+      }
+    }
+
+    if (eventsSnapRes.status !== "fulfilled") return [];
+    const list: any[] = [];
+    eventsSnapRes.value.docs.forEach((d) => {
+      const docIdLower = d.id.toLowerCase().trim();
+      if (tombstones.has(docIdLower)) return;
+      const data = d.data();
+      const name = typeof data?.name === "string" ? data.name.trim() : "";
+      if (!name) return;
+      const idKey = String(data.id || d.id).toLowerCase().trim();
+      const slugKey = String(data.slug || "").toLowerCase().trim();
+      if (tombstones.has(idKey) || (slugKey && tombstones.has(slugKey))) return;
+      // Strict Draft Isolation (Directive #6)
+      if (data.isLive === false || data.status === "draft") return;
+      list.push({ id: d.id, ...data, name });
+    });
+    return list;
+  } catch {
+    return [];
+  }
+}
+
+async function fetchPublicTenures(): Promise<any[]> {
+  const raw = await readSiteContentDoc<any[]>("council_tenures");
+  if (!Array.isArray(raw)) return [];
+  return raw.filter(
+    (t) =>
+      t &&
+      t.id !== "tenure-2024-25" &&
+      !String(t.label || "").includes("2024") &&
+      t.status !== "draft" &&
+      t.isLive !== false
+  );
+}
+
+async function fetchPublicClubs(): Promise<any[]> {
+  const raw = await readSiteContentDoc<any[]>("clubs");
+  if (!Array.isArray(raw) || raw.length === 0) return [];
+  const leaderDocs = await Promise.allSettled(
+    raw.map(async (c) => {
+      const slug = c?.slug || c?.id;
+      if (!slug) return null;
+      return await readSiteContentDoc<any>(`club_leaders_${slug}`);
+    })
+  );
+  return raw.map((club, idx) => {
+    const res = leaderDocs[idx];
+    const docData = res.status === "fulfilled" ? res.value : null;
+    if (!docData) return club;
+    return {
+      ...club,
+      ...(docData.head ? { head: docData.head } : {}),
+      ...(docData.coHead ? { coHead: docData.coHead } : {}),
+      ...(Array.isArray(docData.leaders) ? { leaders: docData.leaders } : {}),
+    };
+  });
+}
+
+async function buildScopePayload(scope: CatalogScope): Promise<Record<string, any>> {
+  const out: Record<string, any> = {};
+
+  if (scope === "home") {
+    const [hero, events, tenures, clubs] = await Promise.all([
+      readSiteContentDoc("hero_settings"),
+      fetchPublicEvents(),
+      fetchPublicTenures(),
+      fetchPublicClubs(),
+    ]);
+    if (hero) out.hero = hero;
+    out.events = events;
+    out.tenures = tenures;
+    out.clubs = clubs;
+    return out;
+  }
+
+  if (scope === "events") {
+    const [events, tenures] = await Promise.all([
+      fetchPublicEvents(),
+      fetchPublicTenures(),
+    ]);
+    out.events = events;
+    out.tenures = tenures;
+    return out;
+  }
+
+  if (scope === "clubs") {
+    const [clubs, hosting, events] = await Promise.all([
+      fetchPublicClubs(),
+      readSiteContentDoc<any[]>("hosting_committee"),
+      fetchPublicEvents(),
+    ]);
+    out.clubs = clubs;
+    if (Array.isArray(hosting)) out.hosting = hosting;
+    out.events = events;
+    return out;
+  }
+
+  if (scope === "team") {
+    const [council, hosting, spokespersons, pillars, clubs, tenures] = await Promise.all([
+      readSiteContentDoc<any[]>("council_team"),
+      readSiteContentDoc<any[]>("hosting_committee"),
+      readSiteContentDoc<any[]>("spokespersons"),
+      readSiteContentDoc<any[]>("pillars_of_strength"),
+      fetchPublicClubs(),
+      fetchPublicTenures(),
+    ]);
+    if (Array.isArray(council)) out.council = council;
+    if (Array.isArray(hosting)) out.hosting = hosting;
+    if (Array.isArray(spokespersons)) out.spokespersons = spokespersons;
+    if (Array.isArray(pillars)) out.pillars = pillars;
+    out.clubs = clubs;
+    out.tenures = tenures;
+    return out;
+  }
+
+  // "all"
+  const [hero, events, tenures, clubs, council, hosting, spokespersons, pillars] = await Promise.all([
+    readSiteContentDoc("hero_settings"),
+    fetchPublicEvents(),
+    fetchPublicTenures(),
+    fetchPublicClubs(),
+    readSiteContentDoc<any[]>("council_team"),
+    readSiteContentDoc<any[]>("hosting_committee"),
+    readSiteContentDoc<any[]>("spokespersons"),
+    readSiteContentDoc<any[]>("pillars_of_strength"),
+  ]);
+  if (hero) out.hero = hero;
+  out.events = events;
+  out.tenures = tenures;
+  out.clubs = clubs;
+  if (Array.isArray(council)) out.council = council;
+  if (Array.isArray(hosting)) out.hosting = hosting;
+  if (Array.isArray(spokespersons)) out.spokespersons = spokespersons;
+  if (Array.isArray(pillars)) out.pillars = pillars;
+  return out;
+}
+
+export async function GET(req: NextRequest) {
+  try {
+    const scopeParam = (req.nextUrl.searchParams.get("scope") || "all").toLowerCase();
+    const scope: CatalogScope =
+      scopeParam === "home" || scopeParam === "events" || scopeParam === "clubs" || scopeParam === "team"
+        ? scopeParam
+        : "all";
+
+    const cached = serverCatalogCache.get(scope);
+    if (cached && cached.expiresAt > Date.now()) {
+      return NextResponse.json(cached.data, {
+        headers: {
+          "Cache-Control": "public, s-maxage=60, stale-while-revalidate=300",
+        },
+      });
+    }
+
+    const data = await buildScopePayload(scope);
+    serverCatalogCache.set(scope, {
+      data,
+      expiresAt: Date.now() + CATALOG_TTL_MS,
+    });
+
+    return NextResponse.json(data, {
+      headers: {
+        "Cache-Control": "public, s-maxage=60, stale-while-revalidate=300",
+      },
+    });
+  } catch (err) {
+    console.warn("[/api/public/catalog] Error:", err);
+    return NextResponse.json({}, { status: 200 });
+  }
+}
+
+export async function POST() {
+  invalidatePublicCatalogCache();
+  return NextResponse.json({ ok: true, invalidated: true });
+}

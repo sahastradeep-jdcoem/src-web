@@ -22,7 +22,8 @@ import {
   ShieldCheck,
   HelpCircle
 } from "lucide-react";
-import { getStoredEvents, syncEventsFromFirestore, isRegistrationDeadlinePassed, isEventCompletedByDate, getEventEffectiveStatus, formatCloseTimeTo12h, formatEventDateDisplay } from "@/lib/eventsStore";
+import { getStoredEvents, isRegistrationDeadlinePassed, isEventCompletedByDate, getEventEffectiveStatus, formatCloseTimeTo12h, formatEventDateDisplay } from "@/lib/eventsStore";
+import { fetchPublicCatalog } from "@/lib/publicCatalog";
 import { EventItem } from "@/types";
 import { RegistrationWizard } from "@/components/registration/RegistrationWizard";
 import { Badge } from "@/components/ui/Badge";
@@ -143,17 +144,25 @@ export default function EventRegisterPage() {
       setIsLoading(false);
     }
 
-    // 2. Fetch latest from Firestore in case event was just created
-    syncEventsFromFirestore().then((remote) => {
-      if (remote) {
+    let active = true;
+    // 2. Fetch server-cached public catalog
+    fetchPublicCatalog("events")
+      .then((cat) => {
+        if (!active) return;
+        const remote = Array.isArray(cat?.events) ? cat.events : [];
         const remoteMatch = findEvent(remote, slug);
         if (remoteMatch) {
           setEvent(remoteMatch);
           setSubEvents(findSubEvents(remote, remoteMatch));
         }
-      }
-      setIsLoading(false);
-    });
+      })
+      .finally(() => {
+        if (active) setIsLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
   }, [slug]);
 
   if (isLoading && !event) {

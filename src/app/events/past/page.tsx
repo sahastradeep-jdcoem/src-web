@@ -18,10 +18,9 @@ import { StaggerGrid, StaggerItem } from "@/components/ui/StaggerContainer";
 import { EventCardSkeleton } from "@/components/ui/SkeletonCard";
 import {
   getPublicTenures,
-  syncTenuresFromFirestore,
-  subscribeToTenures,
   CouncilTenure,
 } from "@/lib/tenureStore";
+import { fetchPublicCatalog } from "@/lib/publicCatalog";
 import {
   getEventDateTimestamp,
   sanitizeEventItem,
@@ -45,25 +44,23 @@ export default function PastTenureEventsPage() {
   };
 
   useEffect(() => {
+    let active = true;
     refreshTenures();
 
-    syncTenuresFromFirestore().then(() => {
-      refreshTenures();
-      setIsLoading(false);
-    }).catch(() => {
-      setIsLoading(false);
-    });
-
-    const unsubTenures = subscribeToTenures(() => {
-      refreshTenures();
-      setIsLoading(false);
-    });
+    fetchPublicCatalog("events")
+      .then(() => {
+        if (active) refreshTenures();
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (active) setIsLoading(false);
+      });
 
     window.addEventListener("src_tenures_updated", refreshTenures);
     window.addEventListener("src_tenure_changed", refreshTenures);
 
     return () => {
-      unsubTenures();
+      active = false;
       window.removeEventListener("src_tenures_updated", refreshTenures);
       window.removeEventListener("src_tenure_changed", refreshTenures);
     };

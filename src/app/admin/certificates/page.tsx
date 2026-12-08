@@ -284,26 +284,12 @@ function AdminCertificatesContent() {
     const initialEvents = getStoredEvents();
     if (initialEvents.length > 0) setEvents(initialEvents);
 
-    syncEventsFromFirestore().then((evts) => {
-      if (isMounted && evts) setEvents(evts);
-    });
-
     const initialTenures = getStoredTenures();
     setTenuresList(initialTenures);
     if (!userSelectedTenure && initialTenures.length > 0) {
       const latest = getLatestAvailableTenure(initialTenures);
       if (latest) setSelectedTenureId(latest.id);
     }
-
-    syncTenuresFromFirestore().then((res) => {
-      if (isMounted && res && res.length > 0) {
-        setTenuresList(res);
-        if (!userSelectedTenure) {
-          const latest = getLatestAvailableTenure(res);
-          if (latest) setSelectedTenureId(latest.id);
-        }
-      }
-    });
 
     // Hydrate certificates initially from local cache for instant UI rendering
     if (typeof window !== "undefined") {

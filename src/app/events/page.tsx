@@ -19,18 +19,15 @@ import { StaggerGrid, StaggerItem } from "@/components/ui/StaggerContainer";
 import { EventCardSkeleton } from "@/components/ui/SkeletonCard";
 import { 
   getStoredEvents, 
-  syncEventsFromFirestore, 
-  subscribeToEvents, 
   sortEventsByDate,
   isEventCompletedByDate,
   getMainCalendarEvents,
   getEventEffectiveStatus,
   isSubEvent
 } from "@/lib/eventsStore";
+import { fetchPublicCatalog } from "@/lib/publicCatalog";
 import { 
   getPublicTenures, 
-  syncTenuresFromFirestore, 
-  subscribeToTenures, 
   getCurrentTenure,
   CouncilTenure 
 } from "@/lib/tenureStore";
@@ -87,6 +84,7 @@ export default function EventsPage() {
 
   useEffect(() => {
     // 1. Show cached localStorage data immediately (0ms load)
+    let active = true;
     const cached = getStoredEvents();
     if (cached.length > 0) {
       setEventsList(cached);
@@ -94,17 +92,19 @@ export default function EventsPage() {
     }
     refreshTenures();
 
-    const unsubscribeEvents = subscribeToEvents((remoteEvents) => {
-      if (Array.isArray(remoteEvents) && remoteEvents.length > 0) {
-        hasSynced.current = true;
-        setEventsList(remoteEvents);
-        setIsLoadingEvents(false);
-      }
-    });
-
-    const unsubscribeTenures = subscribeToTenures(() => {
-      refreshTenures();
-    });
+    fetchPublicCatalog("events")
+      .then((cat) => {
+        if (!active) return;
+        if (Array.isArray(cat?.events) && cat.events.length > 0) {
+          hasSynced.current = true;
+          setEventsList(cat.events);
+        }
+        refreshTenures();
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (active) setIsLoadingEvents(false);
+      });
 
     // CRITICAL: Differentiate event updates from tenure updates!
     // NEVER overwrite eventsList with tenure objects!
@@ -155,9 +155,8 @@ export default function EventsPage() {
     window.addEventListener("storage", handleStorage);
 
     return () => {
+      active = false;
       clearTimeout(syncTimeout);
-      unsubscribeEvents();
-      unsubscribeTenures();
       window.removeEventListener("src_events_updated", handleEventsUpdate);
       window.removeEventListener("src_tenures_updated", handleTenuresUpdate);
       window.removeEventListener("src_tenure_changed", handleTenuresUpdate);

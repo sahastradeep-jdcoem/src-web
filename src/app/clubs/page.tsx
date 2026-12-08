@@ -2,7 +2,8 @@
 
 import React, { useState, useEffect, useMemo, useDeferredValue } from "react";
 import { Search, Filter, Sparkles, Users, X } from "lucide-react";
-import { getStoredClubs, syncClubsFromFirestore, subscribeToClubs, withHostingCommitteeClub, isCharteredClub } from "@/lib/councilStore";
+import { getStoredClubs, withHostingCommitteeClub, isCharteredClub } from "@/lib/councilStore";
+import { fetchPublicCatalog } from "@/lib/publicCatalog";
 import { ClubItem } from "@/types";
 import { ClubCard } from "@/components/clubs/ClubCard";
 import { Badge } from "@/components/ui/Badge";
@@ -32,14 +33,20 @@ export default function ClubsDirectoryPage() {
   });
 
   useEffect(() => {
+    let active = true;
     const cached = getStoredClubs();
     setClubs(cached);
     if (cached.length > 0) setIsLoading(false);
 
-    const unsubscribe = subscribeToClubs((remoteClubs) => {
-      if (remoteClubs && remoteClubs.length > 0) setClubs(remoteClubs);
-      setIsLoading(false);
-    });
+    fetchPublicCatalog("clubs")
+      .then((cat) => {
+        if (active && Array.isArray(cat?.clubs) && cat.clubs.length > 0) {
+          setClubs(cat.clubs);
+        }
+      })
+      .finally(() => {
+        if (active) setIsLoading(false);
+      });
 
     const handleUpdate = () => {
       const stored = getStoredClubs();
@@ -52,7 +59,7 @@ export default function ClubsDirectoryPage() {
     window.addEventListener("storage", handleUpdate);
 
     return () => {
-      unsubscribe();
+      active = false;
       window.removeEventListener("src_clubs_updated", handleUpdate);
       window.removeEventListener("src_tenure_changed", handleUpdate);
       window.removeEventListener("storage", handleUpdate);

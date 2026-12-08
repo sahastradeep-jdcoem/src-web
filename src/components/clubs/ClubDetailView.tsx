@@ -16,18 +16,15 @@ import {
   Image as ImageIcon 
 } from "lucide-react";
 import {
-  getStoredClubs,
-  syncClubsFromFirestore,
-  subscribeToClubs,
   getClubLeaders,
+  getStoredClubs,
   findClub,
   getStoredHostingCommittee,
-  syncHostingCommitteeFromFirestore,
-  subscribeToHostingCommittee,
   getStoredSpokespersons,
   mapHostingMembersToClubLeaders,
 } from "@/lib/councilStore";
-import { getStoredEvents, syncEventsFromFirestore, subscribeToEvents } from "@/lib/eventsStore";
+import { getStoredEvents } from "@/lib/eventsStore";
+import { fetchPublicCatalog } from "@/lib/publicCatalog";
 import { findStudentByBtId, checkBtIdPositionConflict } from "@/lib/usersStore";
 import { getDepartmentShortName } from "@/lib/departmentsStore";
 import { ClubItem, EventItem } from "@/types";
@@ -86,11 +83,9 @@ export default function ClubDetailView({ initialClub, clubEvents }: ClubDetailVi
       setHostingLeaders(mapHostingMembersToClubLeaders(combined));
     };
     refreshHosting();
-    syncHostingCommitteeFromFirestore().then(() => refreshHosting());
-    const unsubHosting = subscribeToHostingCommittee(() => refreshHosting());
+    fetchPublicCatalog("clubs").then(() => refreshHosting()).catch(() => {});
     window.addEventListener("src_hosting_updated", refreshHosting);
     return () => {
-      unsubHosting();
       window.removeEventListener("src_hosting_updated", refreshHosting);
     };
   }, [isCommittee]);
@@ -158,19 +153,12 @@ export default function ClubDetailView({ initialClub, clubEvents }: ClubDetailVi
     // 1. Instant optimistic render from localStorage cache
     applyEvents(getStoredEvents());
 
-    // 2. Fetch authoritative cloud state
-    syncEventsFromFirestore().then((remote) => {
-      if (remote && Array.isArray(remote) && remote.length > 0) {
-        applyEvents(remote);
+    // 2. Fetch server-cached public catalog
+    fetchPublicCatalog("clubs").then((cat) => {
+      if (Array.isArray(cat?.events) && cat.events.length > 0) {
+        applyEvents(cat.events);
       }
-    });
-
-    // 3. Real-time subscription for live updates
-    const unsubscribeEvents = subscribeToEvents((remoteEvents) => {
-      if (remoteEvents && Array.isArray(remoteEvents) && remoteEvents.length > 0) {
-        applyEvents(remoteEvents);
-      }
-    });
+    }).catch(() => {});
 
     const handleEventsUpdate = (e?: any) => {
       if (e?.detail && Array.isArray(e.detail)) {
@@ -182,7 +170,6 @@ export default function ClubDetailView({ initialClub, clubEvents }: ClubDetailVi
     window.addEventListener("src_events_updated", handleEventsUpdate);
 
     return () => {
-      unsubscribeEvents();
       window.removeEventListener("src_events_updated", handleEventsUpdate);
     };
   }, [club.slug, club.id]);

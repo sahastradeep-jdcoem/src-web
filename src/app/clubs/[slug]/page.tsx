@@ -4,7 +4,8 @@ import React, { useState, useEffect } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { ArrowLeft, AlertCircle } from "lucide-react";
-import { getStoredClubs, syncClubsFromFirestore, subscribeToClubs, findClub } from "@/lib/councilStore";
+import { getStoredClubs, findClub } from "@/lib/councilStore";
+import { fetchPublicCatalog } from "@/lib/publicCatalog";
 import { mockClubs } from "@/data/clubs";
 import { ClubItem } from "@/types";
 import ClubDetailView from "@/components/clubs/ClubDetailView";
@@ -22,6 +23,7 @@ export default function ClubDetailPage() {
   useEffect(() => {
     if (!slug) return;
 
+    let active = true;
     // 1. Instant optimistic lookup in localStorage & mock data
     const localClubs = getStoredClubs();
     const localMatch = findClub(localClubs, slug) || findClub(mockClubs, slug);
@@ -30,26 +32,18 @@ export default function ClubDetailPage() {
       setIsLoading(false);
     }
 
-    // 2. Fetch authoritative cloud state from Firestore
-    syncClubsFromFirestore().then((remote) => {
-      if (remote && Array.isArray(remote) && remote.length > 0) {
-        const remoteMatch = findClub(remote, slug);
-        if (remoteMatch) {
-          setClub(remoteMatch);
+    // 2. Fetch server-cached public catalog
+    fetchPublicCatalog("clubs")
+      .then((cat) => {
+        if (!active) return;
+        if (Array.isArray(cat?.clubs) && cat.clubs.length > 0) {
+          const remoteMatch = findClub(cat.clubs, slug);
+          if (remoteMatch) setClub(remoteMatch);
         }
-      }
-      setIsLoading(false);
-    });
-
-    // 3. Active real-time subscription
-    const unsubscribe = subscribeToClubs((remoteClubs) => {
-      if (remoteClubs && Array.isArray(remoteClubs) && remoteClubs.length > 0) {
-        const streamMatch = findClub(remoteClubs, slug);
-        if (streamMatch) {
-          setClub(streamMatch);
-        }
-      }
-    });
+      })
+      .finally(() => {
+        if (active) setIsLoading(false);
+      });
 
     const handleLocalUpdate = () => {
       const updated = getStoredClubs();
@@ -63,7 +57,7 @@ export default function ClubDetailPage() {
     window.addEventListener("storage", handleLocalUpdate);
 
     return () => {
-      unsubscribe();
+      active = false;
       window.removeEventListener("src_clubs_updated", handleLocalUpdate);
       window.removeEventListener("storage", handleLocalUpdate);
     };

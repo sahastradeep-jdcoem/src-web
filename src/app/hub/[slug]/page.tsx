@@ -153,20 +153,7 @@ export default function ListingDetailPage() {
       setIsLoading(false);
     }
 
-    // 2. Fetch fresh from Firestore (CRITICAL for shared direct links e.g. via WhatsApp)
-    syncListingsFromFirestore()
-      .then((remote) => {
-        if (remote && Array.isArray(remote)) {
-          const match = resolveListing(remote);
-          if (match) setListing(match);
-        }
-        setIsLoading(false);
-      })
-      .catch(() => {
-        setIsLoading(false);
-      });
-
-    // 3. Real-time live listener
+    // 2. Real-time live listener (delivers initial cloud snapshot + live updates)
     const unsubListings = subscribeToListings((updated) => {
       if (updated && Array.isArray(updated)) {
         const match = resolveListing(updated);

@@ -53,9 +53,6 @@ export default function GateScannerHubPage() {
   useEffect(() => {
     let isCurrent = true;
     setEvents(getStoredEvents());
-    syncEventsFromFirestore().then((res) => {
-      if (res && isCurrent) setEvents(res);
-    });
     const unsub = subscribeToEvents((remote) => {
       if (remote && isCurrent) setEvents(remote);
     });

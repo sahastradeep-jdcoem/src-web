@@ -29,8 +29,6 @@ import {
 } from "lucide-react";
 import { 
   getStoredEvents, 
-  syncEventsFromFirestore, 
-  subscribeToEvents, 
   sanitizeEventItem,
   isRegistrationDeadlinePassed,
   isEventCompletedByDate,
@@ -38,6 +36,7 @@ import {
   formatCloseTimeTo12h,
   formatEventDateDisplay
 } from "@/lib/eventsStore";
+import { fetchPublicCatalog } from "@/lib/publicCatalog";
 import { getPublicTenures } from "@/lib/tenureStore";
 import { EventItem } from "@/types";
 import { Badge } from "@/components/ui/Badge";
@@ -214,12 +213,15 @@ export default function EventDetailPage() {
       setIsLoading(false);
     }
 
-    // 2. Fetch latest from Firestore in case event was just created on another device
-    syncEventsFromFirestore().then((remote) => {
-      if (remote) {
+    let active = true;
+    // 2. Fetch server-cached public catalog (1 shared request, 0 client Firestore listeners)
+    fetchPublicCatalog("events")
+      .then((cat) => {
+        if (!active) return;
+        const remote = Array.isArray(cat?.events) ? cat.events : [];
         let remoteMatch = findEvent(remote, slug);
         if (!remoteMatch) {
-          const publicTenures = getPublicTenures();
+          const publicTenures = Array.isArray(cat?.tenures) ? cat.tenures : getPublicTenures();
           for (const t of publicTenures) {
             if (Array.isArray(t.events)) {
               const tenureMatch = findEvent(t.events, slug);
@@ -239,51 +241,24 @@ export default function EventDetailPage() {
           const cleanRemoteMatch = sanitizeEventItem(remoteMatch);
           setEvent(cleanRemoteMatch);
           setSubEvents(findSubEvents(remote, cleanRemoteMatch));
-        }
-      }
-      setIsLoading(false);
-    });
-
-    const unsub = subscribeToEvents((remoteEvents) => {
-      if (remoteEvents) {
-        let streamMatch = findEvent(remoteEvents, slug);
-        if (!streamMatch) {
-          const publicTenures = getPublicTenures();
-          for (const t of publicTenures) {
-            if (Array.isArray(t.events)) {
-              const tenureMatch = findEvent(t.events, slug);
-              if (tenureMatch) {
-                streamMatch = {
-                  ...tenureMatch,
-                  tenureLabel: tenureMatch.tenureLabel || t.label,
-                  tenureId: tenureMatch.tenureId || t.id,
-                };
-                break;
-              }
-            }
-          }
-        }
-
-        if (streamMatch) {
-          const cleanStreamMatch = sanitizeEventItem(streamMatch);
-          setEvent(cleanStreamMatch);
-          setSubEvents(findSubEvents(remoteEvents, cleanStreamMatch));
-          if (cleanStreamMatch.parentEventId || cleanStreamMatch.parentEventSlug) {
-            const parent = remoteEvents.find(
-              (e) =>
-                (cleanStreamMatch.parentEventId && (e.id === cleanStreamMatch.parentEventId || e.slug === cleanStreamMatch.parentEventId)) ||
-                (cleanStreamMatch.parentEventSlug && (e.slug === cleanStreamMatch.parentEventSlug || e.id === cleanStreamMatch.parentEventSlug))
+          if (cleanRemoteMatch.parentEventId || cleanRemoteMatch.parentEventSlug) {
+            const parent = remote.find(
+              (e: any) =>
+                (cleanRemoteMatch.parentEventId && (e.id === cleanRemoteMatch.parentEventId || e.slug === cleanRemoteMatch.parentEventId)) ||
+                (cleanRemoteMatch.parentEventSlug && (e.slug === cleanRemoteMatch.parentEventSlug || e.id === cleanRemoteMatch.parentEventSlug))
             );
             setParentEvent(parent ? sanitizeEventItem(parent) : null);
           } else {
             setParentEvent(null);
           }
         }
-      }
-    });
+      })
+      .finally(() => {
+        if (active) setIsLoading(false);
+      });
 
     return () => {
-      unsub();
+      active = false;
     };
   }, [slug]);
 

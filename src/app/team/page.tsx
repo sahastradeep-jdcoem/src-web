@@ -19,18 +19,11 @@ import {
   getStoredHostingCommittee, 
   getStoredSpokespersons, 
   getStoredClubs,
-  syncCouncilMembersFromFirestore,
-  subscribeToCouncilMembers,
-  syncHostingCommitteeFromFirestore,
-  subscribeToHostingCommittee,
-  syncSpokespersonsFromFirestore,
-  subscribeToSpokespersons,
-  syncClubsFromFirestore,
-  subscribeToClubs,
   getClubLeaders,
   isCharteredClub
 } from "@/lib/councilStore";
-import { getCurrentTenure, syncTenuresFromFirestore, subscribeToTenures, CouncilTenure } from "@/lib/tenureStore";
+import { fetchPublicCatalog } from "@/lib/publicCatalog";
+import { getCurrentTenure, CouncilTenure } from "@/lib/tenureStore";
 import { reconcileArrayDatasets } from "@/lib/dataSyncEngine";
 import { TeamMember, ClubItem } from "@/types";
 import { CouncilMemberCard } from "@/components/team/CouncilMemberCard";
@@ -92,13 +85,14 @@ export default function TeamPage() {
   });
 
   useEffect(() => {
-    const initialTenure = getCurrentTenure();
-    setCurrentTenure(initialTenure);
+    let active = true;
+    const cachedTenure = getCurrentTenure();
     const cachedCouncil = getStoredCouncilMembers();
     const cachedHosting = getStoredHostingCommittee();
     const cachedSpokes = getStoredSpokespersons();
     const cachedClubs = getStoredClubs();
 
+    setCurrentTenure(cachedTenure);
     setCouncilMembers(cachedCouncil);
     setHostingMembers(cachedHosting);
     setSpokespersons(cachedSpokes);
@@ -108,23 +102,21 @@ export default function TeamPage() {
       setIsLoading(false);
     }
 
-    const unsubCouncil = subscribeToCouncilMembers((remote) => {
-      setCouncilMembers(remote);
-      setIsLoading(false);
-    });
-    const unsubHosting = subscribeToHostingCommittee((remote) => {
-      setHostingMembers(remote);
-      setIsLoading(false);
-    });
-    const unsubSpokes = subscribeToSpokespersons((remote) => setSpokespersons(remote));
-    const unsubClubs = subscribeToClubs((remote) => {
-      if (remote && remote.length > 0) setClubs(remote);
-      setIsLoading(false);
-    });
-    const unsubTenures = subscribeToTenures((tenures) => {
-      const active = tenures.find((t) => t.isCurrent);
-      if (active) setCurrentTenure(active);
-    });
+    fetchPublicCatalog("team")
+      .then((cat) => {
+        if (!active) return;
+        if (Array.isArray(cat?.council)) setCouncilMembers(cat.council);
+        if (Array.isArray(cat?.hosting)) setHostingMembers(cat.hosting);
+        if (Array.isArray(cat?.spokespersons)) setSpokespersons(cat.spokespersons);
+        if (Array.isArray(cat?.clubs) && cat.clubs.length > 0) setClubs(cat.clubs);
+        if (Array.isArray(cat?.tenures)) {
+          const cur = cat.tenures.find((t: any) => t.isCurrent) || getCurrentTenure();
+          if (cur) setCurrentTenure(cur);
+        }
+      })
+      .finally(() => {
+        if (active) setIsLoading(false);
+      });
 
     const handleUpdate = () => {
       const cur = getCurrentTenure();
@@ -144,11 +136,7 @@ export default function TeamPage() {
     window.addEventListener("src_clubs_updated", handleUpdate);
 
     return () => {
-      unsubCouncil();
-      unsubHosting();
-      unsubSpokes();
-      unsubClubs();
-      unsubTenures();
+      active = false;
       window.removeEventListener("src_tenures_updated", handleUpdate);
       window.removeEventListener("src_tenure_changed", handleUpdate);
       window.removeEventListener("src_council_team_updated", handleUpdate);

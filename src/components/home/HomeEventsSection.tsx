@@ -7,17 +7,14 @@ import { EventCard } from "@/components/events/EventCard";
 import { EventItem } from "@/types";
 import { 
   getStoredEvents, 
-  syncEventsFromFirestore, 
-  subscribeToEvents, 
   sortEventsByDate, 
   isSubEvent,
   isEventCompletedByDate,
   getMainCalendarEvents
 } from "@/lib/eventsStore";
+import { fetchPublicCatalog } from "@/lib/publicCatalog";
 import {
   getStoredTenures,
-  syncTenuresFromFirestore,
-  subscribeToTenures,
   CouncilTenure,
   initialDefaultTenures
 } from "@/lib/tenureStore";
@@ -38,33 +35,23 @@ export default function HomeEventsSection() {
   const [isSyncing, setIsSyncing] = useState(true);
 
   useEffect(() => {
+    let active = true;
     const cached = getStoredEvents();
     if (cached && cached.length > 0) {
       setEventsList(cached);
       setIsSyncing(false);
     }
 
-    syncEventsFromFirestore().then((res) => {
-      if (res && res.length > 0) setEventsList(res);
-      setIsSyncing(false);
-    }).catch(() => {
-      setIsSyncing(false);
-    });
-
-    syncTenuresFromFirestore().then((res) => {
-      if (res && res.length > 0) setTenuresList(res);
-    }).catch(() => {});
-
-    const unsubscribe = subscribeToEvents((remoteEvents) => {
-      if (remoteEvents && remoteEvents.length > 0) {
-        setEventsList(remoteEvents);
-      }
-      setIsSyncing(false);
-    });
-
-    const unsubscribeTenures = subscribeToTenures((remote) => {
-      if (remote && remote.length > 0) setTenuresList(remote);
-    });
+    fetchPublicCatalog("home")
+      .then((cat) => {
+        if (!active) return;
+        if (Array.isArray(cat?.events) && cat.events.length > 0) setEventsList(cat.events);
+        if (Array.isArray(cat?.tenures) && cat.tenures.length > 0) setTenuresList(cat.tenures);
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (active) setIsSyncing(false);
+      });
 
     const handleUpdate = (e: any) => {
       if (e?.detail && Array.isArray(e.detail)) {
@@ -89,8 +76,7 @@ export default function HomeEventsSection() {
     window.addEventListener("src_tenure_changed", handleTenuresUpdate);
 
     return () => {
-      unsubscribe();
-      unsubscribeTenures();
+      active = false;
       window.removeEventListener("src_events_updated", handleUpdate);
       window.removeEventListener("storage", handleUpdate);
       window.removeEventListener("src_tenures_updated", handleTenuresUpdate);

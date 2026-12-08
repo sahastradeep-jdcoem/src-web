@@ -5,10 +5,9 @@ import Image from "next/image";
 import { Award, ShieldCheck, Mail, Linkedin } from "lucide-react";
 import { InstitutionalPillar } from "@/types";
 import { 
-  getStoredInstitutionalPillars, 
-  syncInstitutionalPillarsFromFirestore, 
-  subscribeToInstitutionalPillars 
+  getStoredInstitutionalPillars
 } from "@/lib/councilStore";
+import { fetchPublicCatalog } from "@/lib/publicCatalog";
 
 interface PillarsOfStrengthSectionProps {
   className?: string;
@@ -19,15 +18,14 @@ export function PillarsOfStrengthSection({ className = "", boxed = true }: Pilla
   const [pillars, setPillars] = useState<InstitutionalPillar[]>([]);
 
   useEffect(() => {
+    let active = true;
     setPillars(getStoredInstitutionalPillars());
 
-    syncInstitutionalPillarsFromFirestore().then((res) => {
-      if (res && res.length > 0) setPillars(res);
-    });
-
-    const unsub = subscribeToInstitutionalPillars((res) => {
-      if (res && res.length > 0) setPillars(res);
-    });
+    fetchPublicCatalog("team").then((cat) => {
+      if (active && Array.isArray(cat?.pillars) && cat.pillars.length > 0) {
+        setPillars(cat.pillars);
+      }
+    }).catch(() => {});
 
     const handleUpdate = () => {
       setPillars(getStoredInstitutionalPillars());
@@ -37,7 +35,7 @@ export function PillarsOfStrengthSection({ className = "", boxed = true }: Pilla
     window.addEventListener("storage", handleUpdate);
 
     return () => {
-      unsub();
+      active = false;
       window.removeEventListener("src_pillars_updated", handleUpdate);
       window.removeEventListener("storage", handleUpdate);
     };

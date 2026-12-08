@@ -109,14 +109,24 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     priority: 0.8,
   }));
 
-  // Dynamic live event routes (1 Event = 1 Document)
+  // Dynamic live event routes (1 Event = 1 Document, 5-minute server cache)
   let dynamicEvents: EventItem[] = [];
   try {
-    const fsEvents = await getAllEventsFromFirestore();
-    if (Array.isArray(fsEvents)) {
-      dynamicEvents = fsEvents.filter(
-        (e) => e.isLive !== false && e.status !== "draft" && !e.isCancelled && e.status !== "Cancelled"
-      );
+    const g = globalThis as any;
+    const cached = g.__SRC_SITEMAP_EVENTS__;
+    if (cached && cached.expiresAt > Date.now() && Array.isArray(cached.events)) {
+      dynamicEvents = cached.events;
+    } else {
+      const fsEvents = await getAllEventsFromFirestore();
+      if (Array.isArray(fsEvents)) {
+        dynamicEvents = fsEvents.filter(
+          (e) => e.isLive !== false && e.status !== "draft" && !e.isCancelled && e.status !== "Cancelled"
+        );
+        g.__SRC_SITEMAP_EVENTS__ = {
+          events: dynamicEvents,
+          expiresAt: Date.now() + 5 * 60 * 1000,
+        };
+      }
     }
   } catch {}
 

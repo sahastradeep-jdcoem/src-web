@@ -81,8 +81,25 @@ async function cachedCheckBreakGlassOwnerDoc(email?: string | null): Promise<boo
   const key = (email || "").trim().toLowerCase();
   if (!key) return false;
   if (breakGlassCache.has(key)) return breakGlassCache.get(key)!;
+  if (typeof window !== "undefined") {
+    try {
+      const raw = sessionStorage.getItem(`src_bg_owner_${key}`);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed.val === "boolean" && Date.now() - (parsed.ts || 0) < 5 * 60 * 1000) {
+          breakGlassCache.set(key, parsed.val);
+          return parsed.val;
+        }
+      }
+    } catch {}
+  }
   const res = await checkBreakGlassOwnerDoc(key);
   breakGlassCache.set(key, res);
+  if (typeof window !== "undefined") {
+    try {
+      sessionStorage.setItem(`src_bg_owner_${key}`, JSON.stringify({ val: res, ts: Date.now() }));
+    } catch {}
+  }
   return res;
 }
 

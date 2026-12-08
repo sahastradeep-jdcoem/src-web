@@ -1110,6 +1110,19 @@ export async function checkExistingStudentRegistration(
     }
   } catch {}
 
+  const dupCheckCacheKey = `src_dup_chk_${cleanEventId || cleanEventSlug}_${cleanEmail || ""}_${cleanBtId || ""}`;
+  if (typeof window !== "undefined") {
+    try {
+      const cachedNeg = sessionStorage.getItem(dupCheckCacheKey);
+      if (cachedNeg) {
+        const parsed = JSON.parse(cachedNeg);
+        if (parsed && Date.now() - (parsed.ts || 0) < 60_000) {
+          return parsed.record || null;
+        }
+      }
+    } catch {}
+  }
+
   // 2. Query Firestore strictly by STUDENT (email, BT ID, and team memberships)
   // Strictly targets this specific student to eliminate 100k+ unbounded full-event collection scans!
   try {
@@ -1132,14 +1145,14 @@ export async function checkExistingStudentRegistration(
 
       // Query by student email (primary & teammate)
       if (cleanEmail) {
-        queryPromises.push(getDocs(query(colRef, where("email", "==", cleanEmail))));
-        queryPromises.push(getDocs(query(colRef, where("allMemberEmails", "array-contains", cleanEmail))));
+        queryPromises.push(getDocs(query(colRef, where("email", "==", cleanEmail), limit(15))));
+        queryPromises.push(getDocs(query(colRef, where("allMemberEmails", "array-contains", cleanEmail), limit(15))));
       }
 
       // Query by student BT ID (primary & teammate)
       if (cleanBtId && cleanBtId !== "STUDENT") {
-        queryPromises.push(getDocs(query(colRef, where("btId", "==", cleanBtId))));
-        queryPromises.push(getDocs(query(colRef, where("allMemberBtIds", "array-contains", cleanBtId))));
+        queryPromises.push(getDocs(query(colRef, where("btId", "==", cleanBtId), limit(15))));
+        queryPromises.push(getDocs(query(colRef, where("allMemberBtIds", "array-contains", cleanBtId), limit(15))));
       }
 
       const results = await Promise.allSettled(queryPromises);
@@ -1151,6 +1164,11 @@ export async function checkExistingStudentRegistration(
 
       // Search candidates
       const matched = candidates.find(isMatch);
+      if (typeof window !== "undefined") {
+        try {
+          sessionStorage.setItem(dupCheckCacheKey, JSON.stringify({ ts: Date.now(), record: matched || null }));
+        } catch {}
+      }
       if (matched) {
         // Cache to local storage so subsequent renders are synchronous
         try {
@@ -2223,6 +2241,19 @@ export async function saveSiteContentToFirestore<T>(docId: string, data: T): Pro
       const docRef = doc(db, SITE_CONTENT_COLLECTION, docId);
       trackFirestoreOp("write", `site_content:${docId}`);
       await setDoc(docRef, { payload: sanitized, updatedAt: serverTimestamp() });
+      if (
+        typeof window !== "undefined" &&
+        (docId === "hero_settings" ||
+          docId === "council_tenures" ||
+          docId === "clubs" ||
+          docId === "council_team" ||
+          docId === "hosting_committee" ||
+          docId === "spokespersons" ||
+          docId === "pillars_of_strength" ||
+          docId.startsWith("club_leaders_"))
+      ) {
+        fetch("/api/public/catalog", { method: "POST" }).catch(() => {});
+      }
     }
   } catch (error: any) {
     console.error(`Firestore saveSiteContent error [${docId}]:`, error?.code || "", error?.message || error);
@@ -2663,6 +2694,9 @@ export async function saveEventToFirestore(event: EventItem): Promise<void> {
 
       const eventDocRef = doc(db, EVENTS_COLLECTION, docId);
       await setDoc(eventDocRef, firestorePayload, { merge: true });
+      if (typeof window !== "undefined") {
+        fetch("/api/public/catalog", { method: "POST" }).catch(() => {});
+      }
     }
   } catch (error: any) {
     console.error(`Firestore saveEventToFirestore error [${event.id || event.slug}]:`, error?.code || "", error?.message || error);

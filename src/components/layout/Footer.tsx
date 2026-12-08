@@ -11,7 +11,8 @@ import {
   MapPin, 
   ChevronRight
 } from "lucide-react";
-import { getCurrentTenure, subscribeToTenures } from "@/lib/tenureStore";
+import { getCurrentTenure } from "@/lib/tenureStore";
+import { fetchPublicCatalog } from "@/lib/publicCatalog";
 
 function YoutubeIcon({ className = "w-4 h-4" }: { className?: string }) {
   return (
@@ -44,14 +45,13 @@ export default function Footer() {
 
     updateLabel();
 
-    const unsubscribe = subscribeToTenures(() => updateLabel());
+    fetchPublicCatalog("home").then(() => updateLabel()).catch(() => {});
 
     window.addEventListener("src_tenures_updated", updateLabel);
     window.addEventListener("src_tenure_changed", updateLabel);
     window.addEventListener("storage", updateLabel);
 
     return () => {
-      unsubscribe();
       window.removeEventListener("src_tenures_updated", updateLabel);
       window.removeEventListener("src_tenure_changed", updateLabel);
       window.removeEventListener("storage", updateLabel);

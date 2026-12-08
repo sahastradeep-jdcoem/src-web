@@ -114,14 +114,6 @@ export default function AdminListingsPage() {
     setEventsList(getStoredEvents());
     setClubsList(getStoredClubs());
 
-    // CRITICAL: Sync from Firestore on mount to get submissions from other devices
-    syncListingsFromFirestore().then((data) => { 
-      if (data && Array.isArray(data)) {
-        setListings(data);
-        setInspectingListing((prev) => prev ? data.find((l) => l.id === prev.id || l.slug === prev.slug) || prev : null);
-      }
-    });
-
     const unsubListings = subscribeToListings((data) => {
       if (data && Array.isArray(data)) {
         setListings(data);
@@ -137,16 +129,6 @@ export default function AdminListingsPage() {
 
     const unsubEvents = subscribeToEvents((data) => {
       if (data && Array.isArray(data)) setEventsList(data);
-    });
-
-    syncTenuresFromFirestore().then((tenures) => {
-      if (tenures && tenures.length > 0) {
-        setTenuresList(tenures);
-        if (!userSelectedTenure) {
-          const latest = tenures.find((t) => t.isCurrent) || tenures.find((t) => t.status === "active") || tenures[0];
-          if (latest) setSelectedTenureId(latest.id);
-        }
-      }
     });
 
     const unsubTenures = subscribeToTenures((tenures) => {

@@ -3,7 +3,8 @@
 import React, { useState, useEffect, useRef } from "react";
 import Link from "next/link";
 import { ArrowRight, ChevronLeft, ChevronRight, Play, Pause, Sparkles } from "lucide-react";
-import { getStoredClubs, syncClubsFromFirestore, subscribeToClubs, withHostingCommitteeClub, isCharteredClub } from "@/lib/councilStore";
+import { getStoredClubs, withHostingCommitteeClub, isCharteredClub } from "@/lib/councilStore";
+import { fetchPublicCatalog } from "@/lib/publicCatalog";
 import { ClubCard } from "@/components/clubs/ClubCard";
 import { ClubItem } from "@/types";
 
@@ -14,19 +15,20 @@ export default function HomeClubsSection() {
   const scrollContainerRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
+    let active = true;
     const initial = getStoredClubs();
     setClubs(initial);
     if (initial.length > 0) setIsLoading(false);
-    syncClubsFromFirestore().then((res) => {
-      if (res && Array.isArray(res) && res.length > 0) setClubs(res);
-    }).finally(() => setIsLoading(false));
 
-    const unsubscribe = subscribeToClubs((remoteClubs) => {
-      if (remoteClubs && Array.isArray(remoteClubs) && remoteClubs.length > 0) {
-        setClubs(remoteClubs);
-      }
-      setIsLoading(false);
-    });
+    fetchPublicCatalog("home")
+      .then((cat) => {
+        if (active && Array.isArray(cat?.clubs) && cat.clubs.length > 0) {
+          setClubs(cat.clubs);
+        }
+      })
+      .finally(() => {
+        if (active) setIsLoading(false);
+      });
 
     const handleUpdate = () => {
       setClubs(getStoredClubs());
@@ -36,7 +38,7 @@ export default function HomeClubsSection() {
     window.addEventListener("storage", handleUpdate);
 
     return () => {
-      unsubscribe();
+      active = false;
       window.removeEventListener("src_clubs_updated", handleUpdate);
       window.removeEventListener("storage", handleUpdate);
     };

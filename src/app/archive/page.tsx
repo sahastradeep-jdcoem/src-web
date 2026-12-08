@@ -17,10 +17,9 @@ import {
 } from "lucide-react";
 import { 
   getPublicTenures, 
-  syncTenuresFromFirestore, 
-  subscribeToTenures, 
   CouncilTenure 
 } from "@/lib/tenureStore";
+import { fetchPublicCatalog } from "@/lib/publicCatalog";
 import { CouncilMemberCard } from "@/components/team/CouncilMemberCard";
 import { Badge } from "@/components/ui/Badge";
 import { cn } from "@/lib/utils";
@@ -32,16 +31,18 @@ export default function ArchivePage() {
   const [isCloudSyncing, setIsCloudSyncing] = useState(true);
 
   useEffect(() => {
+    let active = true;
     setTenures(getPublicTenures());
 
-    syncTenuresFromFirestore().then((res) => {
-      if (res) setTenures(res.filter((t) => !t.isDraft && (t.isCurrent || t.status === "active" || t.status === "archived")));
-    }).finally(() => setIsCloudSyncing(false));
-
-    const unsub = subscribeToTenures((t) => {
-      setTenures(t.filter((item) => !item.isDraft && (item.isCurrent || item.status === "active" || item.status === "archived")));
-      setIsCloudSyncing(false);
-    });
+    fetchPublicCatalog("team")
+      .then((cat) => {
+        if (active && Array.isArray(cat?.tenures)) {
+          setTenures(cat.tenures.filter((t) => !t.isDraft && (t.isCurrent || t.status === "active" || t.status === "archived")));
+        }
+      })
+      .finally(() => {
+        if (active) setIsCloudSyncing(false);
+      });
 
     const handleUpdate = () => {
       setTenures(getPublicTenures());
@@ -56,7 +57,7 @@ export default function ArchivePage() {
     window.addEventListener("storage", handleUpdate);
 
     return () => {
-      unsub();
+      active = false;
       window.removeEventListener("src_tenures_updated", handleUpdate);
       window.removeEventListener("src_tenure_changed", handleUpdate);
       window.removeEventListener("src_council_team_updated", handleUpdate);

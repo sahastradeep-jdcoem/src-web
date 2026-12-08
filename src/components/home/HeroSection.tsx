@@ -5,7 +5,8 @@ import Link from "next/link";
 import Image from "next/image";
 import { ChevronDown, ArrowRight } from "lucide-react";
 import { DEFAULT_HERO_SETTINGS, HeroSettings } from "@/data/heroSettings";
-import { getStoredHeroSettings, syncHeroSettingsFromFirestore, subscribeToHeroSettings } from "@/lib/heroStore";
+import { getStoredHeroSettings } from "@/lib/heroStore";
+import { fetchPublicCatalog } from "@/lib/publicCatalog";
 import { cn } from "@/lib/utils";
 
 export default function HeroSection() {
@@ -36,14 +37,13 @@ export default function HeroSection() {
 
   // Real-time dynamic hero settings synchronization
   useEffect(() => {
+    let active = true;
     setSettings(getStoredHeroSettings());
-    syncHeroSettingsFromFirestore().then((res) => {
-      if (res) setSettings(res);
-    });
-
-    const unsubscribe = subscribeToHeroSettings((remoteSettings) => {
-      setSettings(remoteSettings);
-    });
+    fetchPublicCatalog("home").then((cat) => {
+      if (active && cat?.hero) {
+        setSettings((prev) => ({ ...prev, ...cat.hero }));
+      }
+    }).catch(() => {});
 
     const handleUpdate = (e: any) => {
       if (e?.detail) {
@@ -57,7 +57,7 @@ export default function HeroSection() {
     window.addEventListener("storage", handleUpdate);
 
     return () => {
-      unsubscribe();
+      active = false;
       window.removeEventListener("src_hero_updated", handleUpdate);
       window.removeEventListener("storage", handleUpdate);
     };

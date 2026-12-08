@@ -16,7 +16,8 @@ import {
   CheckCircle2,
   GraduationCap
 } from "lucide-react";
-import { getStoredCouncilMembers, subscribeToCouncilMembers, syncCouncilMembersFromFirestore } from "@/lib/councilStore";
+import { getStoredCouncilMembers } from "@/lib/councilStore";
+import { fetchPublicCatalog } from "@/lib/publicCatalog";
 import { getCurrentTenure, getStoredTenures } from "@/lib/tenureStore";
 import { getActiveTenure } from "@/lib/tenureEngine";
 import { getDepartmentShortName } from "@/lib/departmentsStore";
@@ -39,15 +40,14 @@ export default function LeadershipSpotlightSection() {
   };
 
   useEffect(() => {
+    let active = true;
     refresh();
 
-    syncCouncilMembersFromFirestore().then((res) => {
-      if (res && res.length > 0) setCouncilMembers(res);
+    fetchPublicCatalog("team").then((cat) => {
+      if (active && Array.isArray(cat?.council) && cat.council.length > 0) {
+        setCouncilMembers(cat.council);
+      }
     }).catch(() => {});
-
-    const unsubscribe = subscribeToCouncilMembers((remote) => {
-      if (remote && remote.length > 0) setCouncilMembers(remote);
-    });
 
     const handleUpdate = () => refresh();
     window.addEventListener("src_council_team_updated", handleUpdate);
@@ -56,7 +56,7 @@ export default function LeadershipSpotlightSection() {
     window.addEventListener("storage", handleUpdate);
 
     return () => {
-      unsubscribe();
+      active = false;
       window.removeEventListener("src_council_team_updated", handleUpdate);
       window.removeEventListener("src_tenures_updated", handleUpdate);
       window.removeEventListener("src_tenure_changed", handleUpdate);

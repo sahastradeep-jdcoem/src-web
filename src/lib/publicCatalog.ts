@@ -1,0 +1,136 @@
+import { safeStorageSet } from "@/lib/safeStorage";
+import { markSessionSynced } from "@/lib/dataSyncEngine";
+
+export type PublicCatalogScope = "home" | "events" | "clubs" | "team" | "all";
+
+export interface PublicCatalogPayload {
+  hero?: any;
+  events?: any[];
+  tenures?: any[];
+  clubs?: any[];
+  council?: any[];
+  hosting?: any[];
+  spokespersons?: any[];
+  pillars?: any[];
+}
+
+const clientInFlight = new Map<string, Promise<PublicCatalogPayload>>();
+const clientMemoryCache = new Map<string, { data: PublicCatalogPayload; expiresAt: number }>();
+const CLIENT_TTL_MS = 60_000;
+
+function persistCatalogToLocalStorage(data: PublicCatalogPayload) {
+  if (typeof window === "undefined" || !data) return;
+
+  if (data.hero && typeof data.hero === "object") {
+    try {
+      localStorage.setItem("src_hero_settings", JSON.stringify(data.hero));
+      markSessionSynced("hero_settings");
+      window.dispatchEvent(new CustomEvent("src_hero_updated", { detail: data.hero }));
+    } catch {}
+  }
+
+  if (Array.isArray(data.events) && data.events.length > 0) {
+    try {
+      safeStorageSet("src_events", data.events);
+      markSessionSynced("events");
+      window.dispatchEvent(new CustomEvent("src_events_updated", { detail: data.events }));
+    } catch {}
+  }
+
+  if (Array.isArray(data.tenures) && data.tenures.length > 0) {
+    try {
+      safeStorageSet("src_council_tenures", data.tenures);
+      markSessionSynced("council_tenures");
+      window.dispatchEvent(new CustomEvent("src_tenures_updated", { detail: data.tenures }));
+    } catch {}
+  }
+
+  if (Array.isArray(data.clubs) && data.clubs.length > 0) {
+    try {
+      safeStorageSet("src_clubs", data.clubs);
+      markSessionSynced("clubs");
+      window.dispatchEvent(new CustomEvent("src_clubs_updated", { detail: data.clubs }));
+    } catch {}
+  }
+
+  if (Array.isArray(data.council)) {
+    try {
+      safeStorageSet("src_council_team", data.council);
+      markSessionSynced("council_team");
+      window.dispatchEvent(new CustomEvent("src_council_team_updated", { detail: data.council }));
+    } catch {}
+  }
+
+  if (Array.isArray(data.hosting)) {
+    try {
+      safeStorageSet("src_hosting_committee", data.hosting);
+      markSessionSynced("hosting_committee");
+      window.dispatchEvent(new CustomEvent("src_hosting_updated", { detail: data.hosting }));
+    } catch {}
+  }
+
+  if (Array.isArray(data.spokespersons)) {
+    try {
+      safeStorageSet("src_spokespersons", data.spokespersons);
+      markSessionSynced("spokespersons");
+      window.dispatchEvent(new CustomEvent("src_spokespersons_updated", { detail: data.spokespersons }));
+    } catch {}
+  }
+
+  if (Array.isArray(data.pillars)) {
+    try {
+      safeStorageSet("src_pillars_of_strength", data.pillars);
+      markSessionSynced("pillars_of_strength");
+      window.dispatchEvent(new CustomEvent("src_pillars_updated", { detail: data.pillars }));
+    } catch {}
+  }
+}
+
+/**
+ * Fetches public catalog data from the server-cached `/api/public/catalog` endpoint.
+ * Deduplicates concurrent calls from sibling components on the same page (e.g. Hero + Events + Clubs on `/`).
+ */
+export async function fetchPublicCatalog(scope: PublicCatalogScope = "all"): Promise<PublicCatalogPayload> {
+  const now = Date.now();
+  const cached = clientMemoryCache.get(scope);
+  if (cached && cached.expiresAt > now) {
+    return cached.data;
+  }
+
+  // If "home" or "all" is already in-flight or cached, reuse it for narrower scopes
+  const allCached = clientMemoryCache.get("all");
+  if (allCached && allCached.expiresAt > now) {
+    return allCached.data;
+  }
+
+  if (clientInFlight.has(scope)) {
+    return clientInFlight.get(scope)!;
+  }
+
+  const promise = (async () => {
+    try {
+      const res = await fetch(`/api/public/catalog?scope=${encodeURIComponent(scope)}`);
+      if (!res.ok) return {};
+      const json = (await res.json()) as PublicCatalogPayload;
+      clientMemoryCache.set(scope, { data: json, expiresAt: Date.now() + CLIENT_TTL_MS });
+      persistCatalogToLocalStorage(json);
+      return json;
+    } catch {
+      return {};
+    } finally {
+      clientInFlight.delete(scope);
+    }
+  })();
+
+  clientInFlight.set(scope, promise);
+  return promise;
+}
+
+/**
+ * Invalidates the server-side public catalog cache after an admin save.
+ */
+export function invalidatePublicCatalogOnServer(): void {
+  clientMemoryCache.clear();
+  if (typeof window === "undefined") return;
+  fetch("/api/public/catalog", { method: "POST" }).catch(() => {});
+}
