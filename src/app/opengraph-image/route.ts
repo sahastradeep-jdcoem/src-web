@@ -58,26 +58,26 @@ export async function GET() {
       }
     }
 
-    // 3. Fallback: Serve static public/og-image.png
+    // 3. Fallback: Serve static public/og-image.jpg
     try {
-      const fallbackPath = path.join(process.cwd(), "public/og-image.png");
+      const fallbackPath = path.join(process.cwd(), "public/og-image.jpg");
       if (fs.existsSync(fallbackPath)) {
         const fileBuffer = fs.readFileSync(fallbackPath);
         return new Response(fileBuffer, {
           headers: {
-            "Content-Type": "image/png",
+            "Content-Type": "image/jpeg",
             "Cache-Control": "public, max-age=86400, stale-while-revalidate=604800",
           },
         });
       }
     } catch (fsErr) {
-      console.warn("[opengraph-image route] Could not read public/og-image.png from fs:", fsErr);
+      console.warn("[opengraph-image route] Could not read public/og-image.jpg from fs:", fsErr);
     }
 
-    // 4. Ultimate redirect fallback to /og-image.png
-    return NextResponse.redirect(new URL("/og-image.png", "https://www.srcjdcoem.in"), 307);
+    // 4. Ultimate redirect fallback to /og-image.jpg
+    return NextResponse.redirect(new URL("/og-image.jpg", "https://www.srcjdcoem.in"), 307);
   } catch (globalErr) {
     console.error("[opengraph-image route] Fatal error:", globalErr);
-    return NextResponse.redirect(new URL("/og-image.png", "https://www.srcjdcoem.in"), 307);
+    return NextResponse.redirect(new URL("/og-image.jpg", "https://www.srcjdcoem.in"), 307);
   }
 }

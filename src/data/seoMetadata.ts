@@ -2,7 +2,7 @@ import { getSiteContentFromFirestore } from "@/lib/firebase/firestore";
 import { HeroSettings, DEFAULT_HERO_SETTINGS } from "./heroSettings";
 
 export const SITE_URL = "https://www.srcjdcoem.in";
-export const DEFAULT_OG_IMAGE_URL = "https://www.srcjdcoem.in/og-image.png";
+export const DEFAULT_OG_IMAGE_URL = "https://www.srcjdcoem.in/og-image.jpg";
 export const DEFAULT_OG_IMAGE_ALT = "SAHASTRADEEP - SRC JDCOEM | Student Representative Council";
 
 export const DEFAULT_OG_IMAGE = {
@@ -10,7 +10,7 @@ export const DEFAULT_OG_IMAGE = {
   secureUrl: DEFAULT_OG_IMAGE_URL,
   width: 1200,
   height: 630,
-  type: "image/png",
+  type: "image/jpeg",
   alt: DEFAULT_OG_IMAGE_ALT,
 };
 
