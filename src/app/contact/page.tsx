@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useMemo } from "react";
 import Image from "next/image";
 import { 
   MapPin, 
@@ -12,12 +12,16 @@ import {
   Clock, 
   ShieldCheck, 
   Sparkles,
-  Loader2
+  Loader2,
+  ChevronDown
 } from "lucide-react";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Accordion } from "@/components/ui/Accordion";
 import { submitContactFormToFirestore, cleanUndefined } from "@/lib/firebase/firestore";
+import { fetchPublicCatalog } from "@/lib/publicCatalog";
+import { getStoredEvents, getEventEffectiveStatus } from "@/lib/eventsStore";
+import type { EventItem } from "@/types";
 import { useAuth } from "@/context/AuthContext";
 
 function YoutubeIcon({ className = "w-4 h-4" }: { className?: string }) {
@@ -37,11 +41,30 @@ function YoutubeIcon({ className = "w-4 h-4" }: { className?: string }) {
   );
 }
 
+const PAYMENT_PASS_ISSUE_SUBJECT = "Payment Done, Pass Not Received";
+
+const SUBJECT_OPTIONS = [
+  PAYMENT_PASS_ISSUE_SUBJECT,
+  "Event Registration & Pass Query",
+  "Club Membership & Auditions",
+  "Sponsorship & Partnership Proposal",
+  "Certificate & Verification Query",
+  "Technical / Portal Support",
+  "Feedback & Suggestions",
+  "General Inquiry",
+  "Other",
+] as const;
+
 export default function ContactPage() {
   const { user } = useAuth();
   const [submitted, setSubmitted] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const [customSubject, setCustomSubject] = useState("");
+  const [eventsList, setEventsList] = useState<EventItem[]>([]);
+  const [isLoadingEvents, setIsLoadingEvents] = useState(false);
+  const [selectedEventId, setSelectedEventId] = useState("");
+  const [utrNumber, setUtrNumber] = useState("");
   const [formState, setFormState] = useState({
     name: "",
     email: "",
@@ -49,6 +72,55 @@ export default function ContactPage() {
     subject: "",
     message: "",
   });
+
+  const isPaymentPassIssue = formState.subject === PAYMENT_PASS_ISSUE_SUBJECT;
+
+  useEffect(() => {
+    let active = true;
+    const cached = getStoredEvents();
+    if (cached.length > 0) {
+      setEventsList(cached);
+    } else {
+      setIsLoadingEvents(true);
+    }
+
+    fetchPublicCatalog("events")
+      .then((cat) => {
+        if (!active) return;
+        if (Array.isArray(cat?.events) && cat.events.length > 0) {
+          setEventsList(cat.events as EventItem[]);
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (active) setIsLoadingEvents(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const activeEvents = useMemo(() => {
+    const byId = new Map(eventsList.map((evt) => [evt.id, evt]));
+    return eventsList
+      .filter(
+        (e) =>
+          Boolean(e?.name && typeof e.name === "string" && e.name.trim().length > 0) &&
+          e.isLive !== false &&
+          e.status !== "draft" &&
+          !e.isCancelled &&
+          e.status !== "Cancelled" &&
+          getEventEffectiveStatus(e) !== "Completed"
+      )
+      .map((e) => {
+        const parent = e.parentEventId ? byId.get(e.parentEventId) : undefined;
+        return {
+          id: e.id,
+          label: parent ? `${parent.name} — ${e.name}` : e.name,
+        };
+      });
+  }, [eventsList]);
 
   useEffect(() => {
     if (user) {
@@ -66,9 +138,26 @@ export default function ContactPage() {
     setIsSubmitting(true);
     setSubmitError(null);
 
+    const resolvedSubject =
+      formState.subject === "Other" ? customSubject.trim() : formState.subject.trim();
+    const selectedEvent = activeEvents.find((evt) => evt.id === selectedEventId);
+    const trimmedUtr = utrNumber.trim();
+    const resolvedMessage = isPaymentPassIssue
+      ? `Event: ${selectedEvent?.label || selectedEventId}\nUTR Number: ${trimmedUtr}`
+      : formState.message.trim();
+
     // Basic validation
-    if (!formState.name.trim() || !formState.email.trim() || !formState.subject.trim() || !formState.message.trim()) {
-      setSubmitError("Please fill in all required fields.");
+    if (
+      !formState.name.trim() ||
+      !formState.email.trim() ||
+      !resolvedSubject ||
+      (isPaymentPassIssue ? !selectedEventId || !trimmedUtr : !resolvedMessage)
+    ) {
+      setSubmitError(
+        isPaymentPassIssue && (!selectedEventId || !trimmedUtr)
+          ? "Please select an active event and enter your UTR / Transaction Reference Number."
+          : "Please fill in all required fields."
+      );
       setIsSubmitting(false);
       return;
     }
@@ -88,8 +177,15 @@ export default function ContactPage() {
         name: formState.name.trim(),
         email: formState.email.trim().toLowerCase(),
         department: formState.department,
-        subject: formState.subject.trim(),
-        message: formState.message.trim(),
+        subject: resolvedSubject,
+        message: resolvedMessage,
+        utrNumber: isPaymentPassIssue ? trimmedUtr : "",
+        ...(isPaymentPassIssue
+          ? {
+              eventId: selectedEventId,
+              eventName: selectedEvent?.label || selectedEventId,
+            }
+          : {}),
         submittedAt: new Date().toISOString(),
         status: "new",
       });
@@ -105,6 +201,9 @@ export default function ContactPage() {
       } catch {}
 
       setSubmitted(true);
+      setCustomSubject("");
+      setSelectedEventId("");
+      setUtrNumber("");
       setFormState({ name: "", email: "", department: "Computer Science & Engineering", subject: "", message: "" });
     } catch (err) {
       console.error("Contact form submission failed:", err);
@@ -359,30 +458,112 @@ export default function ContactPage() {
                       <label className="text-xs font-bold uppercase tracking-wider text-slate-700">
                         Subject *
                       </label>
-                      <input
-                        type="text"
-                        required
-                        value={formState.subject}
-                        onChange={(e) => setFormState({ ...formState, subject: e.target.value })}
-                        placeholder="e.g. Vibrance 2026 Sponsorship / Query"
-                        className="w-full px-4 py-3 rounded-xl bg-slate-50 border border-slate-200 text-slate-900 text-sm focus:outline-none focus:border-[#17458F]"
-                      />
+                      <div className="relative">
+                        <select
+                          required
+                          value={formState.subject}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setFormState({ ...formState, subject: val });
+                            if (val !== "Other") {
+                              setCustomSubject("");
+                            }
+                            if (val !== PAYMENT_PASS_ISSUE_SUBJECT) {
+                              setSelectedEventId("");
+                              setUtrNumber("");
+                            }
+                          }}
+                          className={`w-full min-h-[44px] appearance-none px-4 py-3 pr-10 rounded-xl bg-slate-50 border border-slate-200 text-base sm:text-sm focus:outline-none focus:border-[#17458F] ${
+                            formState.subject ? "text-slate-900" : "text-slate-400"
+                          }`}
+                        >
+                          <option value="" disabled>
+                            Select a subject...
+                          </option>
+                          {SUBJECT_OPTIONS.map((option) => (
+                            <option key={option} value={option} className="text-slate-900">
+                              {option}
+                            </option>
+                          ))}
+                        </select>
+                        <ChevronDown className="w-4 h-4 text-slate-400 pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2" />
+                      </div>
+
+                      {formState.subject === "Other" && (
+                        <input
+                          type="text"
+                          required
+                          value={customSubject}
+                          onChange={(e) => setCustomSubject(e.target.value)}
+                          placeholder="Specify your subject..."
+                          className="w-full min-h-[44px] px-4 py-3 rounded-xl bg-slate-50 border border-slate-200 text-slate-900 text-base sm:text-sm focus:outline-none focus:border-[#17458F] mt-2"
+                        />
+                      )}
                     </div>
                   </div>
 
-                  <div className="space-y-2">
-                    <label className="text-xs font-bold uppercase tracking-wider text-slate-700">
-                      Message Content *
-                    </label>
-                    <textarea
-                      rows={5}
-                      required
-                      value={formState.message}
-                      onChange={(e) => setFormState({ ...formState, message: e.target.value })}
-                      placeholder="Write your detailed query or proposal here..."
-                      className="w-full px-4 py-3 rounded-xl bg-slate-50 border border-slate-200 text-slate-900 text-sm focus:outline-none focus:border-[#17458F] resize-none"
-                    />
-                  </div>
+                  {isPaymentPassIssue ? (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
+                      <div className="space-y-2">
+                        <label className="text-xs font-bold uppercase tracking-wider text-slate-700">
+                          Select Active Event *
+                        </label>
+                        <div className="relative">
+                          <select
+                            required
+                            value={selectedEventId}
+                            onChange={(e) => setSelectedEventId(e.target.value)}
+                            disabled={isLoadingEvents && activeEvents.length === 0}
+                            className={`w-full min-h-[44px] appearance-none px-4 py-3 pr-10 rounded-xl bg-slate-50 border border-slate-200 text-base sm:text-sm focus:outline-none focus:border-[#17458F] ${
+                              selectedEventId ? "text-slate-900" : "text-slate-400"
+                            }`}
+                          >
+                            <option value="" disabled>
+                              {isLoadingEvents && activeEvents.length === 0
+                                ? "Loading active events..."
+                                : activeEvents.length === 0
+                                  ? "No active events available"
+                                  : "Select an active event..."}
+                            </option>
+                            {activeEvents.map((evt) => (
+                              <option key={evt.id} value={evt.id} className="text-slate-900">
+                                {evt.label}
+                              </option>
+                            ))}
+                          </select>
+                          <ChevronDown className="w-4 h-4 text-slate-400 pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2" />
+                        </div>
+                      </div>
+
+                      <div className="space-y-2">
+                        <label className="text-xs font-bold uppercase tracking-wider text-slate-700">
+                          UTR / Transaction Reference No. *
+                        </label>
+                        <input
+                          type="text"
+                          required
+                          value={utrNumber}
+                          onChange={(e) => setUtrNumber(e.target.value)}
+                          placeholder="e.g. 412345678901"
+                          className="w-full min-h-[44px] px-4 py-3 rounded-xl bg-slate-50 border border-slate-200 text-slate-900 text-base sm:text-sm font-mono focus:outline-none focus:border-[#17458F]"
+                        />
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="space-y-2">
+                      <label className="text-xs font-bold uppercase tracking-wider text-slate-700">
+                        Message Content *
+                      </label>
+                      <textarea
+                        rows={5}
+                        required
+                        value={formState.message}
+                        onChange={(e) => setFormState({ ...formState, message: e.target.value })}
+                        placeholder="Write your detailed query or proposal here..."
+                        className="w-full px-4 py-3 rounded-xl bg-slate-50 border border-slate-200 text-slate-900 text-base sm:text-sm focus:outline-none focus:border-[#17458F] resize-none"
+                      />
+                    </div>
+                  )}
 
                   {submitError && (
                     <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-700 font-medium">

@@ -2450,11 +2450,33 @@ export interface ContactSubmissionRecord {
   department?: string;
   subject: string;
   message: string;
+  eventId?: string;
+  eventName?: string;
+  utrNumber: string;
   submittedAt: string;
   status: ContactSubmissionStatus | string;
   adminNotes?: string;
   updatedAt?: string;
   updatedBy?: string;
+}
+
+function mapContactSubmissionDoc(docId: string, data: Record<string, any>): ContactSubmissionRecord {
+  return {
+    id: data.id || docId,
+    name: data.name || "Unknown",
+    email: data.email || "",
+    department: data.department || "",
+    subject: data.subject || "(No Subject)",
+    message: data.message || "",
+    eventId: data.eventId || "",
+    eventName: data.eventName || "",
+    utrNumber: data.utrNumber || "",
+    submittedAt: data.submittedAt || (data.createdAt?.toDate ? data.createdAt.toDate().toISOString() : ""),
+    status: data.status || "new",
+    adminNotes: data.adminNotes || "",
+    updatedAt: data.updatedAt || "",
+    updatedBy: data.updatedBy || "",
+  };
 }
 
 function sortContactSubmissionsDesc(items: ContactSubmissionRecord[]): ContactSubmissionRecord[] {
@@ -2472,9 +2494,15 @@ export async function submitContactFormToFirestore(submission: {
   department?: string;
   subject: string;
   message: string;
+  eventId?: string;
+  eventName?: string;
+  utrNumber: string;
   submittedAt: string;
   status?: string;
 }): Promise<void> {
+  if (submission.subject === "Payment Done, Pass Not Received" && !submission.utrNumber.trim()) {
+    throw new Error("UTR Number is required for payment/pass inquiries.");
+  }
   try {
     if (db && process.env.NEXT_PUBLIC_FIREBASE_API_KEY) {
       const sanitized = cleanUndefined(submission);
@@ -2493,22 +2521,7 @@ export async function submitContactFormToFirestore(submission: {
 export async function getContactSubmissionsFromFirestore(): Promise<ContactSubmissionRecord[]> {
   if (!db || !process.env.NEXT_PUBLIC_FIREBASE_API_KEY) return [];
   const snap = await getDocs(collection(db, CONTACT_SUBMISSIONS_COLLECTION));
-  const items = snap.docs.map((d) => {
-    const data = d.data() as Record<string, any>;
-    return {
-      id: data.id || d.id,
-      name: data.name || "Unknown",
-      email: data.email || "",
-      department: data.department || "",
-      subject: data.subject || "(No Subject)",
-      message: data.message || "",
-      submittedAt: data.submittedAt || (data.createdAt?.toDate ? data.createdAt.toDate().toISOString() : ""),
-      status: data.status || "new",
-      adminNotes: data.adminNotes || "",
-      updatedAt: data.updatedAt || "",
-      updatedBy: data.updatedBy || "",
-    } as ContactSubmissionRecord;
-  });
+  const items = snap.docs.map((d) => mapContactSubmissionDoc(d.id, d.data() as Record<string, any>));
   return sortContactSubmissionsDesc(items);
 }
 
@@ -2536,22 +2549,7 @@ export function subscribeToContactSubmissionsFromFirestore(
       colRef,
       (snap) => {
         retryAttempt = 0;
-        const items = snap.docs.map((d) => {
-          const data = d.data() as Record<string, any>;
-          return {
-            id: data.id || d.id,
-            name: data.name || "Unknown",
-            email: data.email || "",
-            department: data.department || "",
-            subject: data.subject || "(No Subject)",
-            message: data.message || "",
-            submittedAt: data.submittedAt || (data.createdAt?.toDate ? data.createdAt.toDate().toISOString() : ""),
-            status: data.status || "new",
-            adminNotes: data.adminNotes || "",
-            updatedAt: data.updatedAt || "",
-            updatedBy: data.updatedBy || "",
-          } as ContactSubmissionRecord;
-        });
+        const items = snap.docs.map((d) => mapContactSubmissionDoc(d.id, d.data() as Record<string, any>));
         callback(sortContactSubmissionsDesc(items));
       },
       (error) => {

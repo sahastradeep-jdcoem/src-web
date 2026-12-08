@@ -53,7 +53,10 @@ import {
   subscribeToSiteContent,
   isTestPassRecord,
   isHubRecord,
-  StudentRegistrationRecord
+  StudentRegistrationRecord,
+  ContactSubmissionRecord,
+  subscribeToContactSubmissionsFromFirestore,
+  updateContactSubmissionInFirestore,
 } from "@/lib/firebase/firestore";
 import { db, auth } from "@/lib/firebase/config";
 import { doc, updateDoc, setDoc, deleteDoc, runTransaction, collection, getDocs, query, where, limit } from "firebase/firestore";
@@ -494,6 +497,8 @@ export default function AdminPaymentsPage() {
 
   // Real-time expired checkout sessions list (sessions that timed out before payment proof arrived)
   const [expiredSessionsList, setExpiredSessionsList] = useState<any[]>([]);
+  // Open student "Payment Done, Pass Not Received" inquiries with UTR
+  const [paymentPassInquiries, setPaymentPassInquiries] = useState<ContactSubmissionRecord[]>([]);
 
   // 1. Initial Load & Subscriptions
   useEffect(() => {
@@ -845,6 +850,19 @@ export default function AdminPaymentsPage() {
       if (unsub) unsub();
     };
   }, []);
+
+  // Real-time subscription to student payment/pass inquiries for direct alignment with expired sessions
+  useEffect(() => {
+    if (!isAuthReady || !isFirebaseAuthenticated || !user?.uid) return;
+    const unsub = subscribeToContactSubmissionsFromFirestore((items) => {
+      const openPaymentRequests = items.filter((item) => {
+        const st = (item.status || "new").toLowerCase();
+        return Boolean(item.utrNumber?.trim()) && st !== "resolved" && st !== "archived";
+      });
+      setPaymentPassInquiries(openPaymentRequests);
+    });
+    return () => unsub();
+  }, [isAuthReady, isFirebaseAuthenticated, user?.uid]);
 
   // Precompute O(1) lookup indices over verifiedUpiMap and candidate array ONCE per ledger/session change
   const {
@@ -1365,6 +1383,43 @@ export default function AdminPaymentsPage() {
       .filter((r) => isRegistrationOwned(r as any));
   }, [expiredSessionsList, registrations, selectedEventSlug, matchesSelectedTenure, matchesSelectedEvent, isRegistrationOwned]);
 
+  // Align open "Payment Done, Pass Not Received" inquiries directly to matching expired registrations
+  const expiredInquiryMatchMap = useMemo(() => {
+    const map = new Map<string, ContactSubmissionRecord>();
+    if (filteredExpiredSessions.length === 0 || paymentPassInquiries.length === 0) return map;
+
+    const norm = (val?: string) => String(val || "").toLowerCase().trim();
+
+    for (const session of filteredExpiredSessions) {
+      const sKey = session.orderId || session.id;
+      const sEmail = norm(session.email);
+      const sEventId = norm(session.eventId);
+      const sEventName = norm(session.eventName);
+      if (!sKey || !sEmail) continue;
+
+      const match = paymentPassInquiries.find((inq) => {
+        if (norm(inq.email) !== sEmail) return false;
+        const cEventId = norm(inq.eventId);
+        const cEventName = norm(inq.eventName);
+        if (!cEventId && !cEventName) return true;
+        if (cEventId && sEventId && cEventId === sEventId) return true;
+        if (cEventName && sEventName) {
+          return (
+            cEventName === sEventName ||
+            cEventName.includes(sEventName) ||
+            sEventName.includes(cEventName)
+          );
+        }
+        return false;
+      });
+
+      if (match) {
+        map.set(sKey, match);
+      }
+    }
+    return map;
+  }, [filteredExpiredSessions, paymentPassInquiries]);
+
   // Primary Table Rows (Filtered by Status Tab & Search)
   const displayedPayments = useMemo(() => {
     let list: any[] = statusTab === "expired" ? filteredExpiredSessions : filteredByEvent;
@@ -1387,15 +1442,19 @@ export default function AdminPaymentsPage() {
     // Filter by Search Query
     if (searchQuery.trim()) {
       const q = searchQuery.toLowerCase().trim();
-      list = list.filter((r) => 
-        (r.orderId && r.orderId.toLowerCase().includes(q)) ||
-        (r.paymentId && r.paymentId.toLowerCase().includes(q)) ||
-        (r.participantName && r.participantName.toLowerCase().includes(q)) ||
-        (r.email && r.email.toLowerCase().includes(q)) ||
-        (r.phone && r.phone.includes(q)) ||
-        (r.eventName && r.eventName.toLowerCase().includes(q)) ||
-        (r.ticketCode && r.ticketCode.toLowerCase().includes(q))
-      );
+      list = list.filter((r) => {
+        const matchedInq = expiredInquiryMatchMap.get(r.orderId || r.id);
+        return (
+          (r.orderId && r.orderId.toLowerCase().includes(q)) ||
+          (r.paymentId && r.paymentId.toLowerCase().includes(q)) ||
+          (r.participantName && r.participantName.toLowerCase().includes(q)) ||
+          (r.email && r.email.toLowerCase().includes(q)) ||
+          (r.phone && r.phone.includes(q)) ||
+          (r.eventName && r.eventName.toLowerCase().includes(q)) ||
+          (r.ticketCode && r.ticketCode.toLowerCase().includes(q)) ||
+          (matchedInq?.utrNumber && matchedInq.utrNumber.toLowerCase().includes(q))
+        );
+      });
     }
 
     // Sort: When viewing Duplicates tab, keep duplicate pairs/groups adjacent; otherwise latest first
@@ -1412,7 +1471,7 @@ export default function AdminPaymentsPage() {
       if (timeB !== timeA) return timeB - timeA;
       return String(b.id || "").localeCompare(String(a.id || ""));
     });
-  }, [filteredByEvent, filteredExpiredSessions, statusTab, searchQuery, suspiciousAuditMap, duplicatesAuditMap]);
+  }, [filteredByEvent, filteredExpiredSessions, statusTab, searchQuery, suspiciousAuditMap, duplicatesAuditMap, expiredInquiryMatchMap]);
 
   // Multi-Dimensional Convergence Scoring Engine using precomputed signal candidates
   const getVerifiedMatchForRecord = useCallback((r: RegistrationRecord) => {
@@ -2027,6 +2086,16 @@ export default function AdminPaymentsPage() {
               : r
           )
         );
+      }
+
+      // Auto-resolve aligned student "Payment Done, Pass Not Received" inquiry when pass is issued
+      const alignedInquiry = expiredInquiryMatchMap.get(approveTargetRecord.orderId || docId);
+      if (alignedInquiry) {
+        updateContactSubmissionInFirestore(alignedInquiry.id, {
+          status: "resolved",
+          adminNotes: `Pass issued via Payments Console (Order: ${approveTargetRecord.orderId || docId}, UTR: ${finalUtr}).`,
+          updatedBy: user?.email || user?.displayName || "Admin",
+        }).catch(() => {});
       }
 
       setFeedbackNotice(`Payment Approved! Pass issued for ${approveTargetRecord.participantName} (UTR: ${finalUtr}).`);
@@ -2759,7 +2828,7 @@ export default function AdminPaymentsPage() {
           <button
             type="button"
             onClick={() => setStatusTab("expired")}
-            className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all shrink-0 cursor-pointer ${
+            className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all shrink-0 cursor-pointer inline-flex items-center gap-1.5 ${
               statusTab === "expired"
                 ? "bg-slate-800 text-white shadow-2xs"
                 : filteredExpiredSessions.length > 0
@@ -2767,7 +2836,12 @@ export default function AdminPaymentsPage() {
                 : "text-slate-600 hover:bg-slate-100"
             }`}
           >
-            Expired ({!selectedEventSlug ? "—" : filteredExpiredSessions.length})
+            <span>Expired ({!selectedEventSlug ? "—" : filteredExpiredSessions.length})</span>
+            {expiredInquiryMatchMap.size > 0 && (
+              <span className="px-1.5 py-0.5 rounded-md bg-orange-500 text-white text-[10px] font-extrabold leading-none">
+                {expiredInquiryMatchMap.size} UTR
+              </span>
+            )}
           </button>
           <button
             type="button"
@@ -2987,6 +3061,7 @@ export default function AdminPaymentsPage() {
               ) : (
                 displayedPayments.map((r) => {
                   const isExpired = Boolean((r as any).isExpiredSession);
+                  const matchedInquiry = isExpired ? expiredInquiryMatchMap.get(r.orderId || r.id) : undefined;
                   const isPaid = !isExpired && r.paymentStatus === "PAID" && r.status !== "CANCELLED" && !r.refundStatus;
                   const isPending = !isExpired && (r.paymentStatus === "PENDING" || (r.status === "PENDING" && r.paymentStatus !== "PAID"));
                   const isRefunded = !isExpired && (r.refundStatus === "PROCESSED" || r.paymentStatus === "REFUNDED");
@@ -3106,6 +3181,30 @@ export default function AdminPaymentsPage() {
                         <div className="text-[10px] text-slate-400">
                           {r.paidAt ? new Date(r.paidAt).toLocaleString("en-IN", { dateStyle: "short", timeStyle: "short" }) : (r.registeredAt ? new Date(r.registeredAt).toLocaleDateString("en-IN") : "N/A")}
                         </div>
+                        {matchedInquiry && (
+                          <div
+                            className="inline-flex items-center gap-1.5 text-[11px] font-mono border border-orange-200 bg-orange-50 text-orange-900 px-2 py-0.5 rounded-md w-fit"
+                            title={`Submitted via Contact Form by ${matchedInquiry.name} (${matchedInquiry.email})`}
+                          >
+                            <span className="font-sans text-[10px] font-bold uppercase text-orange-700">
+                              Inquiry UTR:
+                            </span>
+                            <span className="font-bold">{matchedInquiry.utrNumber}</span>
+                            <button
+                              type="button"
+                              onClick={() => handleCopy(matchedInquiry.utrNumber, `inq-utr-${r.id}`)}
+                              title="Copy Student Submitted UTR"
+                              aria-label="Copy Student Submitted UTR"
+                              className="p-0.5 rounded text-orange-700 hover:text-orange-950 cursor-pointer"
+                            >
+                              {copiedUtr === `inq-utr-${r.id}` ? (
+                                <Check className="w-2.5 h-2.5 text-emerald-700" />
+                              ) : (
+                                <Copy className="w-2.5 h-2.5" />
+                              )}
+                            </button>
+                          </div>
+                        )}
                       </td>
 
                       {/* Participant */}
@@ -3210,9 +3309,15 @@ export default function AdminPaymentsPage() {
                               <Clock className="w-3 h-3 text-slate-500" />
                               Expired
                             </span>
-                            <div className="text-[9px] font-mono text-slate-500">
-                              TTL Timed Out
-                            </div>
+                            {matchedInquiry ? (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-orange-100 text-orange-800 border border-orange-200">
+                                Pass Request
+                              </span>
+                            ) : (
+                              <div className="text-[9px] font-mono text-slate-500">
+                                TTL Timed Out
+                              </div>
+                            )}
                           </div>
                         )}
                       </td>
@@ -3226,7 +3331,7 @@ export default function AdminPaymentsPage() {
                               <Button
                                 onClick={() => {
                                   setApproveTargetRecord(r);
-                                  setApproveUtrInput("");
+                                  setApproveUtrInput(matchedInquiry?.utrNumber || "");
                                 }}
                                 variant="primary"
                                 size="sm"
@@ -3383,6 +3488,22 @@ export default function AdminPaymentsPage() {
                 <span className="font-heading font-black text-slate-900">₹{(approveTargetRecord.amountPaid ?? 0).toFixed(2)}</span>
               </div>
             </div>
+
+            {(() => {
+              const alignedInq = expiredInquiryMatchMap.get(approveTargetRecord.orderId || approveTargetRecord.id);
+              if (!alignedInq) return null;
+              return (
+                <div className="p-3 rounded-2xl bg-orange-50 border border-orange-200 text-xs space-y-1">
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-orange-800">
+                    Aligned Student Pass Request
+                  </p>
+                  <p className="text-orange-950 font-medium">
+                    Student submitted UTR <span className="font-mono font-bold">{alignedInq.utrNumber}</span> for{" "}
+                    <span className="font-semibold">{alignedInq.eventName || approveTargetRecord.eventName}</span>.
+                  </p>
+                </div>
+              );
+            })()}
 
             <div className="space-y-1.5">
               <label className="text-xs font-bold text-slate-700 uppercase tracking-wider block">

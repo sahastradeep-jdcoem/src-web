@@ -3,13 +3,17 @@
 import React, { useEffect, useMemo, useState } from "react";
 import {
   Archive,
+  Calendar,
   Check,
   CheckCircle2,
   Clock,
   Copy,
+  ExternalLink,
+  Hash,
   Inbox,
   Mail,
 } from "lucide-react";
+import Link from "next/link";
 import { MobileAdminShell } from "@/components/admin/mobile/MobileAdminShell";
 import { useMobileAdmin } from "@/components/admin/mobile/MobileAdminContext";
 import { SyncingPill } from "@/components/ui/LoadingPrimitives";
@@ -64,6 +68,7 @@ export default function MobileInquiriesPage() {
   const [notes, setNotes] = useState("");
   const [isSaving, setIsSaving] = useState(false);
   const [copiedEmail, setCopiedEmail] = useState(false);
+  const [copiedUtr, setCopiedUtr] = useState(false);
 
   useEffect(() => {
     const t = setTimeout(() => setDebouncedSearch(searchInput.trim().toLowerCase()), 200);
@@ -99,6 +104,8 @@ export default function MobileInquiriesPage() {
           i.name.toLowerCase().includes(debouncedSearch) ||
           i.email.toLowerCase().includes(debouncedSearch) ||
           i.subject.toLowerCase().includes(debouncedSearch) ||
+          (i.eventName || "").toLowerCase().includes(debouncedSearch) ||
+          (i.utrNumber || "").toLowerCase().includes(debouncedSearch) ||
           (i.department || "").toLowerCase().includes(debouncedSearch)
         );
       })
@@ -144,13 +151,18 @@ export default function MobileInquiriesPage() {
     }
   };
 
-  const handleCopyEmail = async (email: string) => {
+  const handleCopyText = async (value: string, target: "email" | "utr") => {
     try {
-      await navigator.clipboard.writeText(email);
-      setCopiedEmail(true);
-      setTimeout(() => setCopiedEmail(false), 2000);
+      await navigator.clipboard.writeText(value);
+      if (target === "email") {
+        setCopiedEmail(true);
+        setTimeout(() => setCopiedEmail(false), 2000);
+      } else {
+        setCopiedUtr(true);
+        setTimeout(() => setCopiedUtr(false), 2000);
+      }
     } catch {
-      toast.error("Could not copy email.");
+      toast.error(`Could not copy ${target === "email" ? "email" : "UTR"}.`);
     }
   };
 
@@ -190,7 +202,7 @@ export default function MobileInquiriesPage() {
         <MobileSearchBar
           value={searchInput}
           onChange={setSearchInput}
-          placeholder="Search name, subject, email, or dept..."
+          placeholder="Search name, subject, event, UTR, or email..."
         />
 
         {(isInquiriesLoading || isSyncing) && inquiries.length > 0 && (
@@ -232,6 +244,22 @@ export default function MobileInquiriesPage() {
                       {st.label}
                     </span>
                   </div>
+                  {(item.eventName || item.utrNumber) && (
+                    <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                      {item.eventName && (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-orange-50 border border-orange-200 text-[10px] font-semibold text-orange-800 max-w-full truncate">
+                          <Calendar className="w-3 h-3 shrink-0" />
+                          <span className="truncate">{item.eventName}</span>
+                        </span>
+                      )}
+                      {item.utrNumber && (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-blue-50 border border-blue-200 text-[10px] font-mono font-bold text-[#17458F]">
+                          <Hash className="w-3 h-3 shrink-0" />
+                          <span>{item.utrNumber}</span>
+                        </span>
+                      )}
+                    </div>
+                  )}
                   <div className="flex items-center justify-between text-[11px] text-slate-400 pt-1">
                     <span className="truncate">{item.department || "General"}</span>
                     <span className="shrink-0">{formatDateTime(item.submittedAt)}</span>
@@ -332,7 +360,7 @@ export default function MobileInquiriesPage() {
             <div className="grid grid-cols-2 gap-2">
               <button
                 type="button"
-                onClick={() => handleCopyEmail(selectedInquiry.email)}
+                onClick={() => handleCopyText(selectedInquiry.email, "email")}
                 className="min-h-[44px] rounded-xl border border-slate-200 bg-white text-slate-700 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
               >
                 {copiedEmail ? (
@@ -350,6 +378,58 @@ export default function MobileInquiriesPage() {
                 <span>Reply via Email</span>
               </a>
             </div>
+
+            {/* Payment / Pass Issue Details */}
+            {(selectedInquiry.eventName || selectedInquiry.utrNumber) && (
+              <div className="p-3.5 rounded-2xl bg-amber-50/70 border border-amber-200 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-amber-800">
+                    Payment &amp; Pass Details
+                  </span>
+                  <Link
+                    href="/admin/mobile/payments"
+                    className="inline-flex items-center gap-1 text-[11px] font-bold text-[#17458F]"
+                  >
+                    <span>Verify Payments</span>
+                    <ExternalLink className="w-3 h-3" />
+                  </Link>
+                </div>
+                <div className="space-y-2 text-xs">
+                  <div>
+                    <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                      Event
+                    </p>
+                    <p className="font-bold text-slate-900 mt-0.5">
+                      {selectedInquiry.eventName || "—"}
+                    </p>
+                  </div>
+                  {selectedInquiry.utrNumber && (
+                    <div className="flex items-center justify-between gap-2">
+                      <div>
+                        <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                          UTR Number
+                        </p>
+                        <p className="font-mono font-bold text-[#17458F] mt-0.5">
+                          {selectedInquiry.utrNumber}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleCopyText(selectedInquiry.utrNumber!, "utr")}
+                        className="min-h-[44px] px-3 rounded-xl border border-amber-200 bg-white text-slate-700 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                      >
+                        {copiedUtr ? (
+                          <Check className="w-3.5 h-3.5 text-emerald-600" />
+                        ) : (
+                          <Copy className="w-3.5 h-3.5" />
+                        )}
+                        <span>{copiedUtr ? "Copied" : "Copy UTR"}</span>
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
 
             {/* Full Message */}
             <div className="space-y-1.5">
