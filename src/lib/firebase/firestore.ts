@@ -2500,8 +2500,8 @@ export async function submitContactFormToFirestore(submission: {
   submittedAt: string;
   status?: string;
 }): Promise<void> {
-  if (submission.subject === "Payment Done, Pass Not Received" && !submission.utrNumber.trim()) {
-    throw new Error("UTR Number is required for payment/pass inquiries.");
+  if (submission.subject === "Payment Done, Pass Not Received" && submission.utrNumber.trim().length !== 12) {
+    throw new Error("A 12-character UTR Number is required for payment/pass inquiries.");
   }
   try {
     if (db && process.env.NEXT_PUBLIC_FIREBASE_API_KEY) {

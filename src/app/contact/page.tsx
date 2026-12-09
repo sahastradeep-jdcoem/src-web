@@ -155,9 +155,15 @@ export default function ContactPage() {
     ) {
       setSubmitError(
         isPaymentPassIssue && (!selectedEventId || !trimmedUtr)
-          ? "Please select an active event and enter your UTR / Transaction Reference Number."
+          ? "Please select an active event and enter your 12-character UTR / Transaction Reference Number."
           : "Please fill in all required fields."
       );
+      setIsSubmitting(false);
+      return;
+    }
+
+    if (isPaymentPassIssue && trimmedUtr.length !== 12) {
+      setSubmitError("UTR / Transaction Reference Number must be exactly 12 characters.");
       setIsSubmitting(false);
       return;
     }
@@ -536,14 +542,21 @@ export default function ContactPage() {
                       </div>
 
                       <div className="space-y-2">
-                        <label className="text-xs font-bold uppercase tracking-wider text-slate-700">
-                          UTR / Transaction Reference No. *
-                        </label>
+                        <div className="flex items-center justify-between gap-2">
+                          <label className="text-xs font-bold uppercase tracking-wider text-slate-700">
+                            UTR / Transaction Reference No. *
+                          </label>
+                          <span className="text-[11px] font-mono font-semibold text-slate-400">
+                            {utrNumber.length}/12
+                          </span>
+                        </div>
                         <input
                           type="text"
                           required
+                          minLength={12}
+                          maxLength={12}
                           value={utrNumber}
-                          onChange={(e) => setUtrNumber(e.target.value)}
+                          onChange={(e) => setUtrNumber(e.target.value.replace(/\s+/g, "").slice(0, 12))}
                           placeholder="e.g. 412345678901"
                           className="w-full min-h-[44px] px-4 py-3 rounded-xl bg-slate-50 border border-slate-200 text-slate-900 text-base sm:text-sm font-mono focus:outline-none focus:border-[#17458F]"
                         />
