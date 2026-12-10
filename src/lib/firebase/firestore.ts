@@ -2505,7 +2505,6 @@ import {
 // CONTACT FORM SUBMISSIONS & SUPPORT TICKETS
 // -----------------------------------------------------------------------------
 export const CONTACT_SUBMISSIONS_COLLECTION = "support_tickets";
-export const LEGACY_CONTACT_SUBMISSIONS_COLLECTION = "contact_submissions";
 
 export type ContactSubmissionStatus = TicketStatus;
 

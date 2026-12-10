@@ -83,19 +83,13 @@ export async function GET(req: NextRequest) {
     const rawEmail = authRes.email.trim();
     const lowerEmail = rawEmail.toLowerCase();
     const colRef = collection(db, "support_tickets");
-    const legacyColRef = collection(db, "contact_submissions");
 
-    const queries = [
-      getDocs(query(colRef, where("email", "==", lowerEmail), limit(25))),
-      getDocs(query(legacyColRef, where("email", "==", lowerEmail), limit(25))),
-    ];
+    const queries = [getDocs(query(colRef, where("email", "==", lowerEmail), limit(25)))];
     if (rawEmail !== lowerEmail) {
       queries.push(getDocs(query(colRef, where("email", "==", rawEmail), limit(25))));
-      queries.push(getDocs(query(legacyColRef, where("email", "==", rawEmail), limit(25))));
     }
     if (authRes.uid) {
       queries.push(getDocs(query(colRef, where("uid", "==", authRes.uid), limit(25))));
-      queries.push(getDocs(query(legacyColRef, where("uid", "==", authRes.uid), limit(25))));
     }
 
     const results = await Promise.allSettled(queries);
@@ -236,12 +230,8 @@ export async function PATCH(req: NextRequest) {
       return NextResponse.json({ error: "Missing ticketId or action" }, { status: 400 });
     }
 
-    let docRef = doc(db, "support_tickets", ticketId);
-    let snap = await getDoc(docRef);
-    if (!snap.exists()) {
-      docRef = doc(db, "contact_submissions", ticketId);
-      snap = await getDoc(docRef);
-    }
+    const docRef = doc(db, "support_tickets", ticketId);
+    const snap = await getDoc(docRef);
     if (!snap.exists()) {
       return NextResponse.json({ error: "Ticket not found" }, { status: 404 });
     }
