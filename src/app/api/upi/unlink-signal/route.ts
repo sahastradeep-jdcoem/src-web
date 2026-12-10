@@ -9,6 +9,7 @@ import {
   setDoc,
   updateDoc,
   where,
+  writeBatch,
   db,
 } from "@/lib/firebase/serverDb";
 import { verifyCallerAuth } from "@/lib/firebase/authServer";
@@ -91,14 +92,18 @@ export async function POST(req: NextRequest) {
       const logsSnap = await getDocs(
         query(collection(db, "upi_webhook_logs"), where("extractedUtr", "==", targetUtr), limit(20))
       );
-      for (const lDoc of logsSnap.docs) {
-        await updateDoc(lDoc.ref, {
-          status: "UNCLAIMED",
-          matchedRegistrationId: null,
-          matchedOrderId: null,
-          matchedStudentName: null,
-          matchedEventName: null,
-        }).catch(() => {});
+      if (!logsSnap.empty) {
+        const batch = writeBatch(db);
+        logsSnap.docs.forEach((lDoc) => {
+          (batch as any).update(lDoc.ref, {
+            status: "UNCLAIMED",
+            matchedRegistrationId: null,
+            matchedOrderId: null,
+            matchedStudentName: null,
+            matchedEventName: null,
+          });
+        });
+        await batch.commit().catch(() => {});
       }
     }
 

@@ -46,7 +46,12 @@ import {
   Loader2
 } from "lucide-react";
 import { CancelRegistrationModal } from "@/components/registration/CancelRegistrationModal";
-import confetti from "canvas-confetti";
+const triggerConfetti = async (opts?: any) => {
+  try {
+    const confettiMod = await import("canvas-confetti");
+    confettiMod.default(opts || { particleCount: 100, spread: 70, origin: { y: 0.6 } });
+  } catch {}
+};
 import { formatWhatsAppUrl } from "@/lib/srcFormsHelper";
 import { 
   getStoredDepartments, 
@@ -449,11 +454,6 @@ export function RegistrationWizard({ event }: RegistrationWizardProps) {
   // Realtime synchronization of Payment Gateway and Treasurer UPI settings
   useEffect(() => {
     let isMounted = true;
-    syncPaymentConfigFromFirestore().then((cfg) => {
-      if (isMounted && cfg) {
-        setPaymentConfig(cfg);
-      }
-    });
     const unsub = subscribeToPaymentConfig((cfg) => {
       if (isMounted && cfg) {
         setPaymentConfig(cfg);
@@ -465,91 +465,15 @@ export function RegistrationWizard({ event }: RegistrationWizardProps) {
     };
   }, []);
 
-  // Realtime subscription for instant auto-approval when phone webhook lands
-  useEffect(() => {
-    if (!generatedTicket || generatedTicket.paymentStatus !== "PENDING" || !generatedTicket.registrationId) {
-      return;
-    }
-
-    const primaryDocId = generatedTicket.registrationId;
-    const currentTicketUtr = generatedTicket.paymentId || "";
-    const currentTicketOrderId = generatedTicket.orderId || "";
-
-    const handlePassPaid = () => {
-      setGeneratedTicket((prev) => prev ? { ...prev, paymentStatus: "PAID" } : null);
-      try {
-        confetti({ particleCount: 100, spread: 70, origin: { y: 0.6 } });
-      } catch {}
-    };
-
-    // 1. Listen to Firestore registrations doc
-    let unsubFirestore: (() => void) | null = null;
-    try {
-      if (db && process.env.NEXT_PUBLIC_FIREBASE_API_KEY && primaryDocId) {
-        const docRef = doc(db, "registrations", primaryDocId);
-        unsubFirestore = onSnapshot(docRef, (snap) => {
-          if (snap.exists()) {
-            const data = snap.data();
-            if (data?.paymentStatus === "PAID") {
-              handlePassPaid();
-            }
-          }
-        });
-      }
-    } catch (e) {
-      console.warn("Realtime pass subscription error:", e);
-    }
-
-    // 2. HTTP Polling every 7 seconds to check-status API (capped to 30 attempts, snapshot is primary)
-    let checkPollCount = 0;
-    const pollInterval = setInterval(async () => {
-      checkPollCount++;
-      if (checkPollCount > 30) {
-        clearInterval(pollInterval);
-        return;
-      }
-      try {
-        const params = new URLSearchParams();
-        if (primaryDocId) params.set("regId", primaryDocId);
-        if (currentTicketOrderId) params.set("orderId", currentTicketOrderId);
-        if (currentTicketUtr) params.set("utr", currentTicketUtr);
-
-        const res = await fetch(`/api/upi/check-status?${params.toString()}`);
-        if (res.ok) {
-          const data = await res.json();
-          if (data?.status === "PAID") {
-            clearInterval(pollInterval);
-            handlePassPaid();
-          }
-        }
-      } catch {}
-    }, 7000);
-
-    // 3. Listen for custom event across tabs
-    const handleUpdate = (e: any) => {
-      const list = e.detail || [];
-      const item = list.find((r: any) => r.id === primaryDocId || r.registrationId === generatedTicket.registrationId || r.id === generatedTicket.registrationId);
-      if (item && item.paymentStatus === "PAID") {
-        handlePassPaid();
-      }
-    };
-    window.addEventListener("src_registrations_updated", handleUpdate);
-
-    return () => {
-      if (unsubFirestore) unsubFirestore();
-      clearInterval(pollInterval);
-      window.removeEventListener("src_registrations_updated", handleUpdate);
-    };
-  }, [generatedTicket?.id, generatedTicket?.registrationId, generatedTicket?.paymentStatus]);
-
-  // Check if current user is already registered for this event
+  // Check if current user is already registered for this event (debounced + primitive deps)
   useEffect(() => {
     let isMounted = true;
-    const checkDuplicate = async () => {
-      const targetEmail = user?.email || formData.email;
-      const targetBtId = isExternal ? undefined : (user?.btId || formData.btId);
-      if (!targetEmail && !targetBtId) return;
+    const targetEmail = (user?.email || formData.email || "").trim();
+    const targetBtId = isExternal ? undefined : (user?.btId || formData.btId || "").trim();
+    if (!targetEmail && !targetBtId) return;
 
+    const timer = setTimeout(async () => {
+      if (!isMounted) return;
       setIsCheckingDuplicate(true);
       try {
         const found = await checkExistingStudentRegistration(
@@ -567,20 +491,17 @@ export function RegistrationWizard({ event }: RegistrationWizardProps) {
       } finally {
         if (isMounted) setIsCheckingDuplicate(false);
       }
-    };
-    checkDuplicate();
-    return () => { isMounted = false; };
-  }, [user, event.id, event.slug, formData.btId, formData.email, isExternal]);
+    }, 350);
 
-  // Sync profile data directly from authenticated user and live Firestore departments
+    return () => {
+      isMounted = false;
+      clearTimeout(timer);
+    };
+  }, [user?.uid, user?.email, user?.btId, event.id, event.slug, event.name, formData.btId, formData.email, isExternal]);
+
+  // Sync profile data directly from live Firestore departments
   useEffect(() => {
     setDepartmentsList(getStoredDepartments());
-
-    syncDepartmentsFromFirestore().then((remote) => {
-      if (remote && Array.isArray(remote) && remote.length > 0) {
-        setDepartmentsList(remote);
-      }
-    });
 
     const unsubscribe = subscribeToDepartments((fresh) => {
       if (fresh && Array.isArray(fresh) && fresh.length > 0) {
@@ -1184,16 +1105,12 @@ export function RegistrationWizard({ event }: RegistrationWizardProps) {
       setCurrentStep(STEP_PASS);
 
       // Fire celebratory confetti!
-      try {
-        confetti({
-          particleCount: 100,
-          spread: 70,
-          origin: { y: 0.6 },
-          colors: ["#E78023", "#17458F", "#FFFFFF", "#3D406B"],
-        });
-      } catch (e) {
-        // Ignore if confetti is unsupported
-      }
+      triggerConfetti({
+        particleCount: 100,
+        spread: 70,
+        origin: { y: 0.6 },
+        colors: ["#E78023", "#17458F", "#FFFFFF", "#3D406B"],
+      });
     }, 500);
   };
 
@@ -1446,14 +1363,26 @@ export function RegistrationWizard({ event }: RegistrationWizardProps) {
     const regId = generatedTicket.registrationId || generatedTicket.id;
     const orderId = generatedTicket.orderId;
 
+    let cancelled = false;
     let unsubReg: (() => void) | null = null;
     let unsubSess: (() => void) | null = null;
     let pollInterval: any = null;
 
+    const handleCrossTabUpdate = (e: any) => {
+      const list = e.detail || [];
+      const item = list.find((r: any) => r.id === regId || r.registrationId === regId);
+      if (item && item.paymentStatus === "PAID") {
+        setGeneratedTicket((prev) => prev ? { ...prev, paymentStatus: "PAID", paymentId: item.paymentId || prev.paymentId } : null);
+        triggerConfetti();
+      }
+    };
+    window.addEventListener("src_registrations_updated", handleCrossTabUpdate);
+
     (async () => {
       try {
         const { db } = await import("@/lib/firebase/config");
-        const { doc, onSnapshot, updateDoc } = await import("firebase/firestore");
+        const { doc, onSnapshot } = await import("firebase/firestore");
+        if (cancelled) return;
 
         // 1. Real-time listener on the registration document
         if (db && regId) {
@@ -1466,16 +1395,14 @@ export function RegistrationWizard({ event }: RegistrationWizardProps) {
                   paymentStatus: "PAID",
                   paymentId: data.paymentId || prev.paymentId,
                 } : null);
-                try {
-                  confetti({ particleCount: 100, spread: 70, origin: { y: 0.6 } });
-                } catch {}
+                triggerConfetti();
               }
             }
           });
         }
 
         // 2. Real-time listener on active_checkout_sessions
-        if (db && orderId) {
+        if (db && orderId && !cancelled) {
           unsubSess = onSnapshot(doc(db, "active_checkout_sessions", orderId), async (snap) => {
             if (snap.exists()) {
               const sData = snap.data();
@@ -1549,55 +1476,58 @@ export function RegistrationWizard({ event }: RegistrationWizardProps) {
                   }
                 } catch {}
 
-                try {
-                  confetti({ particleCount: 100, spread: 70, origin: { y: 0.6 } });
-                } catch {}
+                triggerConfetti();
               }
             }
           });
         }
 
-        // 3. Fallback polling via check-status API every 7 seconds
+        // 3. Fallback polling via check-status API every 7 seconds (capped)
         let pollCount = 0;
-        pollInterval = setInterval(async () => {
-          pollCount++;
-          if (pollCount > 25) {
-            clearInterval(pollInterval);
-            return;
-          }
-          if (orderId) {
-            try {
-              const res = await fetch(`/api/upi/check-status?orderId=${encodeURIComponent(orderId)}`);
-              if (res.ok) {
-                const data = await res.json();
-                if (data.status === "PAID") {
-                  clearInterval(pollInterval);
-                  const isIncomingSynth = String(data.utr || "").startsWith("AUTO-PTM-");
-                  setGeneratedTicket((prev) => {
-                    if (!prev) return null;
-                    const prevUtr = String(prev.paymentId || "").trim();
-                    const hasValidPrevUtr = /^\d{12}$/.test(prevUtr);
-                    const finalUtr = (isIncomingSynth && hasValidPrevUtr) ? prevUtr : (data.utr || prevUtr);
-                    return {
-                      ...prev,
-                      paymentStatus: "PAID",
-                      paymentId: finalUtr,
-                    };
-                  });
-                  try {
-                    confetti({ particleCount: 100, spread: 70, origin: { y: 0.6 } });
-                  } catch {}
+        if (!cancelled) {
+          pollInterval = setInterval(async () => {
+            pollCount++;
+            if (pollCount > 25) {
+              clearInterval(pollInterval);
+              return;
+            }
+            if (orderId || regId) {
+              try {
+                const params = new URLSearchParams();
+                if (regId) params.set("regId", regId);
+                if (orderId) params.set("orderId", orderId);
+                const res = await fetch(`/api/upi/check-status?${params.toString()}`);
+                if (res.ok) {
+                  const data = await res.json();
+                  if (data.status === "PAID") {
+                    clearInterval(pollInterval);
+                    const isIncomingSynth = String(data.utr || "").startsWith("AUTO-PTM-");
+                    setGeneratedTicket((prev) => {
+                      if (!prev) return null;
+                      const prevUtr = String(prev.paymentId || "").trim();
+                      const hasValidPrevUtr = /^\d{12}$/.test(prevUtr);
+                      const finalUtr = (isIncomingSynth && hasValidPrevUtr) ? prevUtr : (data.utr || prevUtr);
+                      return {
+                        ...prev,
+                        paymentStatus: "PAID",
+                        paymentId: finalUtr,
+                      };
+                    });
+                    triggerConfetti();
+                  }
                 }
-              }
-            } catch {}
-          }
-        }, 3500);
+              } catch {}
+            }
+          }, 7000);
+        }
       } catch (e) {
         console.warn("Notice: pass view listener init error:", e);
       }
     })();
 
     return () => {
+      cancelled = true;
+      window.removeEventListener("src_registrations_updated", handleCrossTabUpdate);
       if (unsubReg) unsubReg();
       if (unsubSess) unsubSess();
       if (pollInterval) clearInterval(pollInterval);

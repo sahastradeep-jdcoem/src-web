@@ -21,7 +21,8 @@ import {
   query,
   where,
   limit,
-  documentId 
+  documentId,
+  writeBatch 
 } from "firebase/firestore";
 import { getStoredUsers, RegisteredUserRecord } from "./usersStore";
 import { resolveTenureForEvent } from "./eventsStore";
@@ -715,12 +716,16 @@ export async function saveStoredListingResponse(record: ListingResponseRecord): 
 export async function syncListingResponsesFromFirestore(): Promise<ListingResponseRecord[] | null> {
   try {
     const local = getStoredListingResponses();
+    if (isSessionSyncFresh("hub_responses", 60_000) && local.length > 0) {
+      return local;
+    }
     const fromHubCollection: ListingResponseRecord[] = [];
 
     const firestoreDb = db;
     if (firestoreDb && process.env.NEXT_PUBLIC_FIREBASE_API_KEY) {
       try {
         const snap = await getDocs(collection(firestoreDb, HUB_RESPONSES_COLLECTION));
+        markSessionSynced("hub_responses");
         snap.docs.forEach((d) => {
           const data = d.data() as ListingResponseRecord;
           if (data) {
@@ -1074,18 +1079,24 @@ export async function deleteListingPermanentlyFromFirestore(
       query(collection(firestoreDb, HUB_RESPONSES_COLLECTION), where("listingSlug", "==", listing.slug))
     );
   }
+  const toDeleteHubIds: string[] = [];
   for (const q of hubQueries) {
     try {
       const snap = await getDocs(q);
       for (const d of snap.docs) {
         if (!deletedDocIds.has(d.id)) {
           deletedDocIds.add(d.id);
-          await deleteDoc(doc(firestoreDb, HUB_RESPONSES_COLLECTION, d.id)).catch(() => {});
+          toDeleteHubIds.push(d.id);
         }
       }
     } catch (err) {
       console.warn("Notice cascade-deleting hub_responses:", err);
     }
+  }
+  for (let i = 0; i < toDeleteHubIds.length; i += 400) {
+    const batch = writeBatch(firestoreDb);
+    toDeleteHubIds.slice(i, i + 400).forEach((id) => batch.delete(doc(firestoreDb, HUB_RESPONSES_COLLECTION, id)));
+    await batch.commit().catch(() => {});
   }
 
   // 4. Clean up legacy /site_content/responses_<id> & /site_content/listing_responses
@@ -1110,13 +1121,19 @@ export async function deleteListingPermanentlyFromFirestore(
       where(documentId(), "<=", "hub_\uf8ff")
     );
     const regSnap = await getDocs(legacyRegsQuery);
+    const toDeleteLegacyIds: string[] = [];
     for (const d of regSnap.docs) {
       const data = d.data();
       const recId = data?.customAnswers?.listingId || data?.eventId;
       const recSlug = data?.customAnswers?.listingSlug;
       if (matchesListingRef(recId, recSlug, listing.id, listing.slug)) {
-        await deleteDoc(doc(firestoreDb, "registrations", d.id)).catch(() => {});
+        toDeleteLegacyIds.push(d.id);
       }
+    }
+    for (let i = 0; i < toDeleteLegacyIds.length; i += 400) {
+      const batch = writeBatch(firestoreDb);
+      toDeleteLegacyIds.slice(i, i + 400).forEach((id) => batch.delete(doc(firestoreDb, "registrations", id)));
+      await batch.commit().catch(() => {});
     }
   } catch (err) {
     console.warn("Notice cascade-deleting legacy hub registrations:", err);

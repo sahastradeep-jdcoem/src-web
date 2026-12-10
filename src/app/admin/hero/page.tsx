@@ -58,10 +58,6 @@ export default function AdminHeroSettingsPage() {
     setSettings(getStoredHeroSettings());
     setPresets(getStoredHeroPresets());
 
-    syncHeroSettingsFromFirestore().then((res) => {
-      if (res) setSettings(res);
-    });
-
     syncHeroPresetsFromFirestore().then((res) => {
       if (res) setPresets(res);
     });

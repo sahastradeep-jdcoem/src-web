@@ -71,7 +71,6 @@ import {
   getStoredListingResponses,
   subscribeToUserHubResponses,
   getStoredListings,
-  syncListingsFromFirestore,
   subscribeToListings
 } from "@/lib/listingsStore";
 import { formatDesignationBadge, isExternalUser } from "@/lib/usersStore";
@@ -80,15 +79,12 @@ import { ScannableQRCode } from "@/components/ui/ScannableQRCode";
 import { TicketPass } from "@/components/registration/TicketPass";
 import { 
   getStoredEvents, 
-  syncEventsFromFirestore, 
-  subscribeToEvents,
   hasEventGateCheckInAccess,
   getGateCheckInAccessStatus
 } from "@/lib/eventsStore";
+import { fetchPublicCatalog } from "@/lib/publicCatalog";
 import { 
-  getAllRegistrationsFromFirestore, 
   getStudentRegistrationsFromFirestore,
-  subscribeToRegistrationsFromFirestore, 
   subscribeToStudentRegistrationsFromFirestore,
   isTestPassRecord,
   isHubRecord,
@@ -105,23 +101,18 @@ import {
 import { SrcFormField } from "@/types";
 import { 
   getStoredSrcDispatches, 
-  syncSrcDispatchesFromFirestore, 
   subscribeToSrcDispatches,
   getStoredDispatchResponses,
   saveStoredDispatchResponse,
-  syncDispatchResponsesFromFirestore,
   subscribeToDispatchResponses
 } from "@/lib/srcDispatchesStore";
 import { CertificateRecord } from "@/types/certificates";
 import { 
-  getStudentCertificatesFromFirestore, 
   subscribeToStudentCertificates,
   hydrateFullCertificate,
   resolveCertificateClubLogoSync,
-  getCertificateSettings,
   isCentralizedCertificate,
 } from "@/lib/certificatesStore";
-import { syncClubsFromFirestore } from "@/lib/councilStore";
 import { CertificateView } from "@/components/certificates/CertificateView";
 import { downloadCertificateAsImage } from "@/lib/certificateExport";
 import { MetricValueLoader, SectionCardSkeleton, SyncingPill } from "@/components/ui/LoadingPrimitives";
@@ -215,7 +206,7 @@ function resolveEventWhatsAppUrl(event?: EventItem | any, pass?: RegistrationRec
 }
 
 export default function StudentDashboardPage() {
-  const { user, openAuthModal, openProfileModal, logout, isAdmin, isOwner } = useAuth();
+  const { user, isLoading: authLoading, openAuthModal, openProfileModal, logout, isAdmin, isOwner } = useAuth();
   const isUserAdmin = Boolean(
     isAdmin ||
     isOwner ||
@@ -373,7 +364,7 @@ export default function StudentDashboardPage() {
     document.body.removeChild(link);
   };
 
-  // Mount-only public/shared subscriptions (events, clubs, dispatches, listings, dispatch responses)
+  // Mount-only public catalog hydration (events & clubs via server-cached /api/public/catalog; zero public onSnapshot)
   useEffect(() => {
     let isCurrent = true;
     if (typeof window !== "undefined") {
@@ -386,36 +377,65 @@ export default function StudentDashboardPage() {
     }
 
     setEvents(getStoredEvents());
-    const unsubEvents = subscribeToEvents((remote) => {
-      if (remote && isCurrent) setEvents(remote);
-    });
+    setListings(getStoredListings());
 
-    syncClubsFromFirestore().catch(() => {});
+    fetchPublicCatalog("events")
+      .then((cat) => {
+        if (isCurrent && Array.isArray(cat.events)) setEvents(cat.events);
+      })
+      .catch(() => {});
 
+    fetchPublicCatalog("clubs").catch(() => {});
+
+    const onEventsUpdated = () => {
+      if (isCurrent) setEvents(getStoredEvents());
+    };
+    window.addEventListener("src_events_updated", onEventsUpdated);
+
+    return () => {
+      isCurrent = false;
+      window.removeEventListener("src_events_updated", onEventsUpdated);
+    };
+  }, []);
+
+  // Gate SRC Dispatches & Responses listeners strictly to verified SRC Council members
+  useEffect(() => {
+    if (!isVerifiedSrcMember) {
+      setIsDispatchesLoading(false);
+      return;
+    }
+    let isCurrent = true;
     setSrcDispatches(getStoredSrcDispatches());
+    setDispatchResponses(getStoredDispatchResponses());
+
     const unsubDispatches = subscribeToSrcDispatches((remote) => {
       if (remote && isCurrent) setSrcDispatches(remote);
       if (isCurrent) setIsDispatchesLoading(false);
     });
-
-    setListings(getStoredListings());
-    const unsubListings = subscribeToListings((remoteListings) => {
-      if (remoteListings && isCurrent) setListings(remoteListings);
-    });
-
-    setDispatchResponses(getStoredDispatchResponses());
     const unsubDispatchResponses = subscribeToDispatchResponses((remoteResps) => {
       if (remoteResps && isCurrent) setDispatchResponses(remoteResps);
     });
 
     return () => {
       isCurrent = false;
-      unsubEvents();
       unsubDispatches();
-      unsubListings();
       unsubDispatchResponses();
     };
-  }, []);
+  }, [isVerifiedSrcMember]);
+
+  // Lazy-attach listings listener only when the user opens the Engagement Hub tab
+  useEffect(() => {
+    if (activeDashboardTab !== "hub") return;
+    let isCurrent = true;
+    setListings(getStoredListings());
+    const unsubListings = subscribeToListings((remoteListings) => {
+      if (remoteListings && isCurrent) setListings(remoteListings);
+    });
+    return () => {
+      isCurrent = false;
+      unsubListings();
+    };
+  }, [activeDashboardTab]);
 
   useEffect(() => {
     let isCurrent = true;
@@ -1169,6 +1189,40 @@ export default function StudentDashboardPage() {
   }, []);
 
   // -------------------------------------------------------------
+  // RENDER: Auth Hydrating Skeleton (prevents unauthenticated flash)
+  // -------------------------------------------------------------
+  if (authLoading && !user) {
+    return (
+      <div className="min-h-screen bg-[#F8FAFC] pb-24 overflow-x-clip">
+        <div className="bg-gradient-to-br from-[#0B132B] via-[#0F172A] to-[#17458F] pt-6 sm:pt-10 pb-14 px-4 sm:px-6 lg:px-8">
+          <div className="max-w-7xl mx-auto space-y-4 animate-pulse">
+            <div className="h-6 w-36 rounded-full bg-white/10" />
+            <div className="flex items-center gap-4">
+              <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl bg-white/10 shrink-0" />
+              <div className="space-y-2 flex-1 max-w-md">
+                <div className="h-4 w-28 rounded bg-white/10" />
+                <div className="h-8 w-64 rounded-lg bg-white/15" />
+                <div className="h-4 w-48 rounded bg-white/10" />
+              </div>
+            </div>
+          </div>
+        </div>
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 -mt-7 space-y-6">
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+            {[1, 2, 3, 4].map((i) => (
+              <div key={i} className="h-24 rounded-2xl bg-white border border-slate-200/80 shadow-xs p-4 animate-pulse space-y-3">
+                <div className="h-3 w-20 rounded bg-slate-200" />
+                <div className="h-7 w-12 rounded bg-slate-200" />
+              </div>
+            ))}
+          </div>
+          <SectionCardSkeleton variant="row" count={3} />
+        </div>
+      </div>
+    );
+  }
+
+  // -------------------------------------------------------------
   // RENDER: Unauthenticated State
   // -------------------------------------------------------------
   if (!user) {
@@ -1219,22 +1273,27 @@ export default function StudentDashboardPage() {
   }
 
   // -------------------------------------------------------------
-  // RENDER: Authenticated Dashboard
+  // RENDER: Authenticated Dashboard (Redesigned Desktop, Tablet & Mobile)
   // -------------------------------------------------------------
+  const userInitials = displayName
+    .split(" ")
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((p: string) => p[0]?.toUpperCase() || "")
+    .join("") || "SD";
+
   return (
-    <div className="min-h-screen bg-[#F8FAFC] pb-24 font-sans antialiased overflow-x-clip">
+    <div className="min-h-screen bg-[#F8FAFC] pb-28 lg:pb-20 font-sans antialiased overflow-x-clip">
       
-      {/* 1. HERO & IDENTITY EXECUTIVE BANNER */}
-      <section className="relative bg-gradient-to-br from-[#0B132B] via-[#0F172A] to-[#17458F] text-white pt-8 pb-12 px-4 sm:px-6 lg:px-8 border-b border-slate-800 overflow-hidden">
+      {/* 1. COMPACT EXECUTIVE IDENTITY HEADER */}
+      <section className="relative bg-gradient-to-br from-[#0B132B] via-[#0F172A] to-[#17458F] text-white pt-6 sm:pt-10 pb-14 sm:pb-16 px-4 sm:px-6 lg:px-8 border-b border-slate-800 overflow-hidden">
         <div className="absolute top-0 right-0 -mt-20 -mr-20 w-96 h-96 bg-[#E78023]/20 rounded-full blur-3xl pointer-events-none" />
         <div className="absolute bottom-0 left-1/3 -mb-24 w-80 h-80 bg-[#17458F]/40 rounded-full blur-3xl pointer-events-none" />
 
-        <div className="max-w-7xl mx-auto relative z-10 space-y-6">
-          
-          {/* Top Status & Role Pill Strip */}
-          <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="max-w-7xl mx-auto relative z-10 space-y-5">
+          {/* Status & Role Strip */}
+          <div className="flex flex-wrap items-center justify-between gap-2.5">
             <div className="flex flex-wrap items-center gap-2">
-
               {isVerifiedSrcMember ? (
                 <span className="text-[10px] font-extrabold uppercase tracking-wider px-3 py-1 rounded-full bg-gradient-to-r from-amber-500/20 to-orange-500/20 text-amber-300 border border-amber-400/40 flex items-center gap-1.5 shadow-xs">
                   <Award className="w-3.5 h-3.5 text-amber-400" />
@@ -1259,51 +1318,84 @@ export default function StudentDashboardPage() {
                   className="text-[10px] font-extrabold uppercase tracking-wider px-3 py-1 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-400/40 flex items-center gap-1.5 hover:bg-emerald-500/30 transition-colors shadow-xs"
                 >
                   <UserCheck className="w-3.5 h-3.5 text-emerald-400" />
-                  <span>GATEKEEPER ON DUTY ({gatekeeperEvents.length})</span>
+                  <span>GATEKEEPER ({gatekeeperEvents.length})</span>
                 </Link>
               )}
             </div>
+
+            <SyncingPill
+              isSyncing={isInitialLoading || isCertificatesLoading || (activeDashboardTab === "hub" && isHubLoading)}
+              label="Syncing profile"
+            />
           </div>
 
-          {/* Main Hero Row */}
-          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6">
-            <div className="space-y-2 max-w-2xl">
-              <p className="text-xs sm:text-sm font-semibold text-slate-300 tracking-wide uppercase">
-                {greeting},
-              </p>
-              <h1 className="font-heading font-black text-3xl sm:text-4xl md:text-5xl text-white tracking-tight uppercase leading-none">
-                {displayName}
-              </h1>
+          {/* Main Identity Row */}
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-5">
+            <div className="flex items-start sm:items-center gap-4 min-w-0">
+              {/* Avatar Crest */}
+              <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl bg-white/10 backdrop-blur-md border border-white/20 flex items-center justify-center shrink-0 shadow-lg overflow-hidden">
+                {user.photoURL ? (
+                  <Image
+                    src={user.photoURL}
+                    alt={displayName}
+                    width={64}
+                    height={64}
+                    unoptimized={true}
+                    className="w-full h-full object-cover"
+                  />
+                ) : (
+                  <span className="font-heading font-black text-lg sm:text-xl text-amber-300">
+                    {userInitials}
+                  </span>
+                )}
+              </div>
 
-              {/* Detailed credentials strip */}
-              <div className="flex flex-wrap items-center gap-2.5 text-xs text-slate-300 pt-2">
-                {btIdValidation.isFlagged && (
-                  <>
+              <div className="space-y-1.5 min-w-0">
+                <p className="text-[11px] sm:text-xs font-semibold text-slate-300 tracking-wider uppercase">
+                  {greeting},
+                </p>
+                <h1 className="font-heading font-black text-2xl sm:text-3xl lg:text-4xl text-white tracking-tight uppercase leading-tight truncate">
+                  {displayName}
+                </h1>
+
+                {/* Credentials & BT ID Pill */}
+                <div className="flex flex-wrap items-center gap-2 text-xs text-slate-300 pt-0.5">
+                  <button
+                    type="button"
+                    onClick={() => copyToClipboard(displayBtId)}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/15 border border-white/15 font-mono text-[11px] font-bold text-amber-200 transition-colors cursor-pointer"
+                    title="Copy ID"
+                  >
+                    <span>{displayBtId}</span>
+                    <Copy className="w-3 h-3 opacity-70" />
+                  </button>
+
+                  {btIdValidation.isFlagged && (
                     <button
                       type="button"
                       onClick={openProfileModal}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/50 text-amber-300 text-[10px] font-bold tracking-wide transition-colors cursor-pointer"
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/50 text-amber-300 text-[10px] font-bold tracking-wide transition-colors cursor-pointer"
                       title="Your BT ID has formatting discrepancies. Click to update."
                     >
                       <AlertTriangle className="w-3 h-3 text-amber-400 animate-pulse" />
                       <span>FLAGGED</span>
                     </button>
-                    <span className="hidden sm:inline text-slate-600">•</span>
-                  </>
-                )}
+                  )}
 
-                <span className="font-medium text-slate-200">{displayDepartment}</span>
-                <span className="hidden sm:inline text-slate-600">•</span>
-                <span className="text-slate-300">{displayYear}</span>
+                  <span className="text-slate-600 hidden sm:inline">•</span>
+                  <span className="font-medium text-slate-200 truncate max-w-[220px] sm:max-w-none">{displayDepartment}</span>
+                  <span className="text-slate-600 hidden sm:inline">•</span>
+                  <span className="text-slate-300">{displayYear}</span>
+                </div>
               </div>
             </div>
 
-            {/* Quick Actions Toolbar */}
-            <div className="flex flex-wrap items-center gap-2.5 pt-2 lg:pt-0">
+            {/* Quick Actions Toolbar (44px+ touch targets on mobile) */}
+            <div className="flex flex-wrap items-center gap-2 pt-1 lg:pt-0 shrink-0">
               {isUserAdmin && (
                 <Link
                   href="/admin"
-                  className="inline-flex items-center gap-1.5 py-2.5 px-4 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold text-xs shadow-md shadow-amber-400/25 transition-all cursor-pointer font-sans"
+                  className="inline-flex items-center justify-center gap-1.5 min-h-[44px] sm:min-h-[38px] px-4 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold text-xs shadow-md shadow-amber-400/25 transition-all cursor-pointer font-sans"
                 >
                   <ShieldCheck className="w-4 h-4 text-slate-950" />
                   <span>Admin Console</span>
@@ -1313,7 +1405,7 @@ export default function StudentDashboardPage() {
               {gatekeeperEvents.length > 0 && !isUserAdmin && (
                 <Link
                   href="/verify"
-                  className="inline-flex items-center gap-1.5 py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs shadow-md shadow-emerald-950/20 transition-all cursor-pointer font-sans"
+                  className="inline-flex items-center justify-center gap-1.5 min-h-[44px] sm:min-h-[38px] px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs shadow-md shadow-emerald-950/20 transition-all cursor-pointer font-sans"
                 >
                   <QrCode className="w-4 h-4 text-emerald-200" />
                   <span>Gate Scanner</span>
@@ -1324,7 +1416,7 @@ export default function StudentDashboardPage() {
                 onClick={openProfileModal}
                 variant="outline"
                 size="sm"
-                className="bg-white/10 hover:bg-white/20 text-white border-white/20 font-bold text-xs py-2.5 px-4 cursor-pointer"
+                className="min-h-[44px] sm:min-h-[38px] bg-white/10 hover:bg-white/20 text-white border-white/20 font-bold text-xs px-4 cursor-pointer"
               >
                 <Pencil className="w-3.5 h-3.5 mr-1.5" />
                 <span>Edit Profile</span>
@@ -1334,10 +1426,11 @@ export default function StudentDashboardPage() {
                 onClick={() => logout()}
                 variant="ghost"
                 size="sm"
-                className="text-slate-300 hover:text-white hover:bg-white/10 font-bold text-xs py-2.5 px-3 cursor-pointer"
+                className="min-h-[44px] min-w-[44px] sm:min-h-[38px] sm:min-w-[38px] text-slate-300 hover:text-white hover:bg-white/10 font-bold text-xs px-3 cursor-pointer"
                 title="Sign out of student account"
+                aria-label="Sign out"
               >
-                <LogOut className="w-3.5 h-3.5" />
+                <LogOut className="w-4 h-4" />
               </Button>
             </div>
           </div>
@@ -1386,9 +1479,9 @@ export default function StudentDashboardPage() {
         </div>
       </section>
 
-      {/* 2. STATS & KPI RIBBON */}
-      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 -mt-6 relative z-20">
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 sm:gap-4">
+      {/* 2. BALANCED 4-CARD KPI RIBBON (2x2 on Mobile/Tablet, 4x1 on Desktop) */}
+      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 -mt-7 relative z-20">
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
           
           {/* Card 1: Active Passes */}
           <div 
@@ -1481,34 +1574,6 @@ export default function StudentDashboardPage() {
             </p>
           </div>
 
-          {/* Card 5: Accreditation Clearance */}
-          <div 
-            onClick={() => {
-              if (isVerifiedSrcMember) {
-                setActiveDashboardTab("src_portal");
-              } else {
-                setActiveDashboardTab("accreditation");
-              }
-            }}
-            className="col-span-2 sm:col-span-2 lg:col-span-1 p-4 sm:p-5 rounded-2xl bg-white border border-slate-200/80 shadow-sm hover:shadow-md transition-all cursor-pointer group"
-          >
-            <div className="flex items-center justify-between pb-2">
-              <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                Accreditation Level
-              </span>
-              <div className="h-8 w-8 rounded-xl bg-amber-50 text-[#E78023] flex items-center justify-center group-hover:scale-105 transition-transform">
-                <Award className="w-4 h-4" />
-              </div>
-            </div>
-            <p className="font-heading font-black text-2xl text-slate-900 truncate">
-              {isVerifiedSrcMember 
-                ? (srcVerification.level || "Council Member") 
-                : isFaculty 
-                ? "Faculty Staff" 
-                : "Student Delegate"}
-            </p>
-          </div>
-
         </div>
       </section>
 
@@ -1562,17 +1627,17 @@ export default function StudentDashboardPage() {
           </div>
         )}
 
-        {/* Navigation Switcher Tabs */}
+        {/* Navigation Switcher Tabs (44px+ Touch Targets) */}
         <div className="relative">
-          <div className="flex items-center justify-between border-b border-slate-200 pb-4 gap-3 overflow-x-auto no-scrollbar pr-6 sm:pr-0">
-            <div className="flex items-center gap-2">
+          <div className="flex items-center justify-between bg-white border border-slate-200/80 rounded-2xl p-1.5 sm:p-2 shadow-xs gap-3 overflow-x-auto no-scrollbar pr-8 sm:pr-2">
+            <div className="flex items-center gap-1.5 sm:gap-2">
             
             {/* Tab 1: EXCLUSIVE SRC MEMBER PORTAL (ONLY FOR VERIFIED SRC MEMBERS - FIRST POSITION) */}
             {isVerifiedSrcMember && (
               <button
                 type="button"
                 onClick={() => setActiveDashboardTab("src_portal")}
-                className={`px-4 py-2.5 rounded-xl font-heading font-bold text-xs uppercase tracking-wider transition-all flex items-center gap-2 cursor-pointer whitespace-nowrap ${
+                className={`min-h-[44px] sm:min-h-[40px] px-4 py-2 rounded-xl font-heading font-bold text-xs uppercase tracking-wider transition-all flex items-center gap-2 cursor-pointer whitespace-nowrap ${
                   activeDashboardTab === "src_portal"
                     ? "bg-gradient-to-r from-amber-500 to-orange-600 text-white shadow-md shadow-orange-500/25"
                     : "bg-gradient-to-r from-amber-50 to-orange-50 text-amber-900 hover:brightness-95 border border-amber-300/80"
@@ -1594,21 +1659,21 @@ export default function StudentDashboardPage() {
               </button>
             )}
 
-            {/* Tab 2: Event Passes ("Event Passes" on PC, "Pass" on Mobile) */}
+            {/* Tab 2: Event Passes ("Event Passes" on PC, "Passes" on Mobile) */}
             <button
               type="button"
               onClick={() => setActiveDashboardTab("passes")}
-              className={`px-4 py-2.5 rounded-xl font-heading font-bold text-xs uppercase tracking-wider transition-all flex items-center gap-2 cursor-pointer whitespace-nowrap ${
+              className={`min-h-[44px] sm:min-h-[40px] px-4 py-2 rounded-xl font-heading font-bold text-xs uppercase tracking-wider transition-all flex items-center gap-2 cursor-pointer whitespace-nowrap ${
                 activeDashboardTab === "passes"
                   ? "bg-[#17458F] text-white shadow-sm"
-                  : "bg-white text-slate-600 hover:bg-slate-100 border border-slate-200"
+                  : "bg-slate-50 text-slate-600 hover:bg-slate-100"
               }`}
             >
               <Ticket className="w-4 h-4" />
               <span className="hidden sm:inline">Event Passes</span>
-              <span className="sm:hidden">Pass</span>
+              <span className="sm:hidden">Passes</span>
               <span className={`text-[10px] px-1.5 py-0.2 rounded-full ${
-                activeDashboardTab === "passes" ? "bg-white/20 text-white" : "bg-slate-100 text-slate-700 font-bold"
+                activeDashboardTab === "passes" ? "bg-white/20 text-white" : "bg-white text-slate-700 font-bold border border-slate-200"
               }`}>
                 {registrations.length}
               </span>
@@ -1618,10 +1683,10 @@ export default function StudentDashboardPage() {
             <button
               type="button"
               onClick={() => setActiveDashboardTab("certificates")}
-              className={`px-4 py-2.5 rounded-xl font-heading font-bold text-xs uppercase tracking-wider transition-all flex items-center gap-2 cursor-pointer whitespace-nowrap ${
+              className={`min-h-[44px] sm:min-h-[40px] px-4 py-2 rounded-xl font-heading font-bold text-xs uppercase tracking-wider transition-all flex items-center gap-2 cursor-pointer whitespace-nowrap ${
                 activeDashboardTab === "certificates"
                   ? "bg-[#17458F] text-white shadow-sm"
-                  : "bg-white text-slate-600 hover:bg-slate-100 border border-slate-200"
+                  : "bg-slate-50 text-slate-600 hover:bg-slate-100"
               }`}
             >
               <Award className="w-4 h-4 text-amber-500" />
@@ -1642,30 +1707,30 @@ export default function StudentDashboardPage() {
             <button
               type="button"
               onClick={() => setActiveDashboardTab("hub")}
-              className={`px-4 py-2.5 rounded-xl font-heading font-bold text-xs uppercase tracking-wider transition-all flex items-center gap-2 cursor-pointer whitespace-nowrap ${
+              className={`min-h-[44px] sm:min-h-[40px] px-4 py-2 rounded-xl font-heading font-bold text-xs uppercase tracking-wider transition-all flex items-center gap-2 cursor-pointer whitespace-nowrap ${
                 activeDashboardTab === "hub"
                   ? "bg-[#17458F] text-white shadow-sm"
-                  : "bg-white text-slate-600 hover:bg-slate-100 border border-slate-200"
+                  : "bg-slate-50 text-slate-600 hover:bg-slate-100"
               }`}
             >
               <FileText className="w-4 h-4" />
               <span className="hidden sm:inline">Hub Activity</span>
               <span className="sm:hidden">Hub</span>
               <span className={`text-[10px] px-1.5 py-0.2 rounded-full ${
-                activeDashboardTab === "hub" ? "bg-white/20 text-white" : "bg-slate-100 text-slate-700 font-bold"
+                activeDashboardTab === "hub" ? "bg-white/20 text-white" : "bg-white text-slate-700 font-bold border border-slate-200"
               }`}>
                 {hubResponses.length}
               </span>
             </button>
 
-            {/* Tab 4: Mobile-only Accreditation Card Tab */}
+            {/* Tab 5: Mobile/Tablet-only Accreditation Card Tab */}
             <button
               type="button"
               onClick={() => setActiveDashboardTab("accreditation")}
-              className={`lg:hidden px-4 py-2.5 rounded-xl font-heading font-bold text-xs uppercase tracking-wider transition-all flex items-center gap-2 cursor-pointer whitespace-nowrap ${
+              className={`lg:hidden min-h-[44px] sm:min-h-[40px] px-4 py-2 rounded-xl font-heading font-bold text-xs uppercase tracking-wider transition-all flex items-center gap-2 cursor-pointer whitespace-nowrap ${
                 activeDashboardTab === "accreditation"
                   ? "bg-[#17458F] text-white shadow-sm"
-                  : "bg-white text-slate-600 hover:bg-slate-100 border border-slate-200"
+                  : "bg-slate-50 text-slate-600 hover:bg-slate-100"
               }`}
             >
               <ShieldCheck className="w-4 h-4" />
@@ -1674,13 +1739,13 @@ export default function StudentDashboardPage() {
             </button>
           </div>
 
-          <div className="text-xs font-semibold text-slate-400 hidden sm:block">
+          <div className="text-xs font-semibold text-slate-400 hidden md:block pr-2">
             {activeDashboardTab === "src_portal" 
               ? "Verified Council Session" 
-              : `Total Active Records: ${registrations.length + hubResponses.length}`}
+              : `${registrations.length + hubResponses.length} Active Records`}
           </div>
           </div>
-          <div className="pointer-events-none absolute right-0 top-0 bottom-4 w-8 bg-gradient-to-l from-[#F8FAFC] via-[#F8FAFC]/80 to-transparent sm:hidden" />
+          <div className="pointer-events-none absolute right-0 top-0 bottom-0 w-8 bg-gradient-to-l from-white via-white/80 to-transparent rounded-r-2xl sm:hidden" />
         </div>
 
         {/* ------------------------------------------------------------- */}
@@ -2743,13 +2808,13 @@ export default function StudentDashboardPage() {
             {/* Left 8 Cols: Passes List & Filters */}
             <div className="lg:col-span-8 space-y-5">
               
-              {/* Filter sub-tabs */}
-              <div className="flex flex-wrap items-center justify-between gap-3 p-3 rounded-2xl bg-white border border-slate-200/80 shadow-xs">
+              {/* Filter sub-tabs (44px+ touch targets, scrollable on mobile) */}
+              <div className="flex items-center justify-between gap-3 p-2 sm:p-3 rounded-2xl bg-white border border-slate-200/80 shadow-xs overflow-x-auto no-scrollbar">
                 <div className="flex items-center gap-1.5 text-xs">
                   <button
                     type="button"
                     onClick={() => setPassFilter("ALL")}
-                    className={`px-3 py-1.5 rounded-xl font-bold uppercase tracking-wider transition-all cursor-pointer ${
+                    className={`min-h-[44px] sm:min-h-[36px] px-3.5 py-2 sm:py-1.5 rounded-xl font-bold uppercase tracking-wider transition-all cursor-pointer whitespace-nowrap ${
                       passFilter === "ALL"
                         ? "bg-[#17458F] text-white"
                         : "bg-slate-100 text-slate-600 hover:bg-slate-200"
@@ -2761,7 +2826,7 @@ export default function StudentDashboardPage() {
                   <button
                     type="button"
                     onClick={() => setPassFilter("UPCOMING")}
-                    className={`px-3 py-1.5 rounded-xl font-bold uppercase tracking-wider transition-all cursor-pointer ${
+                    className={`min-h-[44px] sm:min-h-[36px] px-3.5 py-2 sm:py-1.5 rounded-xl font-bold uppercase tracking-wider transition-all cursor-pointer whitespace-nowrap ${
                       passFilter === "UPCOMING"
                         ? "bg-[#17458F] text-white"
                         : "bg-slate-100 text-slate-600 hover:bg-slate-200"
@@ -2773,7 +2838,7 @@ export default function StudentDashboardPage() {
                   <button
                     type="button"
                     onClick={() => setPassFilter("CHECKED_IN")}
-                    className={`px-3 py-1.5 rounded-xl font-bold uppercase tracking-wider transition-all cursor-pointer ${
+                    className={`min-h-[44px] sm:min-h-[36px] px-3.5 py-2 sm:py-1.5 rounded-xl font-bold uppercase tracking-wider transition-all cursor-pointer whitespace-nowrap ${
                       passFilter === "CHECKED_IN"
                         ? "bg-[#17458F] text-white"
                         : "bg-slate-100 text-slate-600 hover:bg-slate-200"
@@ -2784,12 +2849,9 @@ export default function StudentDashboardPage() {
                 </div>
               </div>
 
-              {/* Passes Cards List */}
+              {/* Passes Cards List (Independent Non-Blocking Skeleton) */}
               {isInitialLoading ? (
-                <div className="p-12 text-center rounded-3xl bg-white border border-slate-200 shadow-xs space-y-3">
-                  <RefreshCw className="w-8 h-8 text-[#E78023] animate-spin mx-auto" />
-                  <p className="font-heading font-bold text-sm text-slate-700">Loading your verified passes...</p>
-                </div>
+                <SectionCardSkeleton variant="row" count={3} />
               ) : filteredPasses.length === 0 ? (
                 <div className="p-12 text-center rounded-3xl bg-white border border-dashed border-slate-200 shadow-xs space-y-4">
                   <div className="w-14 h-14 rounded-3xl bg-orange-50 text-[#E78023] flex items-center justify-center mx-auto shadow-inner">
@@ -3298,21 +3360,9 @@ export default function StudentDashboardPage() {
               </div>
             </div>
 
-            {/* Loading / Empty State / Grid */}
+            {/* Independent Non-Blocking Loading / Empty State / Grid */}
             {isCertificatesLoading && certificates.length === 0 ? (
-              <div className="bg-white rounded-3xl border border-slate-200 p-8 sm:p-12 text-center max-w-lg mx-auto shadow-xs space-y-4">
-                <div className="h-16 w-16 rounded-2xl bg-amber-50 border border-amber-200 text-amber-500 flex items-center justify-center mx-auto shadow-xs">
-                  <Loader2 className="w-8 h-8 animate-spin" />
-                </div>
-                <div className="space-y-1.5">
-                  <h4 className="font-heading font-extrabold text-base sm:text-lg text-slate-900">
-                    Syncing Your Certificates...
-                  </h4>
-                  <p className="text-xs text-slate-500 leading-relaxed max-w-sm mx-auto">
-                    Checking your verified event credentials and team participation records. You can continue using the rest of your dashboard while this completes.
-                  </p>
-                </div>
-              </div>
+              <SectionCardSkeleton variant="card" count={3} />
             ) : certificates.length === 0 ? (
               <div className="bg-white rounded-3xl border border-slate-200 p-8 sm:p-12 text-center max-w-lg mx-auto shadow-xs space-y-4">
                 <div className="h-16 w-16 rounded-2xl bg-amber-50 border border-amber-200 text-amber-500 flex items-center justify-center mx-auto shadow-xs">
@@ -3747,6 +3797,72 @@ export default function StudentDashboardPage() {
           </div>
         </div>
       )}
+
+      {/* MOBILE & TABLET BOTTOM QUICK-SWITCH BAR */}
+      <nav
+        aria-label="Dashboard quick navigation"
+        className="lg:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200/90 px-2 pt-1.5 pb-[calc(0.45rem+env(safe-area-inset-bottom))] shadow-[0_-4px_20px_rgba(15,23,42,0.06)]"
+      >
+        <div className="max-w-xl mx-auto flex items-center justify-around gap-1">
+          {isVerifiedSrcMember && (
+            <button
+              type="button"
+              onClick={() => setActiveDashboardTab("src_portal")}
+              className={cn(
+                "flex-1 min-h-[48px] flex flex-col items-center justify-center gap-0.5 rounded-xl text-[10px] font-bold transition-colors cursor-pointer",
+                activeDashboardTab === "src_portal" ? "text-amber-600 bg-amber-50" : "text-slate-500 hover:text-slate-800"
+              )}
+            >
+              <Award className="w-4 h-4" />
+              <span>SRC</span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => setActiveDashboardTab("passes")}
+            className={cn(
+              "flex-1 min-h-[48px] flex flex-col items-center justify-center gap-0.5 rounded-xl text-[10px] font-bold transition-colors cursor-pointer",
+              activeDashboardTab === "passes" ? "text-[#17458F] bg-blue-50" : "text-slate-500 hover:text-slate-800"
+            )}
+          >
+            <Ticket className="w-4 h-4" />
+            <span>Passes</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveDashboardTab("certificates")}
+            className={cn(
+              "flex-1 min-h-[48px] flex flex-col items-center justify-center gap-0.5 rounded-xl text-[10px] font-bold transition-colors cursor-pointer",
+              activeDashboardTab === "certificates" ? "text-[#17458F] bg-blue-50" : "text-slate-500 hover:text-slate-800"
+            )}
+          >
+            <Award className="w-4 h-4" />
+            <span>Certs</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveDashboardTab("hub")}
+            className={cn(
+              "flex-1 min-h-[48px] flex flex-col items-center justify-center gap-0.5 rounded-xl text-[10px] font-bold transition-colors cursor-pointer",
+              activeDashboardTab === "hub" ? "text-[#17458F] bg-blue-50" : "text-slate-500 hover:text-slate-800"
+            )}
+          >
+            <FileText className="w-4 h-4" />
+            <span>Hub</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveDashboardTab("accreditation")}
+            className={cn(
+              "flex-1 min-h-[48px] flex flex-col items-center justify-center gap-0.5 rounded-xl text-[10px] font-bold transition-colors cursor-pointer",
+              activeDashboardTab === "accreditation" ? "text-[#17458F] bg-blue-50" : "text-slate-500 hover:text-slate-800"
+            )}
+          >
+            <ShieldCheck className="w-4 h-4" />
+            <span>Badge</span>
+          </button>
+        </div>
+      </nav>
 
     </div>
   );

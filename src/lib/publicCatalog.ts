@@ -1,7 +1,7 @@
 import { safeStorageSet } from "@/lib/safeStorage";
 import { markSessionSynced } from "@/lib/dataSyncEngine";
 
-export type PublicCatalogScope = "home" | "events" | "clubs" | "team" | "all";
+export type PublicCatalogScope = "home" | "events" | "clubs" | "team" | "gallery" | "founding" | "all";
 
 export interface PublicCatalogPayload {
   hero?: any;
@@ -12,6 +12,8 @@ export interface PublicCatalogPayload {
   hosting?: any[];
   spokespersons?: any[];
   pillars?: any[];
+  gallery?: any[];
+  founding?: any[];
 }
 
 const clientInFlight = new Map<string, Promise<PublicCatalogPayload>>();
@@ -82,6 +84,22 @@ function persistCatalogToLocalStorage(data: PublicCatalogPayload) {
       safeStorageSet("src_pillars_of_strength", data.pillars);
       markSessionSynced("pillars_of_strength");
       window.dispatchEvent(new CustomEvent("src_pillars_updated", { detail: data.pillars }));
+    } catch {}
+  }
+
+  if (Array.isArray(data.gallery)) {
+    try {
+      safeStorageSet("src_gallery_photos", data.gallery);
+      markSessionSynced("gallery_photos");
+      window.dispatchEvent(new CustomEvent("src_gallery_updated", { detail: data.gallery }));
+    } catch {}
+  }
+
+  if (Array.isArray(data.founding)) {
+    try {
+      safeStorageSet("src_founding_members", data.founding);
+      markSessionSynced("founding_members");
+      window.dispatchEvent(new CustomEvent("src_founding_members_updated", { detail: data.founding }));
     } catch {}
   }
 }

@@ -27,10 +27,9 @@ import { useAuth } from "@/context/AuthContext";
 import { Badge } from "@/components/ui/Badge";
 import { MetricValueLoader } from "@/components/ui/LoadingPrimitives";
 import { EventItem } from "@/types";
+import { fetchPublicCatalog } from "@/lib/publicCatalog";
 import { 
   getStoredEvents, 
-  syncEventsFromFirestore, 
-  subscribeToEvents,
   hasEventGateCheckInAccess,
   getGateCheckInAccessStatus 
 } from "@/lib/eventsStore";
@@ -53,12 +52,18 @@ export default function GateScannerHubPage() {
   useEffect(() => {
     let isCurrent = true;
     setEvents(getStoredEvents());
-    const unsub = subscribeToEvents((remote) => {
-      if (remote && isCurrent) setEvents(remote);
-    });
+    fetchPublicCatalog("events")
+      .then((cat) => {
+        if (isCurrent && Array.isArray(cat.events)) setEvents(cat.events);
+      })
+      .catch(() => {});
+    const onUpdated = () => {
+      if (isCurrent) setEvents(getStoredEvents());
+    };
+    window.addEventListener("src_events_updated", onUpdated);
     return () => {
       isCurrent = false;
-      unsub();
+      window.removeEventListener("src_events_updated", onUpdated);
     };
   }, []);
 
@@ -289,11 +294,12 @@ export default function GateScannerHubPage() {
               value={passInput}
               onChange={(e) => setPassInput(e.target.value)}
               placeholder="Paste Pass ID, Certificate Number, or Scan URL..."
-              className="w-full pl-4 pr-12 py-3.5 rounded-2xl bg-slate-50 border border-slate-200 text-sm font-mono text-slate-900 placeholder-slate-400 focus:outline-none focus:border-[#E78023] focus:bg-white transition-all"
+              className="w-full pl-4 pr-14 py-3.5 rounded-2xl bg-slate-50 border border-slate-200 text-base sm:text-sm font-mono text-slate-900 placeholder-slate-400 focus:outline-none focus:border-[#E78023] focus:bg-white transition-all"
             />
             <button
               type="submit"
-              className="absolute right-2 top-1/2 -translate-y-1/2 p-2 rounded-xl bg-[#E78023] hover:bg-[#D26E17] text-white transition-colors cursor-pointer shadow-xs"
+              aria-label="Verify pass"
+              className="absolute right-1.5 top-1/2 -translate-y-1/2 min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 sm:p-2 flex items-center justify-center rounded-xl bg-[#E78023] hover:bg-[#D26E17] text-white transition-colors cursor-pointer shadow-xs"
             >
               <ArrowRight className="w-4 h-4" />
             </button>

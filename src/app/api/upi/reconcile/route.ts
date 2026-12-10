@@ -11,6 +11,7 @@ import {
   runTransaction,
   updateDoc,
   where,
+  writeBatch,
 } from "@/lib/firebase/serverDb";
 import {
   findAutoApprovableMatch,
@@ -54,16 +55,22 @@ async function syncWebhookLogsForMatch(
     const logsSnap = await getDocs(
       query(collection(db, "upi_webhook_logs"), where("extractedUtr", "==", utr), limit(10))
     );
+    const batch = writeBatch(db);
+    let batchCount = 0;
     for (const logDoc of logsSnap.docs) {
       const logData = logDoc.data();
       if (logData?.status === "MERGED") continue;
-      await updateDoc(logDoc.ref, {
+      (batch as any).update(logDoc.ref, {
         status: "MATCHED",
         matchedRegistrationId: regId,
         matchedOrderId: orderId,
         matchedStudentName: studentName,
         matchedEventName: eventName,
-      }).catch(() => {});
+      });
+      batchCount++;
+    }
+    if (batchCount > 0) {
+      await batch.commit().catch(() => {});
     }
   } catch (err) {
     console.warn("Notice: upi_webhook_logs sync warning during reconcile:", err);

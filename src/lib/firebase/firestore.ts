@@ -13,7 +13,8 @@ import {
   Timestamp,
   updateDoc,
   serverTimestamp,
-  deleteField
+  deleteField,
+  writeBatch
 } from "firebase/firestore";
 import { db, auth } from "./config";
 import { trackFirestoreOp } from "./devMetrics";
@@ -1337,15 +1338,15 @@ export async function getStudentRegistrationsFromFirestore(
     const promises: Promise<any>[] = [];
 
     if (cleanEmail) {
-      promises.push(getDocs(query(colRef, where("email", "==", cleanEmail))));
-      promises.push(getDocs(query(colRef, where("allMemberEmails", "array-contains", cleanEmail))));
+      promises.push(getDocs(query(colRef, where("email", "==", cleanEmail), limit(50))));
+      promises.push(getDocs(query(colRef, where("allMemberEmails", "array-contains", cleanEmail), limit(50))));
     }
     if (cleanBt && cleanBt !== "STUDENT" && cleanBt !== "BT ID PENDING") {
-      promises.push(getDocs(query(colRef, where("btId", "==", cleanBt))));
-      promises.push(getDocs(query(colRef, where("allMemberBtIds", "array-contains", cleanBt))));
+      promises.push(getDocs(query(colRef, where("btId", "==", cleanBt), limit(50))));
+      promises.push(getDocs(query(colRef, where("allMemberBtIds", "array-contains", cleanBt), limit(50))));
     }
     if (cleanUid) {
-      promises.push(getDocs(query(colRef, where("userId", "==", cleanUid))));
+      promises.push(getDocs(query(colRef, where("userId", "==", cleanUid), limit(50))));
     }
 
     const results = await Promise.allSettled(promises);
@@ -1815,26 +1816,38 @@ export async function deleteRegistrationsForEvent(
 ): Promise<number> {
   let deletedCount = 0;
 
-  // 1. Query and delete from Firestore (primary registrations + legacy student_registrations mirror)
+  // 1. Query (scoped) and batch-delete from Firestore (primary registrations + legacy student_registrations mirror)
   if (db && process.env.NEXT_PUBLIC_FIREBASE_API_KEY) {
     for (const collectionName of [REGISTRATIONS_COLLECTION, "student_registrations"]) {
       try {
         const colRef = collection(db, collectionName);
-        const snapshot = await getDocs(colRef);
+        const queries: Promise<any>[] = [];
+        if (eventId) queries.push(getDocs(query(colRef, where("eventId", "==", eventId))));
+        if (eventSlug) {
+          queries.push(getDocs(query(colRef, where("eventSlug", "==", eventSlug))));
+          queries.push(getDocs(query(colRef, where("eventId", "==", eventSlug))));
+        }
+        if (eventName) {
+          queries.push(getDocs(query(colRef, where("eventTitle", "==", eventName))));
+        }
 
-        for (const d of snapshot.docs) {
-          const data = d.data();
-          const matchesEvent =
-            (data.eventId && (data.eventId === eventId || (eventSlug && data.eventId === eventSlug))) ||
-            (data.eventSlug && eventSlug && data.eventSlug.toLowerCase().trim() === eventSlug.toLowerCase().trim()) ||
-            (data.eventTitle && eventName && data.eventTitle.toLowerCase().trim() === eventName.toLowerCase().trim()) ||
-            (data.eventName && eventName && data.eventName.toLowerCase().trim() === eventName.toLowerCase().trim());
+        const results = await Promise.allSettled(queries);
+        const docMap = new Map<string, any>();
+        results.forEach((res) => {
+          if (res.status === "fulfilled" && res.value?.docs) {
+            res.value.docs.forEach((d: any) => docMap.set(d.id, d));
+          }
+        });
 
-          if (matchesEvent) {
-            await deleteDoc(doc(db, collectionName, d.id));
-            if (collectionName === REGISTRATIONS_COLLECTION) {
-              deletedCount++;
-            }
+        const docsToDelete = Array.from(docMap.values());
+        for (let i = 0; i < docsToDelete.length; i += 400) {
+          const batch = writeBatch(db);
+          const chunk = docsToDelete.slice(i, i + 400);
+          chunk.forEach((d) => batch.delete(doc(db!, collectionName, d.id)));
+          await batch.commit();
+          trackFirestoreOp("delete", `batch:${collectionName}`);
+          if (collectionName === REGISTRATIONS_COLLECTION) {
+            deletedCount += chunk.length;
           }
         }
       } catch (error) {
@@ -1877,27 +1890,32 @@ export async function deleteActiveCheckoutSessionsForEvent(
   try {
     if (db && process.env.NEXT_PUBLIC_FIREBASE_API_KEY) {
       const colRef = collection(db, "active_checkout_sessions");
-      const snapshot = await getDocs(colRef);
-      const cleanId = (eventId || "").trim().toLowerCase();
-      const cleanSlug = (eventSlug || "").trim().toLowerCase();
-      const cleanName = (eventName || "").trim().toLowerCase();
+      const queries: Promise<any>[] = [];
+      if (eventId) queries.push(getDocs(query(colRef, where("eventId", "==", eventId))));
+      if (eventSlug) {
+        queries.push(getDocs(query(colRef, where("eventSlug", "==", eventSlug))));
+        queries.push(getDocs(query(colRef, where("eventId", "==", eventSlug))));
+      }
+      if (eventName) {
+        queries.push(getDocs(query(colRef, where("eventTitle", "==", eventName))));
+      }
 
-      for (const d of snapshot.docs) {
-        const data = d.data();
-        const dEventId = (data.eventId || "").trim().toLowerCase();
-        const dEventSlug = (data.eventSlug || "").trim().toLowerCase();
-        const dTitle = (data.eventTitle || "").trim().toLowerCase();
-        const dDocId = d.id.toLowerCase();
-
-        const matchesEvent =
-          (cleanId && (dEventId === cleanId || dEventSlug === cleanId || dDocId.includes(cleanId))) ||
-          (cleanSlug && (dEventId === cleanSlug || dEventSlug === cleanSlug || dDocId.includes(cleanSlug))) ||
-          (cleanName && (dTitle === cleanName || dTitle.includes(cleanName)));
-
-        if (matchesEvent) {
-          await deleteDoc(doc(db, "active_checkout_sessions", d.id));
-          deletedCount++;
+      const results = await Promise.allSettled(queries);
+      const docMap = new Map<string, any>();
+      results.forEach((res) => {
+        if (res.status === "fulfilled" && res.value?.docs) {
+          res.value.docs.forEach((d: any) => docMap.set(d.id, d));
         }
+      });
+
+      const docsToDelete = Array.from(docMap.values());
+      for (let i = 0; i < docsToDelete.length; i += 400) {
+        const batch = writeBatch(db);
+        const chunk = docsToDelete.slice(i, i + 400);
+        chunk.forEach((d) => batch.delete(doc(db!, "active_checkout_sessions", d.id)));
+        await batch.commit();
+        trackFirestoreOp("delete", "batch:active_checkout_sessions");
+        deletedCount += chunk.length;
       }
     }
   } catch (error) {
@@ -1923,30 +1941,49 @@ export async function cancelEventRegistrations(
     : "Event cancelled by SRC Council administration.";
   const nowIso = new Date().toISOString();
 
-  // 1. Update in Firestore
+  // 1. Update in Firestore (scoped + batched)
   try {
     if (db && process.env.NEXT_PUBLIC_FIREBASE_API_KEY) {
       const colRef = collection(db, REGISTRATIONS_COLLECTION);
-      const snapshot = await getDocs(colRef);
+      const queries: Promise<any>[] = [];
+      if (eventId) queries.push(getDocs(query(colRef, where("eventId", "==", eventId))));
+      if (eventSlug) {
+        queries.push(getDocs(query(colRef, where("eventSlug", "==", eventSlug))));
+        queries.push(getDocs(query(colRef, where("eventId", "==", eventSlug))));
+      }
+      if (eventName) {
+        queries.push(getDocs(query(colRef, where("eventTitle", "==", eventName))));
+      }
 
-      for (const d of snapshot.docs) {
+      const results = await Promise.allSettled(queries);
+      const docMap = new Map<string, any>();
+      results.forEach((res) => {
+        if (res.status === "fulfilled" && res.value?.docs) {
+          res.value.docs.forEach((d: any) => docMap.set(d.id, d));
+        }
+      });
+
+      const toCancel = Array.from(docMap.values()).filter((d) => {
         const data = d.data();
-        const matchesEvent =
-          (data.eventId && (data.eventId === eventId || (eventSlug && data.eventId === eventSlug))) ||
-          (data.eventSlug && eventSlug && data.eventSlug.toLowerCase().trim() === eventSlug.toLowerCase().trim()) ||
-          (data.eventTitle && eventName && data.eventTitle.toLowerCase().trim() === eventName.toLowerCase().trim()) ||
-          (data.eventName && eventName && data.eventName.toLowerCase().trim() === eventName.toLowerCase().trim());
+        if (data.status === "CANCELLED") return false;
+        if (options?.excludePaid && data.paymentStatus === "PAID") return false;
+        return true;
+      });
 
-        if (matchesEvent && data.status !== "CANCELLED") {
-          if (options?.excludePaid && data.paymentStatus === "PAID") continue;
-          await updateDoc(doc(db, REGISTRATIONS_COLLECTION, d.id), {
+      for (let i = 0; i < toCancel.length; i += 400) {
+        const batch = writeBatch(db);
+        const chunk = toCancel.slice(i, i + 400);
+        chunk.forEach((d) => {
+          batch.update(doc(db!, REGISTRATIONS_COLLECTION, d.id), {
             status: "CANCELLED",
             cancellationReason: reasonText,
             cancelledAt: serverTimestamp(),
             cancelledBy: "SRC Council Administration",
           });
-          cancelledCount++;
-        }
+        });
+        await batch.commit();
+        trackFirestoreOp("write", "batch:cancelEventRegistrations");
+        cancelledCount += chunk.length;
       }
     }
   } catch (error) {
@@ -2001,31 +2038,47 @@ export async function restoreEventRegistrations(
   try {
     if (db && process.env.NEXT_PUBLIC_FIREBASE_API_KEY) {
       const colRef = collection(db, REGISTRATIONS_COLLECTION);
-      const snapshot = await getDocs(colRef);
+      const queries: Promise<any>[] = [];
+      if (eventId) queries.push(getDocs(query(colRef, where("eventId", "==", eventId), where("status", "==", "CANCELLED"))));
+      if (eventSlug) {
+        queries.push(getDocs(query(colRef, where("eventSlug", "==", eventSlug), where("status", "==", "CANCELLED"))));
+      }
+      if (eventName) {
+        queries.push(getDocs(query(colRef, where("eventTitle", "==", eventName), where("status", "==", "CANCELLED"))));
+      }
 
-      for (const d of snapshot.docs) {
+      const results = await Promise.allSettled(queries);
+      const docMap = new Map<string, any>();
+      results.forEach((res) => {
+        if (res.status === "fulfilled" && res.value?.docs) {
+          res.value.docs.forEach((d: any) => docMap.set(d.id, d));
+        }
+      });
+
+      const toRestore = Array.from(docMap.values()).filter((d) => {
         const data = d.data();
-        const matchesEvent =
-          (data.eventId && (data.eventId === eventId || (eventSlug && data.eventId === eventSlug))) ||
-          (data.eventSlug && eventSlug && data.eventSlug.toLowerCase().trim() === eventSlug.toLowerCase().trim()) ||
-          (data.eventTitle && eventName && data.eventTitle.toLowerCase().trim() === eventName.toLowerCase().trim()) ||
-          (data.eventName && eventName && data.eventName.toLowerCase().trim() === eventName.toLowerCase().trim());
-
-        if (
-          matchesEvent &&
+        return (
           data.status === "CANCELLED" &&
           data.cancelledBy === "SRC Council Administration" &&
           !data.refundStatus &&
           data.paymentStatus !== "REFUNDED"
-        ) {
-          await updateDoc(doc(db, REGISTRATIONS_COLLECTION, d.id), {
+        );
+      });
+
+      for (let i = 0; i < toRestore.length; i += 400) {
+        const batch = writeBatch(db);
+        const chunk = toRestore.slice(i, i + 400);
+        chunk.forEach((d) => {
+          batch.update(doc(db!, REGISTRATIONS_COLLECTION, d.id), {
             status: "CONFIRMED",
             cancellationReason: deleteField(),
             cancelledAt: deleteField(),
             cancelledBy: deleteField(),
           });
-          restoredCount++;
-        }
+        });
+        await batch.commit();
+        trackFirestoreOp("write", "batch:restoreEventRegistrations");
+        restoredCount += chunk.length;
       }
     }
   } catch (error) {
@@ -2250,6 +2303,8 @@ export async function saveSiteContentToFirestore<T>(docId: string, data: T): Pro
           docId === "hosting_committee" ||
           docId === "spokespersons" ||
           docId === "pillars_of_strength" ||
+          docId === "gallery_photos" ||
+          docId === "founding_members" ||
           docId.startsWith("club_leaders_"))
       ) {
         fetch("/api/public/catalog", { method: "POST" }).catch(() => {});
@@ -2520,7 +2575,10 @@ export async function submitContactFormToFirestore(submission: {
 
 export async function getContactSubmissionsFromFirestore(): Promise<ContactSubmissionRecord[]> {
   if (!db || !process.env.NEXT_PUBLIC_FIREBASE_API_KEY) return [];
-  const snap = await getDocs(collection(db, CONTACT_SUBMISSIONS_COLLECTION));
+  trackFirestoreOp("read", "contact_submissions:list");
+  const snap = await getDocs(
+    query(collection(db, CONTACT_SUBMISSIONS_COLLECTION), orderBy("createdAt", "desc"), limit(200))
+  );
   const items = snap.docs.map((d) => mapContactSubmissionDoc(d.id, d.data() as Record<string, any>));
   return sortContactSubmissionsDesc(items);
 }
@@ -2532,7 +2590,11 @@ export function subscribeToContactSubmissionsFromFirestore(
   if (!db || !process.env.NEXT_PUBLIC_FIREBASE_API_KEY) {
     return () => {};
   }
-  const colRef = collection(db, CONTACT_SUBMISSIONS_COLLECTION);
+  const colQuery = query(
+    collection(db, CONTACT_SUBMISSIONS_COLLECTION),
+    orderBy("createdAt", "desc"),
+    limit(200)
+  );
   let isDisposed = false;
   let activeUnsub: (() => void) | null = null;
   let retryTimer: ReturnType<typeof setTimeout> | null = null;
@@ -2545,10 +2607,12 @@ export function subscribeToContactSubmissionsFromFirestore(
       clearTimeout(retryTimer);
       retryTimer = null;
     }
+    trackFirestoreOp("listener_attach", "contact_submissions");
     activeUnsub = onSnapshot(
-      colRef,
+      colQuery,
       (snap) => {
         retryAttempt = 0;
+        trackFirestoreOp("listener_emit", "contact_submissions", snap.docs.length);
         const items = snap.docs.map((d) => mapContactSubmissionDoc(d.id, d.data() as Record<string, any>));
         callback(sortContactSubmissionsDesc(items));
       },
@@ -2745,20 +2809,30 @@ export async function deleteEventPermanentlyFromFirestore(
         } catch {}
       }
 
-      // Also query /events to catch any doc where id or slug matches
+      // Scoped queries on /events to catch any doc where id or slug matches
       try {
         const eventsCol = collection(db, EVENTS_COLLECTION);
-        const snap = await getDocs(eventsCol);
-        for (const d of snap.docs) {
-          const data = d.data();
-          const dId = (data.id || d.id || "").trim();
-          const dSlug = (data.slug || "").trim();
-          if (
-            (cleanId && (dId === cleanId || dSlug === cleanId)) ||
-            (cleanSlug && (dId === cleanSlug || dSlug === cleanSlug))
-          ) {
-            await deleteDoc(doc(db, EVENTS_COLLECTION, d.id));
+        const eventQueries: Promise<any>[] = [];
+        if (cleanId) {
+          eventQueries.push(getDocs(query(eventsCol, where("id", "==", cleanId), limit(5))));
+          eventQueries.push(getDocs(query(eventsCol, where("slug", "==", cleanId), limit(5))));
+        }
+        if (cleanSlug) {
+          eventQueries.push(getDocs(query(eventsCol, where("id", "==", cleanSlug), limit(5))));
+          eventQueries.push(getDocs(query(eventsCol, where("slug", "==", cleanSlug), limit(5))));
+        }
+        const results = await Promise.allSettled(eventQueries);
+        const toDelete = new Map<string, any>();
+        results.forEach((res) => {
+          if (res.status === "fulfilled" && res.value?.docs) {
+            res.value.docs.forEach((d: any) => toDelete.set(d.id, d));
           }
+        });
+        if (toDelete.size > 0) {
+          const batch = writeBatch(db);
+          toDelete.forEach((_, docId) => batch.delete(doc(db!, EVENTS_COLLECTION, docId)));
+          await batch.commit();
+          trackFirestoreOp("delete", "batch:events");
         }
       } catch (err) {
         console.warn("Notice querying /events for deletion:", err);
@@ -2855,6 +2929,19 @@ export async function getAllEventsFromFirestore(): Promise<EventItem[]> {
   return [];
 }
 
+let tombstonesCache: { data: Record<string, any> | undefined; expiresAt: number } | null = null;
+async function getCachedTombstonesData(): Promise<Record<string, any> | undefined> {
+  if (tombstonesCache && tombstonesCache.expiresAt > Date.now()) {
+    return tombstonesCache.data;
+  }
+  if (!db) return undefined;
+  trackFirestoreOp("read", "site_content:deleted_events_tombstones");
+  const tombstones = await getDoc(doc(db, SITE_CONTENT_COLLECTION, "deleted_events_tombstones"));
+  const data = tombstones.exists() ? tombstones.data() : undefined;
+  tombstonesCache = { data, expiresAt: Date.now() + 60_000 };
+  return data;
+}
+
 /**
  * Fetch an individual event document directly from Firestore (1 Event = 1 Document)
  */
@@ -2866,11 +2953,11 @@ export async function getEventFromFirestore(eventIdOrSlug: string): Promise<Even
       // Check the authoritative /events/{docId} document.
       try {
         const docRef = doc(db, EVENTS_COLLECTION, docId);
+        trackFirestoreOp("read", `events:${docId}`);
         const snap = await getDoc(docRef);
         if (snap.exists()) {
           const data = snap.data();
-          const tombstones = await getDoc(doc(db, SITE_CONTENT_COLLECTION, "deleted_events_tombstones"));
-          const tombstoneData = tombstones.exists() ? tombstones.data() : undefined;
+          const tombstoneData = await getCachedTombstonesData();
           const idKey = (data.id || snap.id).toLowerCase().trim();
           const slugKey = (data.slug || "").toLowerCase().trim();
           if (tombstoneData?.[idKey] === true || (slugKey && tombstoneData?.[slugKey] === true)) {
@@ -2883,12 +2970,12 @@ export async function getEventFromFirestore(eventIdOrSlug: string): Promise<Even
       // Lookup by slug in the same authoritative /events collection.
       try {
         const slugQuery = query(collection(db, EVENTS_COLLECTION), where("slug", "==", eventIdOrSlug), limit(1));
+        trackFirestoreOp("read", `events:slug:${eventIdOrSlug}`);
         const slugSnap = await getDocs(slugQuery);
         if (!slugSnap.empty) {
           const firstDoc = slugSnap.docs[0];
           const data = firstDoc.data();
-          const tombstones = await getDoc(doc(db, SITE_CONTENT_COLLECTION, "deleted_events_tombstones"));
-          const tombstoneData = tombstones.exists() ? tombstones.data() : undefined;
+          const tombstoneData = await getCachedTombstonesData();
           const idKey = (data.id || firstDoc.id).toLowerCase().trim();
           const slugKey = (data.slug || "").toLowerCase().trim();
           if (tombstoneData?.[idKey] === true || (slugKey && tombstoneData?.[slugKey] === true)) {
@@ -3163,20 +3250,4 @@ if (typeof window !== "undefined") {
 
   window.addEventListener("online", recoverAllMultiplexers);
   window.addEventListener("src_session_recovered", recoverAllMultiplexers);
-
-  // Extended background sleep recovery (>= 5 min hidden only — avoids brief tab-switch storms)
-  let lastHiddenAt = 0;
-  document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "hidden") {
-      lastHiddenAt = Date.now();
-    } else if (
-      document.visibilityState === "visible" &&
-      lastHiddenAt > 0 &&
-      Date.now() - lastHiddenAt >= 5 * 60 * 1000
-    ) {
-      lastHiddenAt = 0;
-      recoverAllMultiplexers();
-      window.dispatchEvent(new CustomEvent("src_session_recovered"));
-    }
-  });
 }

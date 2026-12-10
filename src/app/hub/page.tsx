@@ -322,7 +322,7 @@ export default function StudentHubPage() {
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Search polls, opportunities, challenges, or applications..."
-                className="w-full pl-11 pr-4 py-2.5 sm:py-3 rounded-2xl bg-white/15 border border-white/20 text-white text-xs sm:text-sm font-medium placeholder:text-slate-300 focus:outline-none focus:bg-white focus:text-slate-900 transition-colors shadow-inner"
+                className="w-full pl-11 pr-4 py-2.5 sm:py-3 rounded-2xl bg-white/15 border border-white/20 text-white text-base sm:text-sm font-medium placeholder:text-slate-300 focus:outline-none focus:bg-white focus:text-slate-900 transition-colors shadow-inner"
               />
             </div>
           </div>
@@ -345,7 +345,7 @@ export default function StudentHubPage() {
                   key={pill.id}
                   onClick={() => setSelectedPillar(pill.id as any)}
                   className={cn(
-                    "shrink-0 inline-flex items-center gap-1.5 px-3 sm:px-4 py-2 rounded-xl text-xs font-bold uppercase tracking-wider transition-all cursor-pointer whitespace-nowrap select-none min-h-[42px] sm:min-h-[38px]",
+                    "shrink-0 inline-flex items-center gap-1.5 px-3 sm:px-4 py-2 rounded-xl text-xs font-bold uppercase tracking-wider transition-all cursor-pointer whitespace-nowrap select-none min-h-[44px] sm:min-h-[38px]",
                     isSelected
                       ? "bg-[#17458F] text-white shadow-xs"
                       : "bg-slate-50 text-slate-600 hover:bg-slate-100 hover:text-slate-900"

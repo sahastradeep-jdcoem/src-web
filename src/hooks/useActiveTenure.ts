@@ -39,16 +39,7 @@ export function useActiveTenure() {
       setIsLoading(false);
     }
 
-    // Sync from Firestore
-    syncTenuresFromFirestore()
-      .then((remote) => {
-        if (remote && Array.isArray(remote) && remote.length > 0) {
-          setTenures(remote);
-        }
-      })
-      .finally(() => setIsLoading(false));
-
-    // Real-time listener
+    // Real-time listener (delivers initial cloud snapshot + live updates; Directive #11)
     const unsubscribe = subscribeToTenures((updated) => {
       if (Array.isArray(updated) && updated.length > 0) {
         setTenures(updated);

@@ -199,25 +199,7 @@ export default function AdminSrcUpdatesPage() {
     }
     setIsLoading(false);
 
-    // 2. Cloud fetch & real-time sync
-    syncSrcDispatchesFromFirestore().then((cloud) => {
-      if (cloud && cloud.length > 0) setDispatches(cloud);
-    });
-
-    syncDispatchResponsesFromFirestore().then((cloudResps) => {
-      if (cloudResps && cloudResps.length > 0) setDispatchResponses(cloudResps);
-    });
-
-    syncTenuresFromFirestore().then((cloudTenures) => {
-      if (Array.isArray(cloudTenures) && cloudTenures.length > 0) {
-        setAvailableTenures(cloudTenures);
-        const live = cloudTenures.find((t) => t.isCurrent) || cloudTenures[0];
-        if (live && !selectedTenureId) {
-          setSelectedTenureId(live.id);
-        }
-      }
-    });
-
+    // 2. Real-time single-listener sync (delivers initial snapshot + live updates)
     const unsubTenures = subscribeToTenures((updatedTenures) => {
       if (Array.isArray(updatedTenures) && updatedTenures.length > 0) {
         setAvailableTenures(updatedTenures);

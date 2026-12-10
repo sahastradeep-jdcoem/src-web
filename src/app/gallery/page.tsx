@@ -8,11 +8,8 @@ import {
   X, 
   Camera 
 } from "lucide-react";
-import { 
-  getStoredGalleryPhotos, 
-  syncGalleryFromFirestore, 
-  subscribeToGallery 
-} from "@/lib/galleryStore";
+import { getStoredGalleryPhotos } from "@/lib/galleryStore";
+import { fetchPublicCatalog } from "@/lib/publicCatalog";
 import { GalleryCardSkeleton } from "@/components/ui/SkeletonCard";
 import { LightboxModal } from "@/components/gallery/LightboxModal";
 import { GalleryPhoto } from "@/types";
@@ -62,21 +59,21 @@ export default function GalleryPage() {
   }, [categories, selectedCategory]);
 
   useEffect(() => {
+    let isCurrent = true;
     const cached = getStoredGalleryPhotos();
     setPhotos(cached);
     if (cached.length > 0) setIsLoading(false);
 
-    syncGalleryFromFirestore().then((res) => {
-      if (res && res.length > 0) setPhotos(res);
-      setIsLoading(false);
-    }).catch(() => {
-      setIsLoading(false);
-    });
-
-    const unsub = subscribeToGallery((p) => {
-      if (p && p.length > 0) setPhotos(p);
-      setIsLoading(false);
-    });
+    fetchPublicCatalog("gallery")
+      .then((cat) => {
+        if (isCurrent && Array.isArray(cat.gallery) && cat.gallery.length > 0) {
+          setPhotos(cat.gallery);
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (isCurrent) setIsLoading(false);
+      });
 
     const handleUpdate = () => {
       const stored = getStoredGalleryPhotos();
@@ -88,7 +85,7 @@ export default function GalleryPage() {
     window.addEventListener("storage", handleUpdate);
 
     return () => {
-      unsub();
+      isCurrent = false;
       window.removeEventListener("src_gallery_updated", handleUpdate);
       window.removeEventListener("storage", handleUpdate);
     };
@@ -156,7 +153,7 @@ export default function GalleryPage() {
                     key={cat}
                     onClick={() => setSelectedCategory(cat)}
                     className={cn(
-                      "px-3.5 py-2 sm:py-1.5 rounded-full text-xs font-semibold whitespace-nowrap transition-all cursor-pointer font-sans shrink-0 min-h-[40px] sm:min-h-[36px]",
+                      "px-3.5 py-2 sm:py-1.5 rounded-full text-xs font-semibold whitespace-nowrap transition-all cursor-pointer font-sans shrink-0 min-h-[44px] sm:min-h-[36px]",
                       isSelected
                         ? "bg-[#0F172A] text-white shadow-xs"
                         : "bg-slate-100 hover:bg-slate-200 text-slate-700"
@@ -180,15 +177,15 @@ export default function GalleryPage() {
                 placeholder="Search collection..."
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                className="w-full h-11 sm:h-9 pl-9 sm:pl-8 pr-9 sm:pr-7 rounded-full bg-slate-100 hover:bg-slate-150 focus:bg-white border border-transparent focus:border-slate-300 text-xs text-slate-800 placeholder:text-slate-400 focus:outline-none transition-all"
+                className="w-full h-11 sm:h-9 pl-9 sm:pl-8 pr-11 sm:pr-8 rounded-full bg-slate-100 hover:bg-slate-150 focus:bg-white border border-transparent focus:border-slate-300 text-base sm:text-xs text-slate-800 placeholder:text-slate-400 focus:outline-none transition-all"
               />
               {searchQuery && (
                 <button
                   onClick={() => setSearchQuery("")}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
+                  className="absolute right-0 top-1/2 -translate-y-1/2 min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 sm:right-2.5 flex items-center justify-center text-slate-400 hover:text-slate-600 cursor-pointer"
                   title="Clear search"
                 >
-                  <X className="w-3 h-3" />
+                  <X className="w-4 h-4 sm:w-3 sm:h-3" />
                 </button>
               )}
             </div>

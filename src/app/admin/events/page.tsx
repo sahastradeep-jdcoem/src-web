@@ -114,25 +114,69 @@ export default function AdminEventsPage() {
   const [notice, setNotice] = useState<string | null>(null);
   const [isDeletingEvent, setIsDeletingEvent] = useState(false);
   const [isSyncing, setIsSyncing] = useState(false);
-  const [isRegsCloudSyncing, setIsRegsCloudSyncing] = useState(() => !hasRegistrationsLiveSnapshot());
+  const [isRegsCloudSyncing, setIsRegsCloudSyncing] = useState(false);
   const [pendingUploads, setPendingUploads] = useState(0);
   const [regCountsByKey, setRegCountsByKey] = useState<Record<string, number>>({});
 
+  const eventsSlugKey = useMemo(
+    () =>
+      eventsList
+        .map((e) => `${e.id || ""}::${e.slug || ""}`)
+        .sort()
+        .join("|"),
+    [eventsList]
+  );
+
   useEffect(() => {
-    if (!isAuthReady || !isFirebaseAuthenticated || !user?.uid) return;
-    if (!hasRegistrationsLiveSnapshot()) setIsRegsCloudSyncing(true);
-    const unsubRegs = subscribeToRegistrationsFromFirestore((regs) => {
-      const counts: Record<string, number> = {};
-      regs.forEach((r) => {
-        if (r.status === "CANCELLED") return;
-        if (r.eventSlug) counts[r.eventSlug] = (counts[r.eventSlug] || 0) + 1;
-        if (r.eventId) counts[r.eventId] = (counts[r.eventId] || 0) + 1;
-      });
-      setRegCountsByKey(counts);
-      setIsRegsCloudSyncing(false);
-    });
-    return () => unsubRegs();
-  }, [isAuthReady, isFirebaseAuthenticated, user?.uid]);
+    if (!isAuthReady || !isFirebaseAuthenticated || !user?.uid || eventsList.length === 0) return;
+    let isCurrent = true;
+    setIsRegsCloudSyncing(true);
+
+    (async () => {
+      try {
+        const { db } = await import("@/lib/firebase/config");
+        const { collection, query, where, getCountFromServer } = await import("firebase/firestore");
+        if (!db || !isCurrent) return;
+        const regsCol = collection(db, "registrations");
+        const counts: Record<string, number> = {};
+
+        // Batch aggregation counts in chunks of 10 using getCountFromServer (1 read per 1K index entries)
+        for (let i = 0; i < eventsList.length; i += 10) {
+          if (!isCurrent) break;
+          const chunk = eventsList.slice(i, i + 10);
+          await Promise.all(
+            chunk.map(async (evt) => {
+              const slug = evt.slug;
+              const id = evt.id;
+              try {
+                if (slug) {
+                  const snap = await getCountFromServer(query(regsCol, where("eventSlug", "==", slug)));
+                  const c = Number(snap.data().count || 0);
+                  counts[slug] = c;
+                  if (id) counts[id] = c;
+                } else if (id) {
+                  const snap = await getCountFromServer(query(regsCol, where("eventId", "==", id)));
+                  counts[id] = Number(snap.data().count || 0);
+                }
+              } catch {}
+            })
+          );
+        }
+
+        if (isCurrent) {
+          setRegCountsByKey(counts);
+        }
+      } catch {
+      } finally {
+        if (isCurrent) setIsRegsCloudSyncing(false);
+      }
+    })();
+
+    return () => {
+      isCurrent = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isAuthReady, isFirebaseAuthenticated, user?.uid, eventsSlugKey]);
 
   const clubsWithCommittee = useMemo(() => withHostingCommitteeClub(clubsList), [clubsList]);
 

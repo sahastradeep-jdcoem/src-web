@@ -4,8 +4,7 @@ import "./globals.css";
 import Navbar from "@/components/layout/Navbar";
 import Footer from "@/components/layout/Footer";
 import { AuthProvider } from "@/context/AuthContext";
-import { AuthModal } from "@/components/auth/AuthModal";
-import { ProfileSetupModal } from "@/components/auth/ProfileSetupModal";
+import { AuthModalsHost } from "@/components/auth/AuthModalsHost";
 import { ToastContainer } from "@/components/ui/Toast";
 import FlaggedBtIdNotification from "@/components/notifications/FlaggedBtIdNotification";
 import SEOStructuredData from "@/components/seo/SEOStructuredData";
@@ -89,8 +88,7 @@ export default function RootLayout({
               {children}
             </main>
             <Footer />
-            <AuthModal />
-            <ProfileSetupModal />
+            <AuthModalsHost />
             <FlaggedBtIdNotification />
             <ToastContainer />
           </SocialShareProvider>

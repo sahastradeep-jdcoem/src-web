@@ -4,7 +4,7 @@ export const dynamic = "force-dynamic";
 import { NextRequest, NextResponse } from "next/server";
 import { db, collection, doc, getDoc, getDocs } from "@/lib/firebase/serverDb";
 
-type CatalogScope = "home" | "events" | "clubs" | "team" | "all";
+type CatalogScope = "home" | "events" | "clubs" | "team" | "gallery" | "founding" | "all";
 
 interface CacheEntry {
   data: Record<string, any>;
@@ -161,6 +161,18 @@ async function buildScopePayload(scope: CatalogScope): Promise<Record<string, an
     return out;
   }
 
+  if (scope === "gallery") {
+    const gallery = await readSiteContentDoc<any[]>("gallery_photos");
+    if (Array.isArray(gallery)) out.gallery = gallery;
+    return out;
+  }
+
+  if (scope === "founding") {
+    const founding = await readSiteContentDoc<any[]>("founding_members");
+    if (Array.isArray(founding)) out.founding = founding;
+    return out;
+  }
+
   // "all"
   const [hero, events, tenures, clubs, council, hosting, spokespersons, pillars] = await Promise.all([
     readSiteContentDoc("hero_settings"),
@@ -187,7 +199,12 @@ export async function GET(req: NextRequest) {
   try {
     const scopeParam = (req.nextUrl.searchParams.get("scope") || "all").toLowerCase();
     const scope: CatalogScope =
-      scopeParam === "home" || scopeParam === "events" || scopeParam === "clubs" || scopeParam === "team"
+      scopeParam === "home" ||
+      scopeParam === "events" ||
+      scopeParam === "clubs" ||
+      scopeParam === "team" ||
+      scopeParam === "gallery" ||
+      scopeParam === "founding"
         ? scopeParam
         : "all";
 

@@ -73,10 +73,6 @@ export default function AdminGalleryPage() {
   useEffect(() => {
     setPhotos(getStoredGalleryPhotos());
 
-    syncGalleryFromFirestore().then((res) => {
-      if (Array.isArray(res)) setPhotos(res);
-    });
-
     const unsub = subscribeToGallery((cloudPhotos) => {
       if (Array.isArray(cloudPhotos)) {
         setPhotos(cloudPhotos);

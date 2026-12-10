@@ -390,24 +390,6 @@ export default function AdminTeamPage() {
       syncTenuresFromFirestore().then((res) => {
         if (res && !isSavingRef.current) loadData();
       }),
-      syncCouncilMembersFromFirestore().then((res) => {
-        if (res && !isSavingRef.current) loadData();
-      }),
-      syncHostingCommitteeFromFirestore().then((res) => {
-        if (res && !isSavingRef.current) loadData();
-      }),
-      syncFoundingMembersFromFirestore().then((res) => {
-        if (res && !isSavingRef.current) loadData();
-      }),
-      syncClubsFromFirestore().then((res) => {
-        if (res && !isSavingRef.current) {
-          const allTenures = getStoredTenures();
-          const cur = allTenures.find((t) => t.id === (selectedTenureId || "tenure-2025-26"));
-          if (cur && cur.isCurrent) {
-            setClubsList(res);
-          }
-        }
-      }),
     ]).finally(() => {
       setIsCloudSyncing(false);
     });
@@ -432,9 +414,6 @@ export default function AdminTeamPage() {
 
     syncDepartmentsFromFirestore().then((res) => {
       if (res) setDepartmentsList(res);
-    });
-    syncInstitutionalPillarsFromFirestore().then((res) => {
-      if (res && res.length > 0 && !isSavingRef.current) setPillarsList(res);
     });
 
     const unsubCouncil = subscribeToCouncilMembers((remote) => {

@@ -94,12 +94,13 @@ export default function PassVerificationPage() {
     fetchRecord();
   }, [passId]);
 
+  const recordEventKey = record ? `${record.eventId || ""}|${record.eventSlug || ""}|${record.eventName || ""}` : "";
   useEffect(() => {
     if (!record) {
       setEvent(null);
       return;
     }
-    const identifier = record.eventId || record.eventSlug;
+    const identifier = record.eventId || record.eventSlug || record.eventName;
     if (!identifier) return;
 
     // Check stored events first
@@ -115,7 +116,8 @@ export default function PassVerificationPage() {
     getEventFromFirestore(identifier).then((remote) => {
       if (remote) setEvent(remote);
     });
-  }, [record]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [recordEventKey]);
 
   const gateAccess = React.useMemo(() => {
     return getGateCheckInAccessStatus(event, user?.btId, isAdmin);
@@ -187,13 +189,21 @@ export default function PassVerificationPage() {
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-[#F8FAFC] flex flex-col items-center justify-center p-6 space-y-4 font-sans text-slate-900">
-        <div className="w-12 h-12 border-3 border-[#E78023] border-t-transparent rounded-full animate-spin" />
-        <div className="text-center space-y-1">
-          <h2 className="font-heading font-extrabold text-lg text-slate-900">
-            Authenticating Delegate Pass...
-          </h2>
-          <p className="text-xs text-slate-500 font-mono">
+      <div className="min-h-screen bg-[#F8FAFC] pt-8 sm:pt-12 pb-16 px-4 font-sans text-slate-900">
+        <div className="max-w-xl mx-auto space-y-5">
+          <div className="bg-white border border-slate-200 rounded-3xl p-6 shadow-xs space-y-4 animate-pulse">
+            <div className="flex items-center justify-between gap-3">
+              <div className="h-5 w-40 rounded-lg bg-slate-200" />
+              <div className="h-6 w-24 rounded-full bg-slate-200" />
+            </div>
+            <div className="h-8 w-3/4 rounded-xl bg-slate-200" />
+            <div className="grid grid-cols-2 gap-3 pt-2">
+              <div className="h-14 rounded-2xl bg-slate-100" />
+              <div className="h-14 rounded-2xl bg-slate-100" />
+            </div>
+            <div className="h-44 rounded-2xl bg-slate-100" />
+          </div>
+          <p className="text-center text-xs text-slate-500 font-mono">
             Verifying cryptographic token: {passId}
           </p>
         </div>

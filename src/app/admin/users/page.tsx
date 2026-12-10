@@ -166,15 +166,6 @@ export default function AdminUsersPage() {
         setDepartments(remoteDepts);
       }
     }).catch(() => {});
-    getAllAccessControlDocs().then((docs) => {
-      if (Array.isArray(docs)) {
-        const nextMap = new Map<string, AccessControlDocument>();
-        docs.forEach((d) => {
-          if (d?.uid) nextMap.set(d.uid, d);
-        });
-        setAccessControlMap(nextMap);
-      }
-    }).catch(() => {});
     try {
       const reconciled = await reconcileAllUserDesignations();
       if (reconciled && reconciled.length > 0) {

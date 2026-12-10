@@ -1,7 +1,6 @@
 "use client";
 
 import React, { useState, useMemo } from "react";
-import * as XLSX from "xlsx";
 import { 
   ArrowLeft, 
   Download, 
@@ -242,11 +241,12 @@ export function SrcFormsResponseViewer({
   }, [formSections, currentIndividual]);
 
   // Excel / Spreadsheet Export
-  const handleExportExcel = () => {
+  const handleExportExcel = async () => {
     if (responses.length === 0) {
       alert("No responses recorded to export.");
       return;
     }
+    const XLSX = await import("xlsx");
 
     const sanitize = (val: any): string | number => {
       if (val === null || val === undefined) return "";

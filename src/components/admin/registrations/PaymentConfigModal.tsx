@@ -32,6 +32,7 @@ export function PaymentConfigModal({ isOpen, onClose }: PaymentConfigModalProps)
   const [showSavedToast, setShowSavedToast] = useState(false);
 
   useEffect(() => {
+    if (!isOpen) return;
     setConfig(getStoredPaymentConfig());
     const unsub = subscribeToPaymentConfig((updated) => {
       setConfig(updated);

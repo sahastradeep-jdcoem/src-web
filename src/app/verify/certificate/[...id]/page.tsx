@@ -76,25 +76,26 @@ export default function CertificateVerificationPage() {
     }
   };
 
-  // 1. Loading State
+  // 1. Loading State (Non-blocking Card Skeleton)
   if (loading) {
     return (
-      <div className="min-h-screen bg-[#0A0F1D] text-white flex flex-col items-center justify-center p-6 relative overflow-hidden">
-        <div className="relative z-10 flex flex-col items-center gap-4 text-center max-w-sm">
-          <div className="relative">
-            <div className="h-16 w-16 rounded-2xl bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center animate-spin">
-              <Award className="w-8 h-8 text-emerald-400" />
+      <div className="min-h-screen bg-[#0A0F1D] text-white pt-8 sm:pt-12 pb-16 px-4">
+        <div className="max-w-3xl mx-auto space-y-5">
+          <div className="rounded-3xl bg-white/5 border border-white/10 p-6 sm:p-8 space-y-5 animate-pulse">
+            <div className="flex items-center justify-between">
+              <div className="h-6 w-44 rounded-lg bg-white/10" />
+              <div className="h-6 w-24 rounded-full bg-emerald-500/20" />
             </div>
-            <div className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-emerald-500 animate-ping" />
+            <div className="h-64 sm:h-80 rounded-2xl bg-white/5 border border-white/10" />
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+              <div className="h-14 rounded-xl bg-white/5" />
+              <div className="h-14 rounded-xl bg-white/5" />
+              <div className="h-14 rounded-xl bg-white/5 col-span-2 sm:col-span-1" />
+            </div>
           </div>
-          <div className="space-y-1.5">
-            <h2 className="font-heading font-extrabold text-base sm:text-lg text-white tracking-wide uppercase">
-              Verifying Official Credential
-            </h2>
-            <p className="text-xs text-slate-400 font-medium animate-pulse">
-              Querying JDCOEM cryptographic registry for serial: <span className="text-amber-400 font-mono">{rawId}</span>...
-            </p>
-          </div>
+          <p className="text-center text-xs text-slate-400 font-medium">
+            Querying JDCOEM cryptographic registry for serial: <span className="text-amber-400 font-mono">{rawId}</span>...
+          </p>
         </div>
       </div>
     );

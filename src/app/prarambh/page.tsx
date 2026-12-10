@@ -11,11 +11,8 @@ import {
   ArrowRight, 
   Flame 
 } from "lucide-react";
-import { 
-  getStoredFoundingMembers, 
-  syncFoundingMembersFromFirestore,
-  subscribeToFoundingMembers
-} from "@/lib/councilStore";
+import { getStoredFoundingMembers } from "@/lib/councilStore";
+import { fetchPublicCatalog } from "@/lib/publicCatalog";
 import { foundingMembers as initialFoundingMembers } from "@/data/team";
 import { TeamMember } from "@/types";
 import { CouncilMemberCard } from "@/components/team/CouncilMemberCard";
@@ -32,16 +29,19 @@ export default function PrarambhPage() {
   };
 
   useEffect(() => {
+    let isCurrent = true;
     refreshMembers();
 
-    syncFoundingMembersFromFirestore().then((res) => {
-      if (res && res.length > 0) setFoundingMembers(res);
-    }).finally(() => setIsCloudSyncing(false));
-
-    const unsubFounding = subscribeToFoundingMembers((members) => {
-      if (members && members.length > 0) setFoundingMembers(members);
-      setIsCloudSyncing(false);
-    });
+    fetchPublicCatalog("founding")
+      .then((cat) => {
+        if (isCurrent && Array.isArray(cat.founding) && cat.founding.length > 0) {
+          setFoundingMembers(cat.founding);
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (isCurrent) setIsCloudSyncing(false);
+      });
 
     const handleUpdate = () => {
       refreshMembers();
@@ -52,7 +52,7 @@ export default function PrarambhPage() {
     window.addEventListener("storage", handleUpdate);
 
     return () => {
-      unsubFounding();
+      isCurrent = false;
       window.removeEventListener("src_founding_members_updated", handleUpdate);
       window.removeEventListener("src_tenures_updated", handleUpdate);
       window.removeEventListener("storage", handleUpdate);

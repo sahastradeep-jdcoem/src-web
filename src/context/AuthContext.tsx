@@ -424,13 +424,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
     });
 
-    // Keep ID token fresh & notify listeners when token refreshes or session recovers after idle/offline
+    // Keep ID token fresh without triggering listener-recovery storms on routine hourly token refreshes
     const unsubIdToken = subscribeToIdToken((fbUser) => {
       if (fbUser) {
         setIsFirebaseAuthenticated(true);
-        if (lastAuthUidRef.current && lastAuthUidRef.current === fbUser.uid) {
-          window.dispatchEvent(new CustomEvent("src_session_recovered"));
-        }
       } else {
         setIsFirebaseAuthenticated(false);
       }

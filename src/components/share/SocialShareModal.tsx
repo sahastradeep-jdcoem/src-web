@@ -385,7 +385,7 @@ export function SocialShareModal({ isOpen, onClose, payload }: SocialShareModalP
         {/* VIEW 1: CHOOSE SHARE OPTION (Light themed, crisp, minimal) */}
         {/* ================================================================= */}
         {activeView === "choose" ? (
-          <div className="p-6 sm:p-8 space-y-6">
+          <div className="p-5 sm:p-8 space-y-6 overflow-y-auto overscroll-contain">
             {/* Modal Header */}
             <div className="flex items-start justify-between gap-4">
               <div className="space-y-1">

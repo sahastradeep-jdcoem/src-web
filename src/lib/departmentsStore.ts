@@ -8,7 +8,7 @@ import {
 } from "./firebase/firestore";
 import { enqueueCloudWrite, isSessionSyncFresh, markSessionSynced } from "./dataSyncEngine";
 import { db } from "./firebase/config";
-import { doc, setDoc, updateDoc, collection, getDocs, query, where } from "firebase/firestore";
+import { doc, setDoc, updateDoc, collection, getDocs, query, where, writeBatch } from "firebase/firestore";
 import { getStoredUsers, USERS_STORAGE_KEY } from "./usersStore";
 import { getStoredListingResponses, RESPONSES_STORAGE_KEY } from "./listingsStore";
 import { getStoredCouncilMembers, saveStoredCouncilMembers } from "./councilStore";
@@ -361,27 +361,23 @@ export async function cascadeDepartmentRename(oldDeptName: string, newDeptName: 
     console.warn("Error cascading department rename across tenures:", e);
   }
 
-  // 5. Cascade to Event Registrations in Firestore and Local Cache
+  // 5. Cascade to Event Registrations in Firestore (scoped + batched) and Local Cache
   try {
     if (db && process.env.NEXT_PUBLIC_FIREBASE_API_KEY) {
       const colRef = collection(db, "registrations");
-      const snapshot = await getDocs(colRef);
-      for (const d of snapshot.docs) {
-        const data = d.data();
-        const currentDept = (data.department || "").trim();
-        const isMatch =
-          currentDept.toLowerCase() === cleanOld.toLowerCase() ||
-          (cleanOld.toLowerCase().includes("data science") && currentDept.toLowerCase().includes("data science")) ||
-          (cleanOld.toLowerCase().includes("cyber") && currentDept.toLowerCase().includes("cyber")) ||
-          (cleanOld.toLowerCase().includes("artificial intelligence") && currentDept.toLowerCase().includes("artificial intelligence"));
-
-        if (isMatch) {
-          regsCount++;
-          await updateDoc(doc(db, "registrations", d.id), {
+      const snapshot = await getDocs(query(colRef, where("department", "==", cleanOld)));
+      const nowIso = new Date().toISOString();
+      for (let i = 0; i < snapshot.docs.length; i += 400) {
+        const batch = writeBatch(db);
+        const chunk = snapshot.docs.slice(i, i + 400);
+        chunk.forEach((d) => {
+          batch.update(doc(db!, "registrations", d.id), {
             department: cleanNew,
-            updatedAt: new Date().toISOString(),
-          }).catch((err) => console.warn("Notice: failed to update registration doc:", d.id, err));
-        }
+            updatedAt: nowIso,
+          });
+        });
+        await batch.commit().catch((err) => console.warn("Notice: failed to batch-update registration docs:", err));
+        regsCount += chunk.length;
       }
     }
   } catch (cloudRegErr) {

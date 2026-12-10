@@ -12,6 +12,7 @@ import {
   doc,
   getDoc,
   getDocs,
+  getCountFromServer,
   limit,
   query,
   updateDoc,
@@ -230,26 +231,45 @@ export async function PATCH(req: NextRequest) {
     }
 
     const eventSlug = String(existing.slug || "").trim();
-    const [bySlugSnap, byIdSnap] = await Promise.all([
-      eventSlug
-        ? getDocs(query(collection(firestoreDb, "registrations"), where("eventSlug", "==", eventSlug)))
-        : Promise.resolve(null),
-      getDocs(query(collection(firestoreDb, "registrations"), where("eventId", "==", eventId))),
-    ]);
-
-    const seen = new Set<string>();
     let activeCount = 0;
-    for (const snap of [bySlugSnap, byIdSnap]) {
-      if (!snap) continue;
-      for (const d of snap.docs) {
-        if (seen.has(d.id)) continue;
-        seen.add(d.id);
-        const r = d.data();
-        if (!r) continue;
-        if (r.status === "CANCELLED" || r.paymentStatus === "FAILED") continue;
-        const idStr = String(r.id || d.id).toLowerCase();
-        if (idStr.startsWith("hub-") || r.isTestPass || idStr.includes("test-pass")) continue;
-        activeCount += 1;
+
+    if (!isNoReg && maxRegistrations !== null) {
+      // Fast-path aggregation check via getCountFromServer (1 read per 1K index entries)
+      const [slugCountSnap, idCountSnap] = await Promise.all([
+        eventSlug
+          ? getCountFromServer(query(collection(firestoreDb, "registrations"), where("eventSlug", "==", eventSlug)))
+          : Promise.resolve(null),
+        getCountFromServer(query(collection(firestoreDb, "registrations"), where("eventId", "==", eventId))),
+      ]);
+      const upperBound = Math.max(
+        Number(slugCountSnap?.data()?.count || 0),
+        Number(idCountSnap?.data()?.count || 0)
+      );
+
+      if (upperBound < maxRegistrations) {
+        activeCount = upperBound;
+      } else {
+        const [bySlugSnap, byIdSnap] = await Promise.all([
+          eventSlug
+            ? getDocs(query(collection(firestoreDb, "registrations"), where("eventSlug", "==", eventSlug)))
+            : Promise.resolve(null),
+          getDocs(query(collection(firestoreDb, "registrations"), where("eventId", "==", eventId))),
+        ]);
+
+        const seen = new Set<string>();
+        for (const snap of [bySlugSnap, byIdSnap]) {
+          if (!snap) continue;
+          for (const d of snap.docs) {
+            if (seen.has(d.id)) continue;
+            seen.add(d.id);
+            const r = d.data();
+            if (!r) continue;
+            if (r.status === "CANCELLED" || r.paymentStatus === "FAILED") continue;
+            const idStr = String(r.id || d.id).toLowerCase();
+            if (idStr.startsWith("hub-") || r.isTestPass || idStr.includes("test-pass")) continue;
+            activeCount += 1;
+          }
+        }
       }
     }
 

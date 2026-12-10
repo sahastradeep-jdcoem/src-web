@@ -313,12 +313,6 @@ export function EventFormModal({
       setDepartmentsList(stored);
     }
 
-    syncDepartmentsFromFirestore().then((remote) => {
-      if (remote && Array.isArray(remote) && remote.length > 0) {
-        setDepartmentsList(remote);
-      }
-    });
-
     const unsubscribe = subscribeToDepartments((fresh) => {
       if (fresh && Array.isArray(fresh) && fresh.length > 0) {
         setDepartmentsList(fresh);

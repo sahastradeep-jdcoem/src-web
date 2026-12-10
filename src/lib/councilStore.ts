@@ -1725,13 +1725,11 @@ export function getStoredFoundingMembers(): TeamMember[] {
     console.warn("Could not read founding members from storage", e);
   }
 
-  // Auto-heal if missing or corrupted by 2nd tenure overwrite
+  // Auto-heal locally if missing or corrupted (Directive #10: never write back passively on read)
   const clean = getCleanFoundingMembersFallback();
   if (typeof window !== "undefined") {
     try {
       localStorage.setItem("src_founding_members", JSON.stringify(clean));
-      saveSiteContentToFirestore("founding_members", clean).catch(() => {});
-      enqueueCloudWrite("founding_members", clean, `Founding Members (${clean.length} Members)`);
     } catch {}
   }
   return clean;
@@ -1803,14 +1801,12 @@ export async function syncFoundingMembersFromFirestore(): Promise<TeamMember[]> 
     }
     if (remote !== null && Array.isArray(remote)) {
       if (isCorruptedFoundingList(remote)) {
-        // Discard corrupted remote data! Heal with clean 1st tenure founding members
+        // Discard corrupted remote data locally without passive cloud write-back (Directive #10)
         const clean = getCleanFoundingMembersFallback();
         if (typeof window !== "undefined") {
           try {
             localStorage.setItem("src_founding_members", JSON.stringify(clean));
           } catch {}
-          saveSiteContentToFirestore("founding_members", clean).catch(() => {});
-          enqueueCloudWrite("founding_members", clean, `Founding Members (${clean.length} Members)`);
           window.dispatchEvent(new CustomEvent("src_founding_members_updated", { detail: clean }));
         }
         return clean;
