@@ -56,7 +56,7 @@ import {
   StudentRegistrationRecord,
   ContactSubmissionRecord,
   subscribeToContactSubmissionsFromFirestore,
-  updateContactSubmissionInFirestore,
+  appendTicketMessageInFirestore,
 } from "@/lib/firebase/firestore";
 import { db, auth } from "@/lib/firebase/config";
 import { doc, updateDoc, setDoc, deleteDoc, runTransaction, collection, getDocs, query, where, limit } from "firebase/firestore";
@@ -2109,24 +2109,39 @@ export default function AdminPaymentsPage() {
         );
       }
 
-      // Auto-resolve aligned student "Payment Done, Pass Not Received" inquiry when pass is issued
+      // Auto-resolve aligned student "Payment Done, Pass Not Received" ticket when pass is issued
       const alignedInquiry = expiredInquiryMatchMap.get(approveTargetRecord.orderId || docId);
       if (alignedInquiry) {
-        updateContactSubmissionInFirestore(alignedInquiry.id, {
-          status: "resolved",
-          adminNotes: `Pass issued via Payments Console (Order: ${approveTargetRecord.orderId || docId}, UTR: ${finalUtr}).`,
-          updatedBy: user?.email || user?.displayName || "Admin",
-        }).catch(() => {});
+        const passMsgBody = `Your UTR (${finalUtr}) has been verified and your pass for ${approveTargetRecord.eventName || "the event"} has been issued. Your QR Digital Pass is now active in your Student Dashboard under 'My Passes'.`;
+        appendTicketMessageInFirestore(
+          alignedInquiry.id,
+          {
+            id: `msg_${Date.now()}`,
+            senderRole: "admin",
+            senderName: user?.displayName || user?.email || "Treasury / Admin",
+            senderEmail: user?.email || undefined,
+            body: passMsgBody,
+            createdAt: nowIso,
+          },
+          {
+            status: "resolved",
+            adminNotes: passMsgBody,
+            unreadByAdmin: false,
+            unreadByStudent: true,
+            resolvedAt: nowIso,
+            updatedBy: user?.email || user?.displayName || "Admin",
+          }
+        ).catch(() => {});
       }
 
       setFeedbackNotice(`Payment Approved! Pass issued for ${approveTargetRecord.participantName} (UTR: ${finalUtr}).`);
       setTimeout(() => setFeedbackNotice(null), 5000);
 
-      if (approveTargetRecord.email) {
+      const emailTarget = String(approveTargetRecord.email || alignedInquiry?.email || "").trim();
+      if (emailTarget && emailTarget.includes("@")) {
         const regIdForEmail = approveTargetRecord.registrationId || docId;
-        const emailTarget = approveTargetRecord.email;
-        const nameTarget = approveTargetRecord.participantName || (approveTargetRecord as any).leaderName || "Participant";
-        const eventTarget = approveTargetRecord.eventName || (approveTargetRecord as any).eventTitle || "SRC Event";
+        const nameTarget = approveTargetRecord.participantName || (approveTargetRecord as any).leaderName || alignedInquiry?.name || "Participant";
+        const eventTarget = approveTargetRecord.eventName || (approveTargetRecord as any).eventTitle || alignedInquiry?.eventName || "SRC Event";
         const ticketCodeTarget = (approveTargetRecord as any).ticketCode || "";
         import("@/lib/firebase/auth")
           .then(({ getCurrentIdToken }) => getCurrentIdToken(false).catch(() => null))
