@@ -227,6 +227,14 @@ export default function StudentDashboardPage() {
   
   // Navigation & Sub-filters
   const [activeDashboardTab, setActiveDashboardTab] = useState<"passes" | "hub" | "tickets" | "src_portal" | "accreditation" | "certificates">("passes");
+  const [mobileView, setMobileView] = useState<"home" | "detail">("home");
+  const openMobileSection = (tab: "passes" | "hub" | "tickets" | "src_portal" | "accreditation" | "certificates") => {
+    setActiveDashboardTab(tab);
+    setMobileView("detail");
+    if (typeof window !== "undefined") {
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }
+  };
   const [studentTickets, setStudentTickets] = useState<Array<{
     id: string;
     subject: string;
@@ -1376,136 +1384,385 @@ export default function StudentDashboardPage() {
   // RENDER: Authenticated Dashboard (Dedicated Mobile App Shell + Desktop/Tablet Workspace)
   // -------------------------------------------------------------
   return (
-    <div className="min-h-screen bg-[#F8FAFC] pb-24 md:pb-16 font-sans antialiased overflow-x-clip">
+    <div className="min-h-screen bg-[#F2F4F7] md:bg-[#F8FAFC] pb-12 md:pb-16 font-sans antialiased overflow-x-clip">
 
       {/* ============================================================= */}
-      {/* MOBILE-ONLY NATIVE APP HEADER & WALLET QUICK-LAUNCH (<768px)  */}
+      {/* MOBILE-ONLY SWIGGY-INSPIRED ACCOUNT & WALLET HOME (<768px)    */}
       {/* ============================================================= */}
-      <header className="md:hidden bg-white border-b border-slate-200/90 px-4 pt-4 pb-3.5 space-y-3">
-        <div className="flex items-start justify-between gap-3">
-          <div className="min-w-0 space-y-1">
-            <div className="flex flex-wrap items-center gap-1.5">
-              {isVerifiedSrcMember ? (
-                <span className="text-[10px] font-extrabold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-200 inline-flex items-center gap-1">
-                  <Award className="w-3 h-3 text-amber-600" />
-                  <span>
-                    {srcVerification.designationBadge
-                      ? formatDesignationBadge(srcVerification.designationBadge)
-                      : user.designationBadge
-                      ? formatDesignationBadge(user.designationBadge)
-                      : "Council Officer"}
-                  </span>
-                </span>
-              ) : (
-                <span className="text-[10px] font-extrabold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-blue-50 text-[#17458F] border border-blue-200 inline-flex items-center gap-1">
-                  <ShieldCheck className="w-3 h-3" />
-                  <span>{isFaculty ? "Academic Staff" : isExternal ? "Visitor" : "Student"}</span>
-                </span>
-              )}
-              <SyncingPill
-                isSyncing={isInitialLoading || isCertificatesLoading || (activeDashboardTab === "hub" && isHubLoading)}
-                label="Syncing"
-              />
+      {mobileView === "home" ? (
+        <div className="md:hidden space-y-3.5 pb-8">
+          {/* 1. Rounded-Bottom Colored Profile Header */}
+          <header className="relative bg-gradient-to-br from-[#0B132B] via-[#132247] to-[#17458F] text-white rounded-b-[28px] px-4 pt-4 pb-6 shadow-md overflow-hidden">
+            <div className="absolute -right-10 -bottom-10 w-44 h-44 rounded-full bg-white/5 pointer-events-none" />
+            <div className="relative z-10 space-y-4">
+              {/* Top Bar: Home Back + Help Pill + Edit */}
+              <div className="flex items-center justify-between gap-2">
+                <Link
+                  href="/"
+                  aria-label="Back to website home"
+                  className="min-w-[44px] min-h-[44px] -ml-2 rounded-full inline-flex items-center justify-center text-white/90 hover:bg-white/10"
+                >
+                  <ChevronLeft className="w-6 h-6" />
+                </Link>
+
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => openMobileSection("tickets")}
+                    className="min-h-[38px] px-3.5 rounded-full bg-white/15 hover:bg-white/25 border border-white/20 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <LifeBuoy className="w-3.5 h-3.5" />
+                    <span>Help</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={openProfileModal}
+                    aria-label="Edit profile"
+                    className="min-w-[40px] min-h-[40px] rounded-full bg-white/10 hover:bg-white/20 text-white inline-flex items-center justify-center cursor-pointer"
+                  >
+                    <Pencil className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+
+              {/* Clean Identity Block */}
+              <div className="space-y-1 px-1">
+                <h1 className="font-heading font-black text-2xl text-white tracking-tight truncate">
+                  {displayName}
+                </h1>
+                <p className="text-xs text-slate-200/90 font-medium truncate">
+                  {displayDepartment} • {displayYear}
+                </p>
+                {user.email && (
+                  <p className="text-xs text-slate-300/80 truncate">
+                    {user.email}
+                  </p>
+                )}
+              </div>
             </div>
+          </header>
 
-            <h1 className="font-heading font-black text-xl text-slate-900 tracking-tight truncate">
-              {displayName}
-            </h1>
-            <p className="text-[11px] font-medium text-slate-500 truncate">
-              {displayDepartment} • {displayYear}
-            </p>
-          </div>
+          <div className="px-4 space-y-3.5">
+            {/* 2. Flagged BT ID Alert (if any) */}
+            {btIdValidation.isFlagged && (
+              <div className="rounded-2xl bg-amber-50 border border-amber-200 p-3.5 flex items-center justify-between gap-3">
+                <div className="min-w-0 space-y-0.5">
+                  <p className="text-xs font-extrabold text-amber-900 flex items-center gap-1.5">
+                    <AlertTriangle className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                    <span>BT ID Format Flagged</span>
+                  </p>
+                  <p className="text-[11px] text-amber-800 truncate">
+                    Expected: <span className="font-mono font-bold">{btIdValidation.expectedExample || "BT210036CS"}</span>
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={openProfileModal}
+                  className="min-h-[40px] px-3.5 rounded-xl bg-[#E78023] text-white text-xs font-bold shrink-0 cursor-pointer"
+                >
+                  Fix
+                </button>
+              </div>
+            )}
 
-          <div className="flex items-center gap-1.5 shrink-0">
-            {isUserAdmin && (
-              <Link
-                href="/admin"
-                aria-label="Admin Console"
-                className="min-w-[44px] min-h-[44px] px-3 rounded-xl bg-amber-400 text-slate-950 font-extrabold text-[11px] inline-flex items-center justify-center gap-1 shadow-2xs"
+            {/* 3. Primary Accreditation Card (White Card with ACTIVE Pill) */}
+            <button
+              type="button"
+              onClick={() => openMobileSection("accreditation")}
+              className="w-full text-left rounded-2xl bg-white border border-slate-200/80 p-4 shadow-2xs flex items-center justify-between gap-3 active:scale-[0.99] transition-transform cursor-pointer"
+            >
+              <div className="min-w-0 space-y-1">
+                <div className="flex items-center gap-2">
+                  <span className="font-heading font-black text-sm text-[#17458F] uppercase tracking-tight">
+                    {isVerifiedSrcMember ? "SRC Council" : "SRC Delegate"}
+                  </span>
+                  <span className="text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-md bg-emerald-600 text-white">
+                    ACTIVE
+                  </span>
+                </div>
+                <p className="text-xs font-bold text-slate-900 truncate">
+                  {isVerifiedSrcMember
+                    ? formatDesignationBadge(srcVerification.designationBadge || user.designationBadge || "Council Officer")
+                    : `${attendedPassesCount} Events Attended • ${certificates.length} Certificates`}
+                </p>
+                <p className="text-[11px] text-slate-500">
+                  Tap to open Digital ID & Gate QR
+                </p>
+              </div>
+              <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
+            </button>
+
+            {/* 4. Dark Spotlight Banner (Next Gate Pass OR Gatekeeper Duty OR Explore) */}
+            {nextUpcomingPass ? (
+              <button
+                type="button"
+                onClick={() => setSelectedTicket(nextUpcomingPass)}
+                className="w-full rounded-2xl bg-[#1A1025] text-white px-4 py-3.5 flex items-center justify-between gap-3 shadow-sm active:scale-[0.99] transition-transform cursor-pointer"
               >
-                <ShieldCheck className="w-4 h-4" />
-                <span>Admin</span>
+                <div className="flex items-center gap-3 min-w-0">
+                  <span className="px-2 py-1 rounded-lg bg-[#E78023] text-white text-[10px] font-extrabold uppercase tracking-wider shrink-0">
+                    PASS
+                  </span>
+                  <span className="text-xs font-semibold text-white truncate">
+                    Open QR Pass: {nextUpcomingPass.eventName}
+                  </span>
+                </div>
+                <ChevronRight className="w-4 h-4 text-slate-300 shrink-0" />
+              </button>
+            ) : gatekeeperEvents.length > 0 ? (
+              <Link
+                href="/verify"
+                className="w-full rounded-2xl bg-[#0F2A22] text-white px-4 py-3.5 flex items-center justify-between gap-3 shadow-sm"
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <span className="px-2 py-1 rounded-lg bg-emerald-500 text-slate-950 text-[10px] font-extrabold uppercase tracking-wider shrink-0">
+                    GATE
+                  </span>
+                  <span className="text-xs font-semibold text-white truncate">
+                    Gatekeeper Duty ({gatekeeperEvents.length}) • Launch Scanner
+                  </span>
+                </div>
+                <ChevronRight className="w-4 h-4 text-emerald-300 shrink-0" />
+              </Link>
+            ) : (
+              <Link
+                href="/events"
+                className="w-full rounded-2xl bg-[#17458F] text-white px-4 py-3.5 flex items-center justify-between gap-3 shadow-sm"
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <span className="px-2 py-1 rounded-lg bg-white/15 text-amber-300 text-[10px] font-extrabold uppercase tracking-wider shrink-0">
+                    NEW
+                  </span>
+                  <span className="text-xs font-semibold text-white truncate">
+                    Explore upcoming campus fests & workshops
+                  </span>
+                </div>
+                <ChevronRight className="w-4 h-4 text-slate-200 shrink-0" />
               </Link>
             )}
-            <button
-              type="button"
-              onClick={openProfileModal}
-              aria-label="Edit profile"
-              className="min-w-[44px] min-h-[44px] rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 inline-flex items-center justify-center cursor-pointer"
-            >
-              <Pencil className="w-4 h-4" />
-            </button>
-            <button
-              type="button"
-              onClick={() => logout()}
-              aria-label="Sign out"
-              className="min-w-[44px] min-h-[44px] rounded-xl bg-slate-100 hover:bg-rose-50 hover:text-rose-600 text-slate-600 inline-flex items-center justify-center cursor-pointer"
-            >
-              <LogOut className="w-4 h-4" />
-            </button>
+
+            {/* 5. 4-Tile Quick Action Grid */}
+            <div className="grid grid-cols-4 gap-2 pt-0.5">
+              <button
+                type="button"
+                onClick={() => openMobileSection("passes")}
+                className="rounded-2xl bg-white border border-slate-200/80 p-3 flex flex-col items-start justify-between gap-2.5 min-h-[88px] shadow-2xs active:scale-[0.97] transition-transform cursor-pointer text-left"
+              >
+                <Ticket className="w-5 h-5 text-slate-800" />
+                <span className="text-[11px] font-semibold text-slate-700 leading-tight">
+                  Event<br />Passes
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => openMobileSection("certificates")}
+                className="rounded-2xl bg-white border border-slate-200/80 p-3 flex flex-col items-start justify-between gap-2.5 min-h-[88px] shadow-2xs active:scale-[0.97] transition-transform cursor-pointer text-left"
+              >
+                <Award className="w-5 h-5 text-slate-800" />
+                <span className="text-[11px] font-semibold text-slate-700 leading-tight">
+                  My<br />Certs
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => openMobileSection("hub")}
+                className="rounded-2xl bg-white border border-slate-200/80 p-3 flex flex-col items-start justify-between gap-2.5 min-h-[88px] shadow-2xs active:scale-[0.97] transition-transform cursor-pointer text-left"
+              >
+                <FileText className="w-5 h-5 text-slate-800" />
+                <span className="text-[11px] font-semibold text-slate-700 leading-tight">
+                  Hub<br />Activity
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => openMobileSection("tickets")}
+                className="rounded-2xl bg-white border border-slate-200/80 p-3 flex flex-col items-start justify-between gap-2.5 min-h-[88px] shadow-2xs active:scale-[0.97] transition-transform cursor-pointer text-left"
+              >
+                <LifeBuoy className="w-5 h-5 text-slate-800" />
+                <span className="text-[11px] font-semibold text-slate-700 leading-tight">
+                  Query<br />Tickets
+                </span>
+              </button>
+            </div>
+
+            {/* 6. Grouped Vertical Menu List */}
+            <div className="rounded-2xl bg-white border border-slate-200/80 shadow-2xs divide-y divide-slate-100 overflow-hidden">
+              {isVerifiedSrcMember && (
+                <button
+                  type="button"
+                  onClick={() => openMobileSection("src_portal")}
+                  className="w-full min-h-[54px] px-4 py-3 flex items-center justify-between gap-3 hover:bg-slate-50 active:bg-slate-100 transition-colors cursor-pointer text-left"
+                >
+                  <div className="flex items-center gap-3.5 min-w-0">
+                    <Award className="w-5 h-5 text-[#E78023] shrink-0" />
+                    <span className="text-sm font-semibold text-slate-800 truncate">SRC Council Operations</span>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-900">
+                      {userSrcDispatches.length}
+                    </span>
+                    <ChevronRight className="w-4 h-4 text-slate-400" />
+                  </div>
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={() => openMobileSection("passes")}
+                className="w-full min-h-[54px] px-4 py-3 flex items-center justify-between gap-3 hover:bg-slate-50 active:bg-slate-100 transition-colors cursor-pointer text-left"
+              >
+                <div className="flex items-center gap-3.5 min-w-0">
+                  <Ticket className="w-5 h-5 text-slate-700 shrink-0" />
+                  <span className="text-sm font-semibold text-slate-800 truncate">My Event Passes</span>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <span className="text-xs font-bold text-slate-400">{registrations.length}</span>
+                  <ChevronRight className="w-4 h-4 text-slate-400" />
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => openMobileSection("certificates")}
+                className="w-full min-h-[54px] px-4 py-3 flex items-center justify-between gap-3 hover:bg-slate-50 active:bg-slate-100 transition-colors cursor-pointer text-left"
+              >
+                <div className="flex items-center gap-3.5 min-w-0">
+                  <Award className="w-5 h-5 text-slate-700 shrink-0" />
+                  <span className="text-sm font-semibold text-slate-800 truncate">Official E-Certificates</span>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <span className="text-xs font-bold text-slate-400">{certificates.length}</span>
+                  <ChevronRight className="w-4 h-4 text-slate-400" />
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => openMobileSection("hub")}
+                className="w-full min-h-[54px] px-4 py-3 flex items-center justify-between gap-3 hover:bg-slate-50 active:bg-slate-100 transition-colors cursor-pointer text-left"
+              >
+                <div className="flex items-center gap-3.5 min-w-0">
+                  <FileText className="w-5 h-5 text-slate-700 shrink-0" />
+                  <span className="text-sm font-semibold text-slate-800 truncate">Engagement Hub Submissions</span>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <span className="text-xs font-bold text-slate-400">{hubResponses.length}</span>
+                  <ChevronRight className="w-4 h-4 text-slate-400" />
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => openMobileSection("tickets")}
+                className="w-full min-h-[54px] px-4 py-3 flex items-center justify-between gap-3 hover:bg-slate-50 active:bg-slate-100 transition-colors cursor-pointer text-left"
+              >
+                <div className="flex items-center gap-3.5 min-w-0">
+                  <LifeBuoy className="w-5 h-5 text-slate-700 shrink-0" />
+                  <span className="text-sm font-semibold text-slate-800 truncate">Support Tickets & Query Status</span>
+                </div>
+                <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => openMobileSection("accreditation")}
+                className="w-full min-h-[54px] px-4 py-3 flex items-center justify-between gap-3 hover:bg-slate-50 active:bg-slate-100 transition-colors cursor-pointer text-left"
+              >
+                <div className="flex items-center gap-3.5 min-w-0">
+                  <ShieldCheck className="w-5 h-5 text-slate-700 shrink-0" />
+                  <span className="text-sm font-semibold text-slate-800 truncate">Digital ID & Gate QR</span>
+                </div>
+                <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
+              </button>
+
+              {isUserAdmin && (
+                <Link
+                  href="/admin"
+                  className="w-full min-h-[54px] px-4 py-3 flex items-center justify-between gap-3 hover:bg-slate-50 active:bg-slate-100 transition-colors"
+                >
+                  <div className="flex items-center gap-3.5 min-w-0">
+                    <ShieldCheck className="w-5 h-5 text-[#E78023] shrink-0" />
+                    <span className="text-sm font-semibold text-slate-800 truncate">SRC Admin Console</span>
+                  </div>
+                  <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
+                </Link>
+              )}
+
+              {gatekeeperEvents.length > 0 && (
+                <Link
+                  href="/verify"
+                  className="w-full min-h-[54px] px-4 py-3 flex items-center justify-between gap-3 hover:bg-slate-50 active:bg-slate-100 transition-colors"
+                >
+                  <div className="flex items-center gap-3.5 min-w-0">
+                    <QrCode className="w-5 h-5 text-emerald-600 shrink-0" />
+                    <span className="text-sm font-semibold text-slate-800 truncate">Gate Check-In Scanner</span>
+                  </div>
+                  <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
+                </Link>
+              )}
+
+              <button
+                type="button"
+                onClick={openProfileModal}
+                className="w-full min-h-[54px] px-4 py-3 flex items-center justify-between gap-3 hover:bg-slate-50 active:bg-slate-100 transition-colors cursor-pointer text-left"
+              >
+                <div className="flex items-center gap-3.5 min-w-0">
+                  <User className="w-5 h-5 text-slate-700 shrink-0" />
+                  <span className="text-sm font-semibold text-slate-800 truncate">Edit Profile & BT ID</span>
+                </div>
+                <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => logout()}
+                className="w-full min-h-[54px] px-4 py-3 flex items-center justify-between gap-3 hover:bg-rose-50 active:bg-rose-100 transition-colors cursor-pointer text-left"
+              >
+                <div className="flex items-center gap-3.5 min-w-0">
+                  <LogOut className="w-5 h-5 text-rose-600 shrink-0" />
+                  <span className="text-sm font-semibold text-rose-600 truncate">Sign Out</span>
+                </div>
+                <ChevronRight className="w-4 h-4 text-rose-400 shrink-0" />
+              </button>
+            </div>
           </div>
         </div>
-
-        {/* Mobile BT ID Flagged Callout */}
-        {btIdValidation.isFlagged && (
-          <div className="rounded-2xl bg-amber-50 border border-amber-200 p-3 flex items-center justify-between gap-3">
-            <div className="min-w-0 space-y-0.5">
-              <p className="text-xs font-extrabold text-amber-900 flex items-center gap-1.5">
-                <AlertTriangle className="w-3.5 h-3.5 text-amber-600 shrink-0" />
-                <span>BT ID Format Flagged</span>
-              </p>
-              <p className="text-[11px] text-amber-800 truncate">
-                Expected: <span className="font-mono font-bold">{btIdValidation.expectedExample || "BT210036CS"}</span>
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={openProfileModal}
-              className="min-h-[40px] px-3 rounded-xl bg-[#E78023] text-white text-[11px] font-bold shrink-0 cursor-pointer"
-            >
-              Fix
-            </button>
-          </div>
-        )}
-
-        {/* Mobile 1-Tap Next Gate Pass Card or Compact Summary Strip */}
-        {nextUpcomingPass ? (
+      ) : (
+        /* MOBILE SUB-VIEW TOP BAR (<768px when inside a specific section) */
+        <div className="md:hidden sticky top-16 z-30 bg-white/95 backdrop-blur-md border-b border-slate-200 px-3 py-2 flex items-center justify-between gap-3">
           <button
             type="button"
-            onClick={() => setSelectedTicket(nextUpcomingPass)}
-            className="w-full min-h-[56px] rounded-2xl bg-[#0F172A] text-white px-4 py-3 flex items-center justify-between gap-3 shadow-sm active:scale-[0.99] transition-transform cursor-pointer"
+            onClick={() => setMobileView("home")}
+            className="min-h-[44px] px-2.5 rounded-xl hover:bg-slate-100 text-slate-800 font-bold text-xs inline-flex items-center gap-1.5 cursor-pointer"
           >
-            <div className="flex items-center gap-3 min-w-0">
-              <div className="w-9 h-9 rounded-xl bg-[#E78023]/20 border border-[#E78023]/40 flex items-center justify-center shrink-0">
-                <QrCode className="w-4 h-4 text-[#E78023]" />
-              </div>
-              <div className="text-left min-w-0">
-                <span className="block text-[9px] font-bold uppercase tracking-widest text-amber-300">
-                  Tap to Open Gate Pass
-                </span>
-                <span className="block text-xs font-extrabold truncate">
-                  {nextUpcomingPass.eventName}
-                </span>
-              </div>
-            </div>
-            <ArrowRight className="w-4 h-4 text-amber-300 shrink-0" />
+            <ChevronLeft className="w-4 h-4" />
+            <span>Back</span>
           </button>
-        ) : (
-          <div className="flex items-center justify-between rounded-xl bg-slate-50 border border-slate-200/80 px-3 py-2 text-[11px] text-slate-600">
-            <div className="flex items-center gap-3 font-semibold">
-              <span><strong className="text-slate-900">{attendedPassesCount}</strong> Attended</span>
-              <span className="text-slate-300">•</span>
-              <span><strong className="text-slate-900">{certificates.length}</strong> Certs</span>
-              <span className="text-slate-300">•</span>
-              <span><strong className="text-slate-900">{hubResponses.length}</strong> Hub</span>
-            </div>
-            <Link href="/events" className="font-bold text-[#17458F] inline-flex items-center gap-1">
-              <span>Events</span>
-              <ArrowRight className="w-3 h-3" />
-            </Link>
-          </div>
-        )}
-      </header>
+          <span className="font-heading font-extrabold text-xs uppercase tracking-wider text-slate-900 truncate">
+            {activeDashboardTab === "passes"
+              ? "Event Passes"
+              : activeDashboardTab === "certificates"
+              ? "My Certificates"
+              : activeDashboardTab === "hub"
+              ? "Hub Activity"
+              : activeDashboardTab === "tickets"
+              ? "Query Tickets"
+              : activeDashboardTab === "src_portal"
+              ? "SRC Operations"
+              : "Digital ID Badge"}
+          </span>
+          <button
+            type="button"
+            onClick={() => openMobileSection("tickets")}
+            className="min-h-[44px] px-2.5 rounded-xl text-[#17458F] font-bold text-xs inline-flex items-center gap-1 cursor-pointer"
+          >
+            <LifeBuoy className="w-4 h-4" />
+          </button>
+        </div>
+      )}
 
       {/* ============================================================= */}
       {/* DESKTOP & TABLET EXECUTIVE HEADER (>=768px)                   */}
@@ -1786,8 +2043,11 @@ export default function StudentDashboardPage() {
         </div>
       </section>
 
-      {/* 3. MAIN DASHBOARD WORKSPACE (Desktop Persistent Rail + Main Stage) */}
-      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-6 space-y-6">
+      {/* 3. MAIN DASHBOARD WORKSPACE (Desktop Persistent Rail + Main Stage; Mobile Sub-View Only) */}
+      <main className={cn(
+        "max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-4 md:pt-6 space-y-6",
+        mobileView === "home" ? "hidden md:block" : "block"
+      )}>
         
         {/* Assigned Gatekeeper Clearance Widget */}
         {gatekeeperEvents.length > 0 && (
@@ -4379,83 +4639,6 @@ export default function StudentDashboardPage() {
           </div>
         </div>
       )}
-
-      {/* NATIVE MOBILE BOTTOM NAVIGATION DOCK (<768px) */}
-      <nav
-        aria-label="Dashboard quick navigation"
-        className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200/90 px-1.5 pt-1.5 pb-[calc(0.45rem+env(safe-area-inset-bottom))] shadow-[0_-4px_20px_rgba(15,23,42,0.06)]"
-      >
-        <div className="max-w-xl mx-auto flex items-center justify-around gap-1">
-          {isVerifiedSrcMember && (
-            <button
-              type="button"
-              onClick={() => setActiveDashboardTab("src_portal")}
-              className={cn(
-                "flex-1 min-h-[48px] flex flex-col items-center justify-center gap-0.5 rounded-xl text-[10px] font-bold transition-colors cursor-pointer",
-                activeDashboardTab === "src_portal" ? "text-amber-600 bg-amber-50" : "text-slate-500 hover:text-slate-800"
-              )}
-            >
-              <Award className="w-4 h-4" />
-              <span>SRC</span>
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={() => setActiveDashboardTab("passes")}
-            className={cn(
-              "flex-1 min-h-[48px] flex flex-col items-center justify-center gap-0.5 rounded-xl text-[10px] font-bold transition-colors cursor-pointer",
-              activeDashboardTab === "passes" ? "text-[#17458F] bg-blue-50" : "text-slate-500 hover:text-slate-800"
-            )}
-          >
-            <Ticket className="w-4 h-4" />
-            <span>Passes</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveDashboardTab("certificates")}
-            className={cn(
-              "flex-1 min-h-[48px] flex flex-col items-center justify-center gap-0.5 rounded-xl text-[10px] font-bold transition-colors cursor-pointer",
-              activeDashboardTab === "certificates" ? "text-[#17458F] bg-blue-50" : "text-slate-500 hover:text-slate-800"
-            )}
-          >
-            <Award className="w-4 h-4" />
-            <span>Certs</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveDashboardTab("hub")}
-            className={cn(
-              "flex-1 min-h-[48px] flex flex-col items-center justify-center gap-0.5 rounded-xl text-[10px] font-bold transition-colors cursor-pointer",
-              activeDashboardTab === "hub" ? "text-[#17458F] bg-blue-50" : "text-slate-500 hover:text-slate-800"
-            )}
-          >
-            <FileText className="w-4 h-4" />
-            <span>Hub</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveDashboardTab("tickets")}
-            className={cn(
-              "flex-1 min-h-[48px] flex flex-col items-center justify-center gap-0.5 rounded-xl text-[10px] font-bold transition-colors cursor-pointer",
-              activeDashboardTab === "tickets" ? "text-[#17458F] bg-blue-50" : "text-slate-500 hover:text-slate-800"
-            )}
-          >
-            <LifeBuoy className="w-4 h-4" />
-            <span>Tickets</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveDashboardTab("accreditation")}
-            className={cn(
-              "flex-1 min-h-[48px] flex flex-col items-center justify-center gap-0.5 rounded-xl text-[10px] font-bold transition-colors cursor-pointer",
-              activeDashboardTab === "accreditation" ? "text-[#17458F] bg-blue-50" : "text-slate-500 hover:text-slate-800"
-            )}
-          >
-            <ShieldCheck className="w-4 h-4" />
-            <span>Badge</span>
-          </button>
-        </div>
-      </nav>
 
     </div>
   );
