@@ -254,13 +254,6 @@ export default function MobileRegistrationsPage() {
                 >
                   Browse Events ({events.length})
                 </button>
-                <button
-                  type="button"
-                  onClick={() => setSelectedEventSlug("all")}
-                  className="min-h-[44px] px-4 rounded-2xl border border-slate-200 bg-white text-slate-700 text-xs font-semibold cursor-pointer"
-                >
-                  All Events
-                </button>
               </div>
             }
           />

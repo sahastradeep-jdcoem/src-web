@@ -2404,28 +2404,19 @@ export default function AdminRegistrationsPage() {
               Select an Event to View Responses
             </h3>
             <p className="text-xs text-slate-500 leading-relaxed">
-              Choose a specific competition or event from the filter above to load responses and analytics. You can also select <strong>&quot;All Events &amp; Forms&quot;</strong> to inspect the entire cohort.
+              Choose a specific competition or event from the filter above to load responses and analytics.
             </p>
           </div>
           <div className="pt-2 flex flex-wrap items-center justify-center gap-3">
             <Button
               type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => setIsEventDropdownOpen(true)}
-              className="rounded-xl border-slate-200 text-slate-700 hover:border-[#17458F] text-xs font-bold"
-            >
-              <Search className="w-3.5 h-3.5 mr-1.5 text-slate-400" />
-              Browse Events ({filteredDropdownEvents.length})
-            </Button>
-            <Button
-              type="button"
               variant="primary"
               size="sm"
-              onClick={() => handleSelectEventOption("all")}
+              onClick={() => setIsEventDropdownOpen(true)}
               className="rounded-xl bg-[#17458F] text-white text-xs font-bold shadow-xs hover:bg-[#123670]"
             >
-              Load All Events ({clubScopedRegistrations.length})
+              <Search className="w-3.5 h-3.5 mr-1.5" />
+              Browse Events ({filteredDropdownEvents.length})
             </Button>
           </div>
         </div>

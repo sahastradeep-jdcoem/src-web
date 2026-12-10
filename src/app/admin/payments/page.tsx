@@ -3152,7 +3152,7 @@ export default function AdminPaymentsPage() {
                           onClick={() => setSelectedEventSlug("all")}
                           className="px-3.5 py-2 rounded-xl bg-[#17458F] hover:bg-[#123670] text-xs font-bold text-white shadow-xs transition-all cursor-pointer"
                         >
-                          Load All Events
+                          All Pending Approvals
                         </button>
                       </div>
                     </div>
