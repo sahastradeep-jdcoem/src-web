@@ -43,7 +43,10 @@ import {
   Send,
   Edit2,
   Power,
-  MessageCircle
+  MessageCircle,
+  Search,
+  X,
+  LifeBuoy
 } from "lucide-react";
 import { WhatsAppJoinCard } from "@/components/forms/WhatsAppJoinCard";
 import { 
@@ -223,7 +226,20 @@ export default function StudentDashboardPage() {
   const [hubResponses, setHubResponses] = useState<ListingResponseRecord[]>([]);
   
   // Navigation & Sub-filters
-  const [activeDashboardTab, setActiveDashboardTab] = useState<"passes" | "hub" | "src_portal" | "accreditation" | "certificates">("passes");
+  const [activeDashboardTab, setActiveDashboardTab] = useState<"passes" | "hub" | "tickets" | "src_portal" | "accreditation" | "certificates">("passes");
+  const [studentTickets, setStudentTickets] = useState<Array<{
+    id: string;
+    subject: string;
+    message: string;
+    eventName?: string;
+    utrNumber?: string;
+    submittedAt: string;
+    status: string;
+    adminNotes?: string;
+    updatedAt?: string;
+  }>>([]);
+  const [isTicketsLoading, setIsTicketsLoading] = useState(false);
+  const [ticketsError, setTicketsError] = useState<string | null>(null);
   const [certificates, setCertificates] = useState<CertificateRecord[]>([]);
   const [isCertificatesLoading, setIsCertificatesLoading] = useState(true);
   const [downloadingCert, setDownloadingCert] = useState<CertificateRecord | null>(null);
@@ -250,6 +266,7 @@ export default function StudentDashboardPage() {
     }
   };
   const [passFilter, setPassFilter] = useState<"ALL" | "UPCOMING" | "CHECKED_IN">("ALL");
+  const [passSearch, setPassSearch] = useState("");
   const [srcFilter, setSrcFilter] = useState<"ALL" | "DIRECT" | "UPDATE" | "EVENT" | "PAYMENT" | "FORM">("ALL");
 
   // Interaction Modals
@@ -436,6 +453,70 @@ export default function StudentDashboardPage() {
       unsubListings();
     };
   }, [activeDashboardTab]);
+
+  // Lazy-load student support/inquiry tickets ONLY when opening Tickets tab (60s sessionStorage cache, 0 onSnapshot)
+  const loadStudentTickets = async (force = false) => {
+    if (!user?.uid && !user?.email) return;
+    const cacheKey = `src_student_tickets_cache_${user.uid || user.email}`;
+
+    // Instant local hydration from contact_submissions backup + sessionStorage cache
+    if (typeof window !== "undefined") {
+      try {
+        const sessRaw = sessionStorage.getItem(cacheKey);
+        if (sessRaw) {
+          const parsed = JSON.parse(sessRaw);
+          if (Array.isArray(parsed?.tickets)) {
+            setStudentTickets(parsed.tickets);
+            if (!force && parsed.expiresAt > Date.now()) {
+              return;
+            }
+          }
+        } else {
+          const localRaw = JSON.parse(localStorage.getItem("src_contact_submissions") || "[]");
+          const cleanEmail = (user?.email || "").trim().toLowerCase();
+          if (Array.isArray(localRaw) && cleanEmail) {
+            const localMatched = localRaw.filter((t: any) => (t?.email || "").trim().toLowerCase() === cleanEmail);
+            if (localMatched.length > 0) setStudentTickets(localMatched);
+          }
+        }
+      } catch {}
+    }
+
+    setIsTicketsLoading(true);
+    setTicketsError(null);
+    try {
+      const { getCurrentIdToken } = await import("@/lib/firebase/auth");
+      const token = await getCurrentIdToken(false).catch(() => null);
+      if (!token) {
+        setIsTicketsLoading(false);
+        return;
+      }
+      const res = await fetch("/api/student/tickets", {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (!res.ok) {
+        throw new Error("Could not fetch query tickets");
+      }
+      const json = await res.json();
+      const tickets = Array.isArray(json.tickets) ? json.tickets : [];
+      setStudentTickets(tickets);
+      if (typeof window !== "undefined") {
+        try {
+          sessionStorage.setItem(cacheKey, JSON.stringify({ tickets, expiresAt: Date.now() + 60_000 }));
+        } catch {}
+      }
+    } catch {
+      setTicketsError("Could not refresh ticket status right now.");
+    } finally {
+      setIsTicketsLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (activeDashboardTab !== "tickets") return;
+    loadStudentTickets(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeDashboardTab, user?.uid, user?.email]);
 
   useEffect(() => {
     let isCurrent = true;
@@ -1150,14 +1231,33 @@ export default function StudentDashboardPage() {
     setEditingFormIds((prev) => ({ ...prev, [dispatch.id]: true }));
   };
 
-  // Filtered Passes
+  // Filtered Passes (pure client-side, zero Firestore reads)
   const filteredPasses = useMemo(() => {
+    const q = passSearch.trim().toLowerCase();
     return registrations.filter((r) => {
-      if (passFilter === "CHECKED_IN") return r.status === "CHECKED_IN";
-      if (passFilter === "UPCOMING") return r.status !== "CHECKED_IN" && r.status !== "CANCELLED";
-      return true;
+      if (passFilter === "CHECKED_IN" && r.status !== "CHECKED_IN") return false;
+      if (passFilter === "UPCOMING" && (r.status === "CHECKED_IN" || r.status === "CANCELLED")) return false;
+      if (!q) return true;
+      return (
+        (r.eventName || "").toLowerCase().includes(q) ||
+        (r.ticketCode || "").toLowerCase().includes(q) ||
+        (r.registrationId || "").toLowerCase().includes(q)
+      );
     });
-  }, [registrations, passFilter]);
+  }, [registrations, passFilter, passSearch]);
+
+  const upcomingPassesCount = useMemo(
+    () => registrations.filter((r) => r.status !== "CHECKED_IN" && r.status !== "CANCELLED").length,
+    [registrations]
+  );
+  const attendedPassesCount = useMemo(
+    () => registrations.filter((r) => r.status === "CHECKED_IN").length,
+    [registrations]
+  );
+  const nextUpcomingPass = useMemo(
+    () => registrations.find((r) => r.status !== "CHECKED_IN" && r.status !== "CANCELLED") || null,
+    [registrations]
+  );
 
   // User details presentation
   const isFaculty = user?.userType === "FACULTY" || user?.role === "FACULTY";
@@ -1479,106 +1579,120 @@ export default function StudentDashboardPage() {
         </div>
       </section>
 
-      {/* 2. BALANCED 4-CARD KPI RIBBON (2x2 on Mobile/Tablet, 4x1 on Desktop) */}
+      {/* 2. CAMPUS WALLET SUMMARY STRIP & 1-TAP NEXT PASS */}
       <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 -mt-7 relative z-20">
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-          
-          {/* Card 1: Active Passes */}
-          <div 
-            onClick={() => setActiveDashboardTab("passes")}
-            className="p-4 sm:p-5 rounded-2xl bg-white border border-slate-200/80 shadow-sm hover:shadow-md transition-all cursor-pointer group"
-          >
-            <div className="flex items-center justify-between pb-2">
-              <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                Active Passes
+        <div className="rounded-2xl bg-white border border-slate-200/90 shadow-md p-3 sm:p-4 flex flex-col md:flex-row md:items-center justify-between gap-3 sm:gap-4">
+          {/* Compact Inline Wallet Counters */}
+          <div className="grid grid-cols-4 gap-1 sm:gap-2 flex-1">
+            <button
+              type="button"
+              onClick={() => {
+                setActiveDashboardTab("passes");
+                setPassFilter("UPCOMING");
+              }}
+              className="text-left px-2.5 sm:px-3.5 py-2 rounded-xl hover:bg-slate-50 transition-colors cursor-pointer group focus-visible:outline-2 focus-visible:outline-[#17458F]"
+            >
+              <span className="block text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                Upcoming
               </span>
-              <div className="h-8 w-8 rounded-xl bg-orange-50 text-[#E78023] flex items-center justify-center group-hover:scale-105 transition-transform">
-                <Ticket className="w-4 h-4" />
-              </div>
-            </div>
-            <p className="font-heading font-black text-2xl text-slate-900">
-              <MetricValueLoader
-                isLoading={isInitialLoading}
-                value={registrations.filter((r) => r.status !== "CHECKED_IN" && r.status !== "CANCELLED").length}
-                hasCachedValue={registrations.length > 0 || !isInitialLoading}
-              />
-            </p>
+              <span className="font-heading font-black text-lg sm:text-xl text-[#E78023]">
+                <MetricValueLoader
+                  isLoading={isInitialLoading}
+                  value={upcomingPassesCount}
+                  hasCachedValue={registrations.length > 0 || !isInitialLoading}
+                />
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setActiveDashboardTab("passes");
+                setPassFilter("CHECKED_IN");
+              }}
+              className="text-left px-2.5 sm:px-3.5 py-2 rounded-xl hover:bg-slate-50 transition-colors cursor-pointer group focus-visible:outline-2 focus-visible:outline-[#17458F]"
+            >
+              <span className="block text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                Attended
+              </span>
+              <span className="font-heading font-black text-lg sm:text-xl text-emerald-700">
+                <MetricValueLoader
+                  isLoading={isInitialLoading}
+                  value={attendedPassesCount}
+                  hasCachedValue={registrations.length > 0 || !isInitialLoading}
+                />
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveDashboardTab("certificates")}
+              className="text-left px-2.5 sm:px-3.5 py-2 rounded-xl hover:bg-slate-50 transition-colors cursor-pointer group focus-visible:outline-2 focus-visible:outline-[#17458F]"
+            >
+              <span className="block text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                Certs
+              </span>
+              <span className="font-heading font-black text-lg sm:text-xl text-amber-600">
+                <MetricValueLoader
+                  isLoading={isCertificatesLoading}
+                  value={certificates.length}
+                  hasCachedValue={certificates.length > 0 || !isCertificatesLoading}
+                />
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveDashboardTab("hub")}
+              className="text-left px-2.5 sm:px-3.5 py-2 rounded-xl hover:bg-slate-50 transition-colors cursor-pointer group focus-visible:outline-2 focus-visible:outline-[#17458F]"
+            >
+              <span className="block text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                Hub
+              </span>
+              <span className="font-heading font-black text-lg sm:text-xl text-[#17458F]">
+                <MetricValueLoader
+                  isLoading={isHubLoading}
+                  value={hubResponses.length}
+                  hasCachedValue={hubResponses.length > 0 || !isHubLoading}
+                />
+              </span>
+            </button>
           </div>
 
-          {/* Card 2: My Certificates */}
-          <div 
-            onClick={() => setActiveDashboardTab("certificates")}
-            className="p-4 sm:p-5 rounded-2xl bg-white border border-slate-200/80 shadow-sm hover:shadow-md transition-all cursor-pointer group"
-          >
-            <div className="flex items-center justify-between pb-2">
-              <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                My Certificates
-              </span>
-              <div className="h-8 w-8 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center group-hover:scale-105 transition-transform">
-                <Award className="w-4 h-4" />
+          {/* 1-Tap Next Gate Pass Spotlight */}
+          {nextUpcomingPass ? (
+            <button
+              type="button"
+              onClick={() => setSelectedTicket(nextUpcomingPass)}
+              className="min-h-[44px] px-4 py-2.5 rounded-xl bg-[#17458F] hover:bg-[#123670] text-white flex items-center justify-between md:justify-center gap-3 shadow-sm transition-all cursor-pointer shrink-0 group focus-visible:outline-2 focus-visible:outline-[#E78023]"
+            >
+              <div className="flex items-center gap-2.5 min-w-0">
+                <QrCode className="w-4 h-4 text-[#E78023] shrink-0" />
+                <div className="text-left min-w-0">
+                  <span className="block text-[9px] font-bold uppercase tracking-widest text-blue-200 leading-none">
+                    Next Gate Pass
+                  </span>
+                  <span className="block text-xs font-extrabold truncate max-w-[180px] sm:max-w-[220px]">
+                    {nextUpcomingPass.eventName}
+                  </span>
+                </div>
               </div>
-            </div>
-            <p className="font-heading font-black text-2xl text-amber-600">
-              <MetricValueLoader
-                isLoading={isCertificatesLoading}
-                value={certificates.length}
-                hasCachedValue={certificates.length > 0 || !isCertificatesLoading}
-              />
-            </p>
-          </div>
-
-          {/* Card 3: Events Attended */}
-          <div 
-            onClick={() => {
-              setActiveDashboardTab("passes");
-              setPassFilter("CHECKED_IN");
-            }}
-            className="p-4 sm:p-5 rounded-2xl bg-white border border-slate-200/80 shadow-sm hover:shadow-md transition-all cursor-pointer group"
-          >
-            <div className="flex items-center justify-between pb-2">
-              <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                Events Attended
-              </span>
-              <div className="h-8 w-8 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center group-hover:scale-105 transition-transform">
-                <CheckCircle2 className="w-4 h-4" />
-              </div>
-            </div>
-            <p className="font-heading font-black text-2xl text-emerald-700">
-              <MetricValueLoader
-                isLoading={isInitialLoading}
-                value={registrations.filter((r) => r.status === "CHECKED_IN").length}
-                hasCachedValue={registrations.length > 0 || !isInitialLoading}
-              />
-            </p>
-          </div>
-
-          {/* Card 4: Engagement Hub */}
-          <div 
-            onClick={() => setActiveDashboardTab("hub")}
-            className="p-4 sm:p-5 rounded-2xl bg-white border border-slate-200/80 shadow-sm hover:shadow-md transition-all cursor-pointer group"
-          >
-            <div className="flex items-center justify-between pb-2">
-              <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                Hub Activity
-              </span>
-              <div className="h-8 w-8 rounded-xl bg-blue-50 text-[#17458F] flex items-center justify-center group-hover:scale-105 transition-transform">
-                <FileText className="w-4 h-4" />
-              </div>
-            </div>
-            <p className="font-heading font-black text-2xl text-[#17458F]">
-              <MetricValueLoader
-                isLoading={isHubLoading}
-                value={hubResponses.length}
-                hasCachedValue={hubResponses.length > 0 || !isHubLoading}
-              />
-            </p>
-          </div>
-
+              <ArrowRight className="w-4 h-4 text-amber-300 group-hover:translate-x-0.5 transition-transform shrink-0" />
+            </button>
+          ) : (
+            <Link
+              href="/events"
+              className="min-h-[44px] px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 flex items-center justify-center gap-2 text-xs font-bold transition-colors shrink-0"
+            >
+              <Sparkles className="w-4 h-4 text-[#E78023]" />
+              <span>Explore Events</span>
+            </Link>
+          )}
         </div>
       </section>
 
-      {/* 3. MAIN DASHBOARD CONTENT AREA */}
-      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-8 space-y-6">
+      {/* 3. MAIN DASHBOARD WORKSPACE (Desktop Persistent Rail + Main Stage) */}
+      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-6 space-y-6">
         
         {/* Assigned Gatekeeper Clearance Widget */}
         {gatekeeperEvents.length > 0 && (
@@ -1627,8 +1741,174 @@ export default function StudentDashboardPage() {
           </div>
         )}
 
-        {/* Navigation Switcher Tabs (44px+ Touch Targets) */}
-        <div className="relative">
+        {/* DESKTOP PERSISTENT LEFT RAIL + MAIN STAGE */}
+        <div className="lg:flex lg:items-start lg:gap-7">
+          {/* Desktop Left Workspace Navigation Rail */}
+          <aside className="hidden lg:flex lg:flex-col lg:w-64 lg:shrink-0 lg:sticky lg:top-24 space-y-4">
+            <nav aria-label="Student workspace sections" className="rounded-2xl bg-white border border-slate-200/90 p-2 shadow-xs space-y-1">
+              {isVerifiedSrcMember && (
+                <button
+                  type="button"
+                  onClick={() => setActiveDashboardTab("src_portal")}
+                  className={cn(
+                    "w-full min-h-[44px] px-3.5 py-2.5 rounded-xl text-xs font-bold uppercase tracking-wider flex items-center justify-between transition-all cursor-pointer",
+                    activeDashboardTab === "src_portal"
+                      ? "bg-[#E78023] text-white shadow-xs"
+                      : "text-amber-900 bg-amber-50/70 hover:bg-amber-100/80"
+                  )}
+                >
+                  <span className="flex items-center gap-2.5">
+                    <Award className="w-4 h-4 shrink-0" />
+                    <span>SRC Operations</span>
+                  </span>
+                  <span className={cn(
+                    "text-[10px] px-2 py-0.5 rounded-full font-extrabold",
+                    activeDashboardTab === "src_portal" ? "bg-white/20 text-white" : "bg-amber-200/80 text-amber-950"
+                  )}>
+                    {directDispatchesCount > 0 ? `${directDispatchesCount} Direct` : userSrcDispatches.length}
+                  </span>
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={() => setActiveDashboardTab("passes")}
+                className={cn(
+                  "w-full min-h-[44px] px-3.5 py-2.5 rounded-xl text-xs font-bold uppercase tracking-wider flex items-center justify-between transition-all cursor-pointer",
+                  activeDashboardTab === "passes"
+                    ? "bg-[#17458F] text-white shadow-xs"
+                    : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+                )}
+              >
+                <span className="flex items-center gap-2.5">
+                  <Ticket className="w-4 h-4 shrink-0" />
+                  <span>Event Passes</span>
+                </span>
+                <span className={cn(
+                  "text-[10px] px-2 py-0.5 rounded-full font-bold",
+                  activeDashboardTab === "passes" ? "bg-white/20 text-white" : "bg-slate-100 text-slate-700"
+                )}>
+                  {registrations.length}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setActiveDashboardTab("certificates")}
+                className={cn(
+                  "w-full min-h-[44px] px-3.5 py-2.5 rounded-xl text-xs font-bold uppercase tracking-wider flex items-center justify-between transition-all cursor-pointer",
+                  activeDashboardTab === "certificates"
+                    ? "bg-[#17458F] text-white shadow-xs"
+                    : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+                )}
+              >
+                <span className="flex items-center gap-2.5">
+                  <Award className="w-4 h-4 shrink-0" />
+                  <span>My Certificates</span>
+                </span>
+                <span className={cn(
+                  "text-[10px] px-2 py-0.5 rounded-full font-bold",
+                  activeDashboardTab === "certificates" ? "bg-white/20 text-white" : "bg-amber-100 text-amber-800"
+                )}>
+                  {certificates.length}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setActiveDashboardTab("hub")}
+                className={cn(
+                  "w-full min-h-[44px] px-3.5 py-2.5 rounded-xl text-xs font-bold uppercase tracking-wider flex items-center justify-between transition-all cursor-pointer",
+                  activeDashboardTab === "hub"
+                    ? "bg-[#17458F] text-white shadow-xs"
+                    : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+                )}
+              >
+                <span className="flex items-center gap-2.5">
+                  <FileText className="w-4 h-4 shrink-0" />
+                  <span>Hub Activity</span>
+                </span>
+                <span className={cn(
+                  "text-[10px] px-2 py-0.5 rounded-full font-bold",
+                  activeDashboardTab === "hub" ? "bg-white/20 text-white" : "bg-slate-100 text-slate-700"
+                )}>
+                  {hubResponses.length}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setActiveDashboardTab("tickets")}
+                className={cn(
+                  "w-full min-h-[44px] px-3.5 py-2.5 rounded-xl text-xs font-bold uppercase tracking-wider flex items-center justify-between transition-all cursor-pointer",
+                  activeDashboardTab === "tickets"
+                    ? "bg-[#17458F] text-white shadow-xs"
+                    : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+                )}
+              >
+                <span className="flex items-center gap-2.5">
+                  <LifeBuoy className="w-4 h-4 shrink-0" />
+                  <span>Query Tickets</span>
+                </span>
+                {studentTickets.length > 0 && (
+                  <span className={cn(
+                    "text-[10px] px-2 py-0.5 rounded-full font-bold",
+                    activeDashboardTab === "tickets" ? "bg-white/20 text-white" : "bg-slate-100 text-slate-700"
+                  )}>
+                    {studentTickets.length}
+                  </span>
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setActiveDashboardTab("accreditation")}
+                className={cn(
+                  "w-full min-h-[44px] px-3.5 py-2.5 rounded-xl text-xs font-bold uppercase tracking-wider flex items-center justify-between transition-all cursor-pointer",
+                  activeDashboardTab === "accreditation"
+                    ? "bg-[#17458F] text-white shadow-xs"
+                    : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+                )}
+              >
+                <span className="flex items-center gap-2.5">
+                  <ShieldCheck className="w-4 h-4 shrink-0" />
+                  <span>Digital ID Badge</span>
+                </span>
+              </button>
+            </nav>
+
+            {/* Quick Campus Links */}
+            <div className="rounded-2xl bg-white border border-slate-200/90 p-3.5 shadow-xs space-y-2">
+              <p className="text-[10px] font-extrabold uppercase tracking-widest text-slate-400 px-1">
+                Quick Shortcuts
+              </p>
+              <Link
+                href="/events"
+                className="flex items-center justify-between px-2.5 py-2 rounded-xl text-xs font-semibold text-slate-700 hover:bg-slate-50 transition-colors"
+              >
+                <span>Browse Events</span>
+                <ArrowRight className="w-3.5 h-3.5 text-slate-400" />
+              </Link>
+              <Link
+                href="/hub"
+                className="flex items-center justify-between px-2.5 py-2 rounded-xl text-xs font-semibold text-slate-700 hover:bg-slate-50 transition-colors"
+              >
+                <span>Engagement Hub</span>
+                <ArrowRight className="w-3.5 h-3.5 text-slate-400" />
+              </Link>
+              <Link
+                href="/verify"
+                className="flex items-center justify-between px-2.5 py-2 rounded-xl text-xs font-semibold text-slate-700 hover:bg-slate-50 transition-colors"
+              >
+                <span>Verify Credential</span>
+                <ArrowRight className="w-3.5 h-3.5 text-slate-400" />
+              </Link>
+            </div>
+          </aside>
+
+          <div className="flex-1 min-w-0 space-y-6">
+        {/* Mobile & Tablet Navigation Switcher Tabs (44px+ Touch Targets) */}
+        <div className="relative lg:hidden">
           <div className="flex items-center justify-between bg-white border border-slate-200/80 rounded-2xl p-1.5 sm:p-2 shadow-xs gap-3 overflow-x-auto no-scrollbar pr-8 sm:pr-2">
             <div className="flex items-center gap-1.5 sm:gap-2">
             
@@ -1721,6 +2001,27 @@ export default function StudentDashboardPage() {
               }`}>
                 {hubResponses.length}
               </span>
+            </button>
+
+            {/* Tab 5: Support Tickets & Query Status */}
+            <button
+              type="button"
+              onClick={() => setActiveDashboardTab("tickets")}
+              className={`min-h-[44px] sm:min-h-[40px] px-4 py-2 rounded-xl font-heading font-bold text-xs uppercase tracking-wider transition-all flex items-center gap-2 cursor-pointer whitespace-nowrap ${
+                activeDashboardTab === "tickets"
+                  ? "bg-[#17458F] text-white shadow-sm"
+                  : "bg-slate-50 text-slate-600 hover:bg-slate-100"
+              }`}
+            >
+              <LifeBuoy className="w-4 h-4" />
+              <span>Tickets</span>
+              {studentTickets.length > 0 && (
+                <span className={`text-[10px] px-1.5 py-0.2 rounded-full ${
+                  activeDashboardTab === "tickets" ? "bg-white/20 text-white" : "bg-white text-slate-700 font-bold border border-slate-200"
+                }`}>
+                  {studentTickets.length}
+                </span>
+              )}
             </button>
 
             {/* Tab 5: Mobile/Tablet-only Accreditation Card Tab */}
@@ -2805,12 +3106,12 @@ export default function StudentDashboardPage() {
         {activeDashboardTab === "passes" && (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
             
-            {/* Left 8 Cols: Passes List & Filters */}
-            <div className="lg:col-span-8 space-y-5">
+            {/* Left 8 Cols on xl, full width on lg: Passes List & Filters */}
+            <div className="lg:col-span-12 xl:col-span-8 space-y-5">
               
-              {/* Filter sub-tabs (44px+ touch targets, scrollable on mobile) */}
-              <div className="flex items-center justify-between gap-3 p-2 sm:p-3 rounded-2xl bg-white border border-slate-200/80 shadow-xs overflow-x-auto no-scrollbar">
-                <div className="flex items-center gap-1.5 text-xs">
+              {/* Filter sub-tabs + Client-side Search (44px+ touch targets) */}
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 p-2.5 sm:p-3 rounded-2xl bg-white border border-slate-200/80 shadow-xs">
+                <div className="flex items-center gap-1.5 text-xs overflow-x-auto no-scrollbar">
                   <button
                     type="button"
                     onClick={() => setPassFilter("ALL")}
@@ -2832,7 +3133,7 @@ export default function StudentDashboardPage() {
                         : "bg-slate-100 text-slate-600 hover:bg-slate-200"
                     }`}
                   >
-                    Upcoming & Active
+                    Upcoming ({upcomingPassesCount})
                   </button>
 
                   <button
@@ -2844,9 +3145,33 @@ export default function StudentDashboardPage() {
                         : "bg-slate-100 text-slate-600 hover:bg-slate-200"
                     }`}
                   >
-                    Attended ({registrations.filter((r) => r.status === "CHECKED_IN").length})
+                    Attended ({attendedPassesCount})
                   </button>
                 </div>
+
+                {registrations.length > 2 && (
+                  <div className="relative w-full sm:w-56 shrink-0">
+                    <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <input
+                      type="text"
+                      value={passSearch}
+                      onChange={(e) => setPassSearch(e.target.value)}
+                      placeholder="Filter passes..."
+                      aria-label="Filter event passes"
+                      className="w-full min-h-[44px] sm:min-h-[36px] pl-8 pr-9 rounded-xl bg-slate-50 border border-slate-200 text-base sm:text-xs text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-[#17458F] focus:bg-white transition-colors"
+                    />
+                    {passSearch && (
+                      <button
+                        type="button"
+                        onClick={() => setPassSearch("")}
+                        aria-label="Clear pass filter"
+                        className="absolute right-0 top-1/2 -translate-y-1/2 min-w-[44px] min-h-[44px] sm:min-w-[36px] sm:min-h-[36px] flex items-center justify-center text-slate-400 hover:text-slate-600 cursor-pointer"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+                )}
               </div>
 
               {/* Passes Cards List (Independent Non-Blocking Skeleton) */}
@@ -3008,15 +3333,15 @@ export default function StudentDashboardPage() {
                             </div>
                           </div>
 
-                          {/* Quick Pass Actions */}
-                          <div className="flex flex-wrap items-center gap-2 shrink-0 pt-2 sm:pt-0 border-t sm:border-t-0 border-slate-100">
+                          {/* Quick Pass Actions (Tactile Ticket-Stub Divider & 44px+ Touch Targets) */}
+                          <div className="flex flex-wrap items-center gap-2 shrink-0 pt-3 sm:pt-0 border-t border-dashed sm:border-t-0 border-slate-200">
                             <button
                               type="button"
                               onClick={() => setSelectedTicket(pass)}
-                              className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#E78023] hover:bg-[#D26E17] active:scale-[0.98] text-white font-bold text-xs shadow-xs shadow-[#E78023]/20 transition-all cursor-pointer flex-1 sm:flex-initial"
+                              className="inline-flex items-center justify-center gap-1.5 min-h-[44px] sm:min-h-[38px] px-4 py-2 rounded-xl bg-[#E78023] hover:bg-[#D26E17] active:scale-[0.98] text-white font-bold text-xs shadow-xs shadow-[#E78023]/20 transition-all cursor-pointer flex-1 sm:flex-initial"
                             >
-                              <QrCode className="w-3.5 h-3.5 shrink-0" />
-                              <span>PASS</span>
+                              <QrCode className="w-4 h-4 shrink-0" />
+                              <span>Open Pass</span>
                             </button>
 
                             {groupUrl && (
@@ -3024,9 +3349,9 @@ export default function StudentDashboardPage() {
                                 href={groupUrl}
                                 target="_blank"
                                 rel="noopener noreferrer"
-                                className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#25D366] hover:bg-[#20bd5a] active:bg-[#1da850] text-white font-bold text-xs shadow-xs transition-all cursor-pointer flex-1 sm:flex-initial"
+                                className="inline-flex items-center justify-center gap-1.5 min-h-[44px] sm:min-h-[38px] px-4 py-2 rounded-xl bg-[#25D366] hover:bg-[#20bd5a] active:bg-[#1da850] text-white font-bold text-xs shadow-xs transition-all cursor-pointer flex-1 sm:flex-initial"
                               >
-                                <MessageCircle className="w-3.5 h-3.5 fill-white shrink-0" />
+                                <MessageCircle className="w-4 h-4 fill-white shrink-0" />
                                 <span>Join Group</span>
                               </a>
                             )}
@@ -3035,7 +3360,7 @@ export default function StudentDashboardPage() {
                               <button
                                 type="button"
                                 onClick={() => setCancellingTicket(pass)}
-                                className="text-[11px] font-semibold text-slate-400 hover:text-rose-600 transition-colors py-1 cursor-pointer ml-auto sm:ml-0"
+                                className="min-h-[44px] sm:min-h-[38px] px-2.5 text-[11px] font-semibold text-slate-400 hover:text-rose-600 transition-colors cursor-pointer ml-auto sm:ml-0"
                               >
                                 Cancel Pass
                               </button>
@@ -3050,8 +3375,8 @@ export default function StudentDashboardPage() {
               )}
             </div>
 
-            {/* Right 4 Cols: Persistent Digital Student / Council Accreditation Card */}
-            <div className="hidden lg:block lg:col-span-4 sticky top-24 space-y-4">
+            {/* Right 4 Cols on xl: Persistent Digital Student / Council Accreditation Card */}
+            <div className="hidden xl:block xl:col-span-4 sticky top-24 space-y-4">
               <div className="flex items-center justify-between px-1">
                 <h3 className="font-heading font-extrabold text-sm uppercase tracking-wider text-slate-700">
                   Digital Accreditation Pass
@@ -3457,18 +3782,25 @@ export default function StudentDashboardPage() {
                         </div>
                       </div>
 
-                      {/* Card Action Buttons: Keep only PNG download */}
-                      <div className="p-3 bg-slate-50 border-t border-slate-100">
+                      {/* Card Action Buttons (44px+ Touch Targets) */}
+                      <div className="p-3 bg-slate-50 border-t border-slate-100 flex items-center gap-2">
                         <Button
                           size="sm"
                           variant="primary"
                           disabled={isDownloadingCertId === cert.id}
                           onClick={() => handleDownloadCertificate(cert)}
-                          className="w-full text-xs font-bold bg-[#17458F] text-white hover:bg-[#0f2e60] py-2 flex items-center justify-center gap-1.5 shadow-2xs"
+                          className="flex-1 min-h-[44px] sm:min-h-[38px] text-xs font-bold bg-[#17458F] text-white hover:bg-[#0f2e60] py-2 flex items-center justify-center gap-1.5 shadow-2xs"
                         >
                           <Download className="w-3.5 h-3.5" />
-                          {isDownloadingCertId === cert.id ? "Saving PNG..." : "Download Certificate (PNG)"}
+                          {isDownloadingCertId === cert.id ? "Saving PNG..." : "Download PNG"}
                         </Button>
+                        <Link
+                          href={`/verify/certificate/${encodeURIComponent(cert.certificateNumber || cert.id)}`}
+                          className="min-h-[44px] sm:min-h-[38px] px-3.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors shrink-0"
+                        >
+                          <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
+                          <span>Verify</span>
+                        </Link>
                       </div>
                     </div>
                   );
@@ -3478,6 +3810,161 @@ export default function StudentDashboardPage() {
           </div>
         )}
 
+        {/* ------------------------------------------------------------- */}
+        {/* TAB: SUPPORT TICKETS & QUERY STATUS */}
+        {/* ------------------------------------------------------------- */}
+        {activeDashboardTab === "tickets" && (
+          <div className="space-y-4">
+            <div className="p-4 sm:p-5 rounded-2xl bg-white border border-slate-200 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <h3 className="font-heading font-bold text-sm text-slate-800 uppercase tracking-wider flex items-center gap-2">
+                  <LifeBuoy className="w-4 h-4 text-[#17458F]" />
+                  <span>Support Tickets & Query Status</span>
+                </h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Track live resolution status and SRC Council responses for inquiries raised with your account.
+                </p>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => loadStudentTickets(true)}
+                  disabled={isTicketsLoading}
+                  className="min-h-[44px] sm:min-h-[38px] px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-60"
+                >
+                  <RefreshCw className={cn("w-3.5 h-3.5", isTicketsLoading && "animate-spin")} />
+                  <span>Refresh</span>
+                </button>
+                <Link
+                  href="/contact"
+                  className="min-h-[44px] sm:min-h-[38px] inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#17458F] text-white text-xs font-bold hover:bg-[#123670] transition-all cursor-pointer"
+                >
+                  <span>Raise New Query</span>
+                  <ExternalLink className="w-3.5 h-3.5" />
+                </Link>
+              </div>
+            </div>
+
+            {ticketsError && (
+              <div className="p-3.5 rounded-2xl bg-amber-50 border border-amber-200 text-amber-900 text-xs font-medium">
+                {ticketsError}
+              </div>
+            )}
+
+            {isTicketsLoading && studentTickets.length === 0 ? (
+              <SectionCardSkeleton count={2} variant="row" />
+            ) : studentTickets.length === 0 ? (
+              <div className="p-10 sm:p-12 text-center rounded-3xl bg-white border border-dashed border-slate-200 space-y-3">
+                <div className="w-12 h-12 rounded-2xl bg-blue-50 text-[#17458F] flex items-center justify-center mx-auto">
+                  <LifeBuoy className="w-6 h-6" />
+                </div>
+                <h4 className="font-heading font-bold text-base text-slate-800">No Support Tickets Yet</h4>
+                <p className="text-xs text-slate-500 max-w-sm mx-auto">
+                  Need help with a registration, payment UTR verification, or certificate? Submit a query and track its resolution here.
+                </p>
+                <Link
+                  href="/contact"
+                  className="inline-flex items-center gap-2 min-h-[44px] px-5 py-2.5 rounded-xl bg-[#E78023] hover:bg-[#D26E17] text-white text-xs font-bold uppercase tracking-wider shadow-xs transition-colors"
+                >
+                  <span>Contact SRC Support</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </Link>
+              </div>
+            ) : (
+              <div className="space-y-3.5">
+                {studentTickets.map((ticket) => {
+                  const statusNorm = (ticket.status || "new").toLowerCase();
+                  const statusLabel =
+                    statusNorm === "resolved"
+                      ? "Resolved"
+                      : statusNorm === "in_progress"
+                      ? "In Progress"
+                      : statusNorm === "closed"
+                      ? "Closed"
+                      : "Open / Received";
+                  const statusClasses =
+                    statusNorm === "resolved"
+                      ? "bg-emerald-50 text-emerald-800 border-emerald-200"
+                      : statusNorm === "in_progress"
+                      ? "bg-amber-50 text-amber-800 border-amber-200"
+                      : statusNorm === "closed"
+                      ? "bg-slate-100 text-slate-600 border-slate-200"
+                      : "bg-blue-50 text-[#17458F] border-blue-200";
+
+                  return (
+                    <div
+                      key={ticket.id}
+                      className="rounded-2xl bg-white border border-slate-200 p-4 sm:p-5 shadow-xs space-y-3"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className={cn("text-[10px] font-extrabold uppercase tracking-wider px-2.5 py-1 rounded-full border", statusClasses)}>
+                            {statusLabel}
+                          </span>
+                          <span className="text-[11px] font-mono text-slate-400">
+                            #{ticket.id.slice(0, 12)}
+                          </span>
+                        </div>
+                        <span className="text-[11px] text-slate-400">
+                          {ticket.submittedAt
+                            ? new Date(ticket.submittedAt).toLocaleDateString("en-IN", {
+                                day: "numeric",
+                                month: "short",
+                                year: "numeric",
+                              })
+                            : "Recently submitted"}
+                        </span>
+                      </div>
+
+                      <div className="space-y-1">
+                        <h4 className="font-heading font-extrabold text-sm sm:text-base text-slate-900">
+                          {ticket.subject}
+                        </h4>
+                        {(ticket.eventName || ticket.utrNumber) && (
+                          <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-500">
+                            {ticket.eventName && (
+                              <span className="px-2 py-0.5 rounded-md bg-slate-100 font-semibold text-slate-700">
+                                Event: {ticket.eventName}
+                              </span>
+                            )}
+                            {ticket.utrNumber && (
+                              <span className="px-2 py-0.5 rounded-md bg-slate-100 font-mono font-semibold text-slate-700">
+                                UTR: {ticket.utrNumber}
+                              </span>
+                            )}
+                          </div>
+                        )}
+                      </div>
+
+                      <p className="text-xs sm:text-sm text-slate-600 leading-relaxed whitespace-pre-line">
+                        {ticket.message}
+                      </p>
+
+                      {ticket.adminNotes && (
+                        <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80 space-y-1">
+                          <div className="flex items-center justify-between text-[10px] font-extrabold uppercase tracking-wider text-[#17458F]">
+                            <span>SRC Council Response</span>
+                            {ticket.updatedAt && (
+                              <span className="font-normal text-slate-400">
+                                Updated {new Date(ticket.updatedAt).toLocaleDateString("en-IN", { day: "numeric", month: "short" })}
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-xs text-slate-700 leading-relaxed whitespace-pre-line">
+                            {ticket.adminNotes}
+                          </p>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
+
+          </div>
+        </div>
       </main>
 
       {/* ------------------------------------------------------------- */}
@@ -3849,6 +4336,17 @@ export default function StudentDashboardPage() {
           >
             <FileText className="w-4 h-4" />
             <span>Hub</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveDashboardTab("tickets")}
+            className={cn(
+              "flex-1 min-h-[48px] flex flex-col items-center justify-center gap-0.5 rounded-xl text-[10px] font-bold transition-colors cursor-pointer",
+              activeDashboardTab === "tickets" ? "text-[#17458F] bg-blue-50" : "text-slate-500 hover:text-slate-800"
+            )}
+          >
+            <LifeBuoy className="w-4 h-4" />
+            <span>Tickets</span>
           </button>
           <button
             type="button"
