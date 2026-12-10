@@ -45,6 +45,7 @@ export function MobileBottomNavigation() {
 
   const isMoreActive =
     pathname.startsWith("/admin/mobile/engagement") ||
+    pathname.startsWith("/admin/mobile/tickets") ||
     pathname.startsWith("/admin/mobile/inquiries");
 
   const navItems = [
@@ -209,7 +210,7 @@ export function MobileBottomNavigation() {
 
             {canInquiries && (
               <Link
-                href="/admin/mobile/inquiries"
+                href="/admin/mobile/tickets"
                 onClick={() => setIsMoreOpen(false)}
                 className="flex items-center justify-between gap-3 px-4 py-3.5 min-h-[52px] hover:bg-slate-50 active:bg-slate-100 transition-colors"
               >
@@ -219,7 +220,7 @@ export function MobileBottomNavigation() {
                   </div>
                   <div>
                     <div className="flex items-center gap-2">
-                      <p className="text-sm font-semibold text-slate-900">Inquiries</p>
+                      <p className="text-sm font-semibold text-slate-900">Support Tickets</p>
                       {newInquiriesCount > 0 && (
                         <span className="px-1.5 py-0.5 rounded-full bg-[#E78023] text-white text-[10px] font-bold tabular-nums">
                           {newInquiriesCount} new

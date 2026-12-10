@@ -2492,17 +2492,20 @@ export function subscribeToSiteContent<T>(docId: string, callback: (data: T) => 
   };
 }
 
-import type {
-  TicketCategory,
-  TicketMessage,
-  TicketPriority,
-  TicketStatus,
+import {
+  generateTicketCode,
+  getDisplayTicketCode,
+  type TicketCategory,
+  type TicketMessage,
+  type TicketPriority,
+  type TicketStatus,
 } from "@/types/support";
 
 // -----------------------------------------------------------------------------
 // CONTACT FORM SUBMISSIONS & SUPPORT TICKETS
 // -----------------------------------------------------------------------------
-export const CONTACT_SUBMISSIONS_COLLECTION = "contact_submissions";
+export const CONTACT_SUBMISSIONS_COLLECTION = "support_tickets";
+export const LEGACY_CONTACT_SUBMISSIONS_COLLECTION = "contact_submissions";
 
 export type ContactSubmissionStatus = TicketStatus;
 
@@ -2543,7 +2546,7 @@ function mapContactSubmissionDoc(docId: string, data: Record<string, any>): Cont
     data.submittedAt || (data.createdAt?.toDate ? data.createdAt.toDate().toISOString() : "");
   return {
     id: data.id || docId,
-    ticketCode: data.ticketCode || "",
+    ticketCode: getDisplayTicketCode(data.id || docId, data.ticketCode),
     uid: data.uid || "",
     btId: data.btId || "",
     name: data.name || "Unknown",
@@ -2600,7 +2603,10 @@ export async function submitContactFormToFirestore(submission: {
   }
   try {
     if (db && process.env.NEXT_PUBLIC_FIREBASE_API_KEY) {
-      const sanitized = cleanUndefined(submission);
+      const sanitized = cleanUndefined({
+        ...submission,
+        ticketCode: (submission as any).ticketCode || generateTicketCode(),
+      });
       const docRef = doc(db, CONTACT_SUBMISSIONS_COLLECTION, submission.id);
       await setDoc(docRef, {
         ...sanitized,

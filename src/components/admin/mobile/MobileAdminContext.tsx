@@ -135,7 +135,9 @@ export function MobileAdminProvider({ children }: { children: React.ReactNode })
     pathname.startsWith("/admin/mobile/registrations") ||
     pathname.startsWith("/admin/mobile/payments") ||
     pathname.startsWith("/admin/mobile/events");
-  const needsFullInquiriesRoute = pathname.startsWith("/admin/mobile/inquiries");
+  const needsFullInquiriesRoute =
+    pathname.startsWith("/admin/mobile/tickets") ||
+    pathname.startsWith("/admin/mobile/inquiries");
 
   const [enableFullRegs, setEnableFullRegs] = useState(false);
   const [enableFullInquiries, setEnableFullInquiries] = useState(false);
@@ -253,7 +255,7 @@ export function MobileAdminProvider({ children }: { children: React.ReactNode })
         );
       } else if (db) {
         let active = true;
-        const inqCol = collection(db, "contact_submissions");
+        const inqCol = collection(db, "support_tickets");
         Promise.allSettled([
           getCountFromServer(inqCol).then((s) => s.data().count),
           getCountFromServer(query(inqCol, where("status", "==", "new"))).then((s) => s.data().count),

@@ -26,7 +26,7 @@ export async function GET(req: NextRequest) {
     } catch {}
   }
 
-  const errorRedirectBase = purpose === "sender" ? `${origin}/admin/inquiries` : `${origin}/admin/payments`;
+  const errorRedirectBase = purpose === "sender" ? `${origin}/admin/tickets` : `${origin}/admin/payments`;
 
   const code = req.nextUrl.searchParams.get("code");
   const error = req.nextUrl.searchParams.get("error");
@@ -101,7 +101,7 @@ export async function GET(req: NextRequest) {
         console.warn("Server saveGmailSenderConnection notice:", e);
       });
       return NextResponse.redirect(
-        `${origin}/admin/inquiries?gmail_sender_connected=success&email=${encodeURIComponent(userEmail)}`
+        `${origin}/admin/tickets?gmail_sender_connected=success&email=${encodeURIComponent(userEmail)}`
       );
     }
 

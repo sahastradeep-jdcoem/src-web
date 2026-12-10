@@ -148,12 +148,12 @@ export default function MobileAdminDashboardPage() {
         const ts = new Date(inq.submittedAt || 0).getTime() || 0;
         items.push({
           id: `inq-${inq.id}`,
-          title: `Inquiry: ${inq.subject}`,
+          title: `Ticket: ${inq.subject}`,
           meta: `${inq.name} • ${(inq.status || "new").replace("_", " ")}`,
           time: formatRelativeTime(inq.submittedAt),
           ts,
           tone: (inq.status || "new") === "new" ? "orange" : "blue",
-          href: "/admin/mobile/inquiries",
+          href: "/admin/mobile/tickets",
         });
       });
     }
@@ -196,13 +196,13 @@ export default function MobileAdminDashboardPage() {
       accent: "text-[#17458F] bg-blue-50",
     },
     canInquiries && {
-      label: "New Inquiries",
+      label: "New Tickets",
       value: newInquiriesCount,
       isLoading: isInquiriesLoading,
       hasCache: inquiries.length > 0 || !isInquiriesLoading,
       sub: `${totalInquiriesCount} total`,
       icon: Inbox,
-      href: "/admin/mobile/inquiries",
+      href: "/admin/mobile/tickets",
       accent:
         newInquiriesCount > 0
           ? "text-[#E78023] bg-amber-50"
@@ -342,20 +342,20 @@ export default function MobileAdminDashboardPage() {
               <div className="px-4 py-2.5 bg-slate-50 border-b border-slate-100 flex items-center justify-between">
                 <span className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
                   <Inbox className="w-3.5 h-3.5 text-[#17458F]" />
-                  New Inquiries ({newInquiriesCount})
+                  New Support Tickets ({newInquiriesCount})
                 </span>
                 <Link
-                  href="/admin/mobile/inquiries"
+                  href="/admin/mobile/tickets"
                   className="text-xs font-bold text-[#17458F]"
                 >
-                  Open Inbox
+                  Open Tickets
                 </Link>
               </div>
               <div className="divide-y divide-slate-100">
                 {newInquiriesList.map((inq) => (
                   <Link
                     key={inq.id}
-                    href={`/admin/mobile/inquiries?focus=${encodeURIComponent(inq.id)}`}
+                    href={`/admin/mobile/tickets?focus=${encodeURIComponent(inq.id)}`}
                     className="flex items-center justify-between gap-3 px-4 py-3 min-h-[52px] active:bg-slate-50"
                   >
                     <div className="min-w-0">

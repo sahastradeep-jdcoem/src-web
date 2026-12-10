@@ -73,7 +73,7 @@ const FAQ_ITEMS = [
             If the event allows cancellation before the deadline, tap <strong>Cancel Registration</strong> to release the slot and clear your account.
           </li>
           <li>
-            If cancellation is unavailable or the event was paid, immediately reach out to the <strong>SRC Technical Desk</strong> via the <Link href="/contact" className="text-[#17458F] font-bold hover:underline">Help &amp; Grievances Portal</Link> or official WhatsApp support with your <strong>Registration Pass ID</strong>.
+            If cancellation is unavailable or the event was paid, immediately reach out to the <strong>SRC Technical Desk</strong> via <Link href="/support" className="text-[#17458F] font-bold hover:underline">SRC Support Tickets</Link> or official WhatsApp support with your <strong>Registration Pass ID</strong>.
           </li>
           <li>
             After the cancellation is completed, your friend must sign into their <strong>own</strong> account to register properly.

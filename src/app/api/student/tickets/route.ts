@@ -4,7 +4,7 @@ export const dynamic = "force-dynamic";
 import { NextRequest, NextResponse } from "next/server";
 import { verifyCallerAuth, checkRateLimit } from "@/lib/firebase/authServer";
 import { db, collection, doc, getDoc, getDocs, limit, query, setDoc, updateDoc, where } from "@/lib/firebase/serverDb";
-import { classifyTicketSubject, generateTicketCode, TicketMessage } from "@/types/support";
+import { classifyTicketSubject, generateTicketCode, getDisplayTicketCode, TicketMessage } from "@/types/support";
 
 export interface StudentTicketDTO {
   id: string;
@@ -44,7 +44,7 @@ function mapDocToStudentDTO(docId: string, data: Record<string, any>): StudentTi
 
   return {
     id: data.id || docId,
-    ticketCode: data.ticketCode || "",
+    ticketCode: getDisplayTicketCode(data.id || docId, data.ticketCode),
     subject: data.subject || "(No Subject)",
     message: data.message || "",
     category: data.category || "general",
@@ -82,14 +82,20 @@ export async function GET(req: NextRequest) {
 
     const rawEmail = authRes.email.trim();
     const lowerEmail = rawEmail.toLowerCase();
-    const colRef = collection(db, "contact_submissions");
+    const colRef = collection(db, "support_tickets");
+    const legacyColRef = collection(db, "contact_submissions");
 
-    const queries = [getDocs(query(colRef, where("email", "==", lowerEmail), limit(25)))];
+    const queries = [
+      getDocs(query(colRef, where("email", "==", lowerEmail), limit(25))),
+      getDocs(query(legacyColRef, where("email", "==", lowerEmail), limit(25))),
+    ];
     if (rawEmail !== lowerEmail) {
       queries.push(getDocs(query(colRef, where("email", "==", rawEmail), limit(25))));
+      queries.push(getDocs(query(legacyColRef, where("email", "==", rawEmail), limit(25))));
     }
     if (authRes.uid) {
       queries.push(getDocs(query(colRef, where("uid", "==", authRes.uid), limit(25))));
+      queries.push(getDocs(query(legacyColRef, where("uid", "==", authRes.uid), limit(25))));
     }
 
     const results = await Promise.allSettled(queries);
@@ -194,7 +200,7 @@ export async function POST(req: NextRequest) {
     };
 
     if (db) {
-      await setDoc(doc(db, "contact_submissions", submissionId), payload);
+      await setDoc(doc(db, "support_tickets", submissionId), payload);
     }
 
     return NextResponse.json({
@@ -230,8 +236,12 @@ export async function PATCH(req: NextRequest) {
       return NextResponse.json({ error: "Missing ticketId or action" }, { status: 400 });
     }
 
-    const docRef = doc(db, "contact_submissions", ticketId);
-    const snap = await getDoc(docRef);
+    let docRef = doc(db, "support_tickets", ticketId);
+    let snap = await getDoc(docRef);
+    if (!snap.exists()) {
+      docRef = doc(db, "contact_submissions", ticketId);
+      snap = await getDoc(docRef);
+    }
     if (!snap.exists()) {
       return NextResponse.json({ error: "Ticket not found" }, { status: 404 });
     }

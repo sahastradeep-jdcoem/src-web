@@ -260,9 +260,9 @@ export default function Footer() {
                 </Link>
               </li>
               <li>
-                <Link href="/contact" className="hover:text-[#17458F] transition-colors flex items-center gap-1.5 font-medium">
+                <Link href="/support" className="hover:text-[#17458F] transition-colors flex items-center gap-1.5 font-medium">
                   <ChevronRight className="w-3 h-3 text-[#17458F]" />
-                  <span>Help & Grievances</span>
+                  <span>Support Tickets</span>
                 </Link>
               </li>
             </ul>
@@ -288,10 +288,10 @@ export default function Footer() {
 
               <div className="pt-2">
                 <Link 
-                  href="/contact" 
+                  href="/support" 
                   className="inline-flex items-center gap-1.5 text-[11px] font-bold text-[#17458F] hover:text-[#E78023] transition-colors"
                 >
-                  <span>Contact Council Officers</span>
+                  <span>SRC Support Desk</span>
                   <ChevronRight className="w-3 h-3" />
                 </Link>
               </div>

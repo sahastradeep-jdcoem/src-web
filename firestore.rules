@@ -375,8 +375,35 @@ service cloud.firestore {
     }
 
     // =========================================================================
-    // 7. Contact Inquiries & Support Tickets
+    // 7. Support Tickets (/support_tickets) + Legacy (/contact_submissions)
     // =========================================================================
+    match /support_tickets/{submissionId} {
+      allow create: if request.resource.data.status == 'new'
+        && !('adminNotes' in request.resource.data)
+        && request.resource.data.name is string
+        && request.resource.data.email is string
+        && request.resource.data.subject is string
+        && request.resource.data.message is string
+        && request.resource.data.message.size() <= 5000;
+
+      allow read: if isAdmin()
+        || hasCapability('inquiries_manage')
+        || (hasCapability('events_manage') && hasEventAccess(resource.data.get('eventId', null)))
+        || (isAuthenticated() && (
+          resource.data.get('uid', '') == request.auth.uid ||
+          (request.auth.token.email != null && (
+            resource.data.email == request.auth.token.email ||
+            resource.data.email == request.auth.token.email.lower()
+          ))
+        ));
+
+      allow update: if isAdmin()
+        || hasCapability('inquiries_manage')
+        || (hasCapability('events_manage') && hasEventAccess(resource.data.get('eventId', null)));
+
+      allow delete: if isAdmin() || hasCapability('inquiries_manage');
+    }
+
     match /contact_submissions/{submissionId} {
       allow create: if request.resource.data.status == 'new'
         && !('adminNotes' in request.resource.data)

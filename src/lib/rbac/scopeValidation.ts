@@ -13,7 +13,7 @@ export function adminRouteCapabilities(pathname: string): AdminCapability[] {
   if (pathname.startsWith("/admin/mobile/payments")) return ["payments"];
   if (pathname.startsWith("/admin/mobile/events")) return ["events_manage"];
   if (pathname.startsWith("/admin/mobile/engagement")) return ["engagement_manage"];
-  if (pathname.startsWith("/admin/mobile/inquiries")) return ["inquiries_manage"];
+  if (pathname.startsWith("/admin/mobile/tickets") || pathname.startsWith("/admin/mobile/inquiries")) return ["inquiries_manage"];
   if (pathname === "/admin" || pathname === "/admin/roles") {
     return ["all"];
   }
@@ -26,7 +26,7 @@ export function adminRouteCapabilities(pathname: string): AdminCapability[] {
   if (pathname.startsWith("/admin/listings")) return ["engagement_manage"];
   if (pathname.startsWith("/admin/registrations")) return ["club_registrations", "events_manage"];
   if (pathname.startsWith("/admin/certificates")) return ["certificates_manage", "club_registrations", "events_manage"];
-  if (pathname.startsWith("/admin/inquiries")) return ["inquiries_manage"];
+  if (pathname.startsWith("/admin/tickets") || pathname.startsWith("/admin/inquiries")) return ["inquiries_manage"];
   return ["all"];
 }
 

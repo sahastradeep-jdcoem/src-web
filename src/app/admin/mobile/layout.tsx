@@ -20,7 +20,7 @@ const MOBILE_CAPABILITY_ROUTES: Array<{ href: string; capabilities: string[] }> 
   { href: "/admin/mobile/payments", capabilities: ["payments"] },
   { href: "/admin/mobile/events", capabilities: ["events_manage"] },
   { href: "/admin/mobile/engagement", capabilities: ["engagement_manage"] },
-  { href: "/admin/mobile/inquiries", capabilities: ["inquiries_manage"] },
+  { href: "/admin/mobile/tickets", capabilities: ["inquiries_manage"] },
 ];
 
 export default function MobileAdminLayout({

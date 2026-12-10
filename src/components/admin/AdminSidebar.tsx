@@ -36,7 +36,7 @@ const ADMIN_NAV = [
   { name: "Hero Settings", href: "/admin/hero", icon: Sliders },
   { name: "Events & Fests", href: "/admin/events", icon: Calendar },
   { name: "Engagement Hub", href: "/admin/listings", icon: Vote },
-  { name: "Inquiries", href: "/admin/inquiries", icon: Inbox },
+  { name: "Support Tickets", href: "/admin/tickets", icon: Inbox },
   { name: "Registrations", href: "/admin/registrations", icon: FileText },
   { name: "Payments", href: "/admin/payments", icon: CreditCard },
   { name: "Certificates", href: "/admin/certificates", icon: Award },

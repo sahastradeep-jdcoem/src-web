@@ -106,7 +106,7 @@ export async function POST(req: NextRequest) {
     };
 
     if (db) {
-      await setDoc(doc(db, "contact_submissions", submissionId), payload);
+      await setDoc(doc(db, "support_tickets", submissionId), payload);
     }
 
     return NextResponse.json({

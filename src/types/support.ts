@@ -109,3 +109,15 @@ export function generateTicketCode(): string {
   const num = Math.floor(100000 + Math.random() * 900000);
   return `TKT-${num}`;
 }
+
+export function getDisplayTicketCode(id?: string, ticketCode?: string): string {
+  if (ticketCode && ticketCode.trim()) return ticketCode.trim().toUpperCase();
+  if (!id) return "TKT-000000";
+  // Deterministic 6-digit code from legacy document ID
+  let hash = 0;
+  for (let i = 0; i < id.length; i++) {
+    hash = (hash * 31 + id.charCodeAt(i)) % 900000;
+  }
+  const num = 100000 + Math.abs(hash);
+  return `TKT-${num}`;
+}
