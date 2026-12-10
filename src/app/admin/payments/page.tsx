@@ -45,7 +45,7 @@ import { getStoredTenures, syncTenuresFromFirestore, subscribeToTenures, Council
 import { getActiveTenure } from "@/lib/tenureEngine";
 import { 
   getAllRegistrationsFromFirestore, 
-  subscribeToRegistrationsFromFirestore, 
+  subscribeToPendingRegistrationsFromFirestore,
   subscribeToEventRegistrationsFromFirestore,
   hasRegistrationsLiveSnapshot,
   updateRegistrationRefundInFirestore, 
@@ -385,7 +385,6 @@ export default function AdminPaymentsPage() {
     return getActiveTenure().id;
   });
   const [selectedEventSlug, setSelectedEventSlug] = useState<string>("");
-  const [loadAllConfirmed, setLoadAllConfirmed] = useState<boolean>(false);
 
   const scopedEventsList = useMemo(() => {
     let result: EventItem[] = [];
@@ -668,14 +667,8 @@ export default function AdminPaymentsPage() {
   }, []);
 
   useEffect(() => {
-    if (selectedEventSlug !== "all" && loadAllConfirmed) {
-      setLoadAllConfirmed(false);
-    }
-  }, [selectedEventSlug, loadAllConfirmed]);
-
-  useEffect(() => {
     if (!isAuthReady || !isFirebaseAuthenticated || !user?.uid) return;
-    if (!selectedEventSlug || (selectedEventSlug === "all" && !loadAllConfirmed)) {
+    if (!selectedEventSlug) {
       setIsRegsCloudSyncing(false);
       return;
     }
@@ -694,7 +687,7 @@ export default function AdminPaymentsPage() {
     };
 
     if (selectedEventSlug === "all") {
-      const unsubscribeSnapshot = subscribeToRegistrationsFromFirestore(handleRegsUpdate);
+      const unsubscribeSnapshot = subscribeToPendingRegistrationsFromFirestore(handleRegsUpdate);
       return () => unsubscribeSnapshot();
     }
 
@@ -739,7 +732,7 @@ export default function AdminPaymentsPage() {
     return () => {
       unsubscribeSnapshot();
     };
-  }, [isAuthReady, isFirebaseAuthenticated, user?.uid, selectedEventSlug, loadAllConfirmed, allKnownEvents]);
+  }, [isAuthReady, isFirebaseAuthenticated, user?.uid, selectedEventSlug, allKnownEvents]);
 
   // Dual-Subscription for verified incoming UPI payments ledger:
   // 1) Actionable UNCLAIMED queue (never crowded out by historical MATCHED signals)
@@ -909,7 +902,7 @@ export default function AdminPaymentsPage() {
   // Real-time subscription to student payment/pass inquiries for direct alignment with expired sessions
   useEffect(() => {
     if (!isAuthReady || !isFirebaseAuthenticated || !user?.uid) return;
-    if (!selectedEventSlug || (selectedEventSlug === "all" && !loadAllConfirmed)) return;
+    if (!selectedEventSlug) return;
     const unsub = subscribeToContactSubmissionsFromFirestore((items) => {
       const openPaymentRequests = items.filter((item) => {
         const st = (item.status || "new").toLowerCase();
@@ -918,7 +911,7 @@ export default function AdminPaymentsPage() {
       setPaymentPassInquiries(openPaymentRequests);
     });
     return () => unsub();
-  }, [isAuthReady, isFirebaseAuthenticated, user?.uid, selectedEventSlug, loadAllConfirmed]);
+  }, [isAuthReady, isFirebaseAuthenticated, user?.uid, selectedEventSlug]);
 
   // Precompute O(1) lookup indices over verifiedUpiMap and candidate array ONCE per ledger/session change
   const {
@@ -2779,7 +2772,7 @@ export default function AdminPaymentsPage() {
                     {!selectedEventSlug
                       ? "Select Event or Fest..."
                       : selectedEventSlug === "all" 
-                      ? "All Events & Fests" 
+                      ? "All Pending Approvals" 
                       : (eventsList.find((e) => e.slug === selectedEventSlug || e.id === selectedEventSlug)?.name || selectedEventSlug)}
                   </span>
                 </div>
@@ -2828,7 +2821,7 @@ export default function AdminPaymentsPage() {
                         selectedEventSlug === "all" ? "bg-blue-50 text-[#17458F]" : "text-slate-700 hover:bg-slate-50"
                       }`}
                     >
-                      All Events &amp; Competitions
+                      All Pending Approvals (Across Events)
                     </button>
                     {scopedEventsList
                       .filter((e) => !eventSearchQuery || e.name.toLowerCase().includes(eventSearchQuery.toLowerCase()))
@@ -2870,27 +2863,6 @@ export default function AdminPaymentsPage() {
             />
           </div>
         </div>
-
-        {selectedEventSlug === "all" && !loadAllConfirmed && (
-          <div className="p-4 rounded-2xl bg-amber-50/90 border border-amber-200 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
-            <div className="space-y-0.5">
-              <h4 className="font-heading font-extrabold text-xs text-amber-950">
-                All-Events Payment Sync Paused to Save Firestore Reads
-              </h4>
-              <p className="text-[11px] text-amber-800">
-                Select a specific event above for scoped loading, or click to load all historical payment records.
-              </p>
-            </div>
-            <Button
-              type="button"
-              size="sm"
-              onClick={() => setLoadAllConfirmed(true)}
-              className="bg-amber-600 hover:bg-amber-700 text-white font-bold shrink-0"
-            >
-              Load All Events
-            </Button>
-          </div>
-        )}
 
         {/* Status Filter Tabs */}
         <div className="flex items-center gap-1.5 pt-2 border-t border-slate-100 overflow-x-auto pb-0.5">

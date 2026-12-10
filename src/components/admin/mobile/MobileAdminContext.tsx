@@ -15,6 +15,7 @@ import { db } from "@/lib/firebase/config";
 import { useAuth } from "@/context/AuthContext";
 import {
   subscribeToRegistrationsFromFirestore,
+  subscribeToPendingRegistrationsFromFirestore,
   subscribeToEventRegistrationsFromFirestore,
   subscribeToContactSubmissionsFromFirestore,
   isHubRecord,
@@ -55,7 +56,6 @@ interface MobileAdminContextValue {
   lastUpdated: Date | null;
   hasFullRegsLoaded: boolean;
   setScopedEventSlug: (slug: string) => void;
-  requestAllRegistrations: () => void;
 }
 
 const MobileAdminContext = createContext<MobileAdminContextValue>({
@@ -77,7 +77,6 @@ const MobileAdminContext = createContext<MobileAdminContextValue>({
   lastUpdated: null,
   hasFullRegsLoaded: false,
   setScopedEventSlug: () => {},
-  requestAllRegistrations: () => {},
 });
 
 export function MobileAdminProvider({ children }: { children: React.ReactNode }) {
@@ -146,13 +145,6 @@ export function MobileAdminProvider({ children }: { children: React.ReactNode })
   const [enableFullRegs, setEnableFullRegs] = useState(false);
   const [enableFullInquiries, setEnableFullInquiries] = useState(false);
   const [scopedEventSlug, setScopedEventSlug] = useState<string>("");
-  const [loadAllRegsConfirmed, setLoadAllRegsConfirmed] = useState(false);
-
-  useEffect(() => {
-    if (scopedEventSlug !== "all" && loadAllRegsConfirmed) {
-      setLoadAllRegsConfirmed(false);
-    }
-  }, [scopedEventSlug, loadAllRegsConfirmed]);
 
   useEffect(() => {
     if (needsFullRegsRoute) {
@@ -313,12 +305,11 @@ export function MobileAdminProvider({ children }: { children: React.ReactNode })
     enableFullInquiries,
   ]);
 
-  // Dedicated event-scoped / explicit-all registrations listener for Mobile Registrations & Payments
+  // Dedicated event-scoped / pending-only registrations listener for Mobile Registrations & Payments
   useEffect(() => {
     if (!isAuthReady || !isFirebaseAuthenticated || !user?.uid || !canReadRegsOrPayments) return;
     if (enableFullRegs) return; // Already streaming full collection
     if (!scopedEventSlug) return;
-    if (scopedEventSlug === "all" && !loadAllRegsConfirmed) return;
 
     setIsSyncing(true);
 
@@ -330,13 +321,12 @@ export function MobileAdminProvider({ children }: { children: React.ReactNode })
           registrationId: (r as any).registrationId || r.id,
         })) as unknown as RegistrationRecord[];
       setRegistrations(clean);
-      if (scopedEventSlug === "all") setHasFullRegsLoaded(true);
       setIsSyncing(false);
       setLastUpdated(new Date());
     };
 
     if (scopedEventSlug === "all") {
-      const unsub = subscribeToRegistrationsFromFirestore(handleScopedRegs);
+      const unsub = subscribeToPendingRegistrationsFromFirestore(handleScopedRegs);
       return () => unsub();
     }
 
@@ -382,7 +372,6 @@ export function MobileAdminProvider({ children }: { children: React.ReactNode })
     canReadRegsOrPayments,
     enableFullRegs,
     scopedEventSlug,
-    loadAllRegsConfirmed,
     events,
   ]);
 
@@ -490,7 +479,6 @@ export function MobileAdminProvider({ children }: { children: React.ReactNode })
         lastUpdated,
         hasFullRegsLoaded,
         setScopedEventSlug,
-        requestAllRegistrations: () => setLoadAllRegsConfirmed(true),
       }}
     >
       {children}

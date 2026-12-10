@@ -1837,6 +1837,83 @@ export function subscribeToEventRegistrationsFromFirestore(
 }
 
 /**
+ * Subscribe to real-time updates ONLY for registrations with paymentStatus == "PENDING".
+ * Used by Payments Consoles for "All Pending Approvals" without scanning historical PAID records.
+ */
+export function subscribeToPendingRegistrationsFromFirestore(
+  callback: (regs: StudentRegistrationRecord[]) => void
+): () => void {
+  if (!db || !process.env.NEXT_PUBLIC_FIREBASE_API_KEY) {
+    return () => {};
+  }
+
+  let isDisposed = false;
+  let unsub: (() => void) | null = null;
+  let retryTimer: NodeJS.Timeout | null = null;
+  let retryAttempt = 0;
+
+  const attach = () => {
+    if (unsub) {
+      unsub();
+      unsub = null;
+    }
+    if (isDisposed || !db) return;
+    if (auth && !auth.currentUser) return;
+
+    const q = query(collection(db, REGISTRATIONS_COLLECTION), where("paymentStatus", "==", "PENDING"));
+    unsub = onSnapshot(
+      q,
+      (snapshot) => {
+        retryAttempt = 0;
+        const list = snapshot.docs
+          .map((d) => ({ id: d.id, ...(d.data() as Record<string, any>) } as StudentRegistrationRecord))
+          .filter((item) => !isHubRecord(item) && !isTestPassRecord(item));
+        trackFirestoreOp("read", "pending_registrations_snapshot", snapshot.size);
+        callback(list);
+      },
+      (error) => {
+        console.warn("Pending registrations listener notice:", error);
+        unsub = null;
+        if (!isDisposed && !retryTimer) {
+          const delay = Math.min(30000, 2000 * Math.pow(2, retryAttempt));
+          retryAttempt = Math.min(retryAttempt + 1, 5);
+          retryTimer = setTimeout(() => {
+            retryTimer = null;
+            attach();
+          }, delay);
+        }
+      }
+    );
+  };
+
+  attach();
+
+  const authUnsub = auth
+    ? onAuthStateChanged(auth, (fbUser) => {
+        if (fbUser && !isDisposed && !unsub) attach();
+      })
+    : () => {};
+
+  const handleRecovery = () => {
+    if (!isDisposed) attach();
+  };
+
+  if (typeof window !== "undefined") {
+    window.addEventListener("online", handleRecovery);
+  }
+
+  return () => {
+    isDisposed = true;
+    if (retryTimer) clearTimeout(retryTimer);
+    authUnsub();
+    if (typeof window !== "undefined") {
+      window.removeEventListener("online", handleRecovery);
+    }
+    if (unsub) unsub();
+  };
+}
+
+/**
  * Returns the count of active (non-cancelled, non-test, non-hub) registrations for a given event.
  */
 export async function getEventActiveRegistrationCount(

@@ -68,7 +68,7 @@ function formatDateTime(val?: string): string {
 }
 
 export default function MobilePaymentsPage() {
-  const { registrations, events, isSyncing, isRegsLoading, hasFullRegsLoaded, setScopedEventSlug, requestAllRegistrations } = useMobileAdmin();
+  const { registrations, events, isSyncing, isRegsLoading, setScopedEventSlug } = useMobileAdmin();
 
   const [selectedEventSlug, setSelectedEventSlug] = useState<string>("");
 
@@ -134,7 +134,7 @@ export default function MobilePaymentsPage() {
     !selectedEventSlug
       ? "Select an event..."
       : selectedEventSlug === "all"
-      ? `All Events (${allPayableRecords.length})`
+      ? "All Pending Approvals"
       : events.find((e) => e.slug === selectedEventSlug || e.id === selectedEventSlug)?.name ||
         selectedEventSlug;
 
@@ -382,24 +382,6 @@ export default function MobilePaymentsPage() {
           <ChevronDown className="w-4 h-4 text-slate-500 shrink-0" />
         </button>
 
-        {selectedEventSlug === "all" && !hasFullRegsLoaded && (
-          <div className="p-4 rounded-2xl bg-amber-50 border border-amber-200 space-y-2.5">
-            <p className="text-xs font-bold text-amber-950">
-              All-Events Payment Sync Paused to Save Reads
-            </p>
-            <p className="text-[11px] text-amber-800">
-              Select a specific event above for scoped loading, or tap below to load all payments.
-            </p>
-            <button
-              type="button"
-              onClick={requestAllRegistrations}
-              className="w-full py-2.5 rounded-xl bg-amber-600 text-white text-xs font-bold cursor-pointer"
-            >
-              Load All Events
-            </button>
-          </div>
-        )}
-
         {!selectedEventSlug ? (
           <MobileEmptyState
             title="Select an Event"
@@ -568,7 +550,7 @@ export default function MobilePaymentsPage() {
                 selectedEventSlug === "all" ? "bg-blue-50 text-[#17458F]" : "bg-white text-slate-800"
               }`}
             >
-              <span>All Events</span>
+              <span>All Pending Approvals</span>
             </button>
             {filteredEvents.map((ev) => {
               const isSelected = selectedEventSlug === ev.slug;

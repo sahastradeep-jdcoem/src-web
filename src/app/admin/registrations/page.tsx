@@ -161,7 +161,6 @@ export default function AdminRegistrationsPage() {
   });
   const [activeTab, setActiveTab] = useState<ActiveTab>("summary");
   const [selectedEventSlug, setSelectedEventSlug] = useState<string>("");
-  const [loadAllConfirmed, setLoadAllConfirmed] = useState<boolean>(false);
   
   // Event Autocomplete & Dropdown filter state
   const [eventSearchQuery, setEventSearchQuery] = useState("");
@@ -440,18 +439,8 @@ export default function AdminRegistrationsPage() {
 
   // 2. Auth-gated & event-scoped real-time Firestore subscription (0 reads until an event is selected)
   useEffect(() => {
-    if (selectedEventSlug !== "all" && loadAllConfirmed) {
-      setLoadAllConfirmed(false);
-    }
-  }, [selectedEventSlug, loadAllConfirmed]);
-
-  useEffect(() => {
     if (!isAuthReady || !isFirebaseAuthenticated || !user?.uid) return;
     if (!selectedEventSlug) {
-      setIsRegsCloudSyncing(false);
-      return;
-    }
-    if (selectedEventSlug === "all" && !loadAllConfirmed) {
       setIsRegsCloudSyncing(false);
       return;
     }
@@ -469,11 +458,6 @@ export default function AdminRegistrationsPage() {
       }
       setIsRegsCloudSyncing(false);
     };
-
-    if (selectedEventSlug === "all") {
-      const unsubscribe = subscribeToRegistrationsFromFirestore(handleRegsUpdate);
-      return () => unsubscribe();
-    }
 
     const targetLower = selectedEventSlug.toLowerCase();
     const matchedEvt = allKnownEvents.find(
@@ -516,7 +500,7 @@ export default function AdminRegistrationsPage() {
     return () => {
       unsubscribe();
     };
-  }, [isAuthReady, isFirebaseAuthenticated, user?.uid, selectedEventSlug, loadAllConfirmed, allKnownEvents]);
+  }, [isAuthReady, isFirebaseAuthenticated, user?.uid, selectedEventSlug, allKnownEvents]);
 
   // Re-normalize registrations whenever department list updates
   useEffect(() => {
@@ -532,7 +516,7 @@ export default function AdminRegistrationsPage() {
 
   useEffect(() => {
     if (!isAuthReady || !isFirebaseAuthenticated || !user?.uid) return;
-    if (!selectedEventSlug || (selectedEventSlug === "all" && !loadAllConfirmed)) return;
+    if (!selectedEventSlug) return;
     let unsub: (() => void) | null = null;
     let cancelled = false;
     (async () => {
@@ -768,14 +752,6 @@ export default function AdminRegistrationsPage() {
 
   // Selectable event options list for keyboard navigation and rendering
   const selectableEventOptions = useMemo(() => {
-    const allOption = {
-      slug: "all",
-      name: isClubOwner ? `${adminAccess?.clubName || "My Club"} Events & Forms` : "All Events & Forms",
-      category: "Overview",
-      count: clubScopedRegistrations.length,
-      isAll: true,
-    };
-
     const eventOptions = filteredDropdownEvents.map((evt) => {
       // Find all child events if this is an umbrella parent fest
       const childEvents = evt.isParentFest
@@ -835,8 +811,8 @@ export default function AdminRegistrationsPage() {
       };
     });
 
-    return [allOption, ...eventOptions];
-  }, [filteredDropdownEvents, clubScopedRegistrations, allKnownEvents, isClubOwner, adminAccess?.clubName]);
+    return eventOptions;
+  }, [filteredDropdownEvents, clubScopedRegistrations, allKnownEvents]);
 
   // Keep highlighted index in sync when search changes
   useEffect(() => {
@@ -2150,9 +2126,7 @@ export default function AdminRegistrationsPage() {
                 onKeyDown={handleEventInputKeyDown}
                 placeholder={
                   !selectedEventSlug 
-                    ? "Select an event or choose 'All Events'..." 
-                    : selectedEventSlug === "all" 
-                    ? "All Events selected (search to change)..." 
+                    ? "Select an event..." 
                     : "Change event (use ↑↓ keys & Enter)..."
                 }
                 className="w-full pl-10 pr-9 py-2.5 bg-slate-50 border border-slate-200 rounded-2xl text-xs font-bold text-slate-800 focus:outline-none focus:border-[#17458F] shadow-2xs"
@@ -2386,27 +2360,6 @@ export default function AdminRegistrationsPage() {
               );
             })}
           </div>
-        </div>
-      )}
-
-      {selectedEventSlug === "all" && !loadAllConfirmed && (
-        <div className="p-5 rounded-3xl bg-amber-50/90 border border-amber-200 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 shadow-xs">
-          <div className="space-y-1">
-            <h4 className="font-heading font-extrabold text-sm text-amber-950">
-              All-Events Sync Paused to Save Firestore Reads
-            </h4>
-            <p className="text-xs text-amber-800">
-              Loading registrations across every event streams the full database. Select a specific event above for instant scoped loading, or click to load all events.
-            </p>
-          </div>
-          <Button
-            type="button"
-            size="sm"
-            onClick={() => setLoadAllConfirmed(true)}
-            className="bg-amber-600 hover:bg-amber-700 text-white font-bold shrink-0"
-          >
-            Load All Events
-          </Button>
         </div>
       )}
 
