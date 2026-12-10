@@ -248,18 +248,80 @@ export default function AdminInquiriesPage() {
     if (!selectedInquiry) return;
     setIsSaving(true);
     try {
-      await updateContactSubmissionInFirestore(selectedInquiry.id, {
-        status: editStatus,
-        priority: editPriority,
-        adminNotes: editNotes.trim(),
-        unreadByAdmin: false,
-        updatedBy: user?.email || "Admin",
-        ...(editStatus === "resolved" ? { resolvedAt: new Date().toISOString() } : {}),
-      });
-      toast.success("Inquiry status and details updated.");
+      const trimmedReply = replyText.trim();
+      const now = new Date().toISOString();
+
+      if (trimmedReply) {
+        const newMsg: TicketMessage = {
+          id: `msg_${Date.now()}`,
+          senderRole: "admin",
+          senderName: user?.displayName || user?.email || "SRC Admin",
+          senderEmail: user?.email || undefined,
+          body: trimmedReply,
+          internalOnly: isInternalNote,
+          createdAt: now,
+        };
+        const nextStatus: ContactSubmissionStatus =
+          isInternalNote
+            ? editStatus
+            : editStatus === "new"
+            ? "awaiting_student"
+            : editStatus;
+
+        await appendTicketMessageInFirestore(selectedInquiry.id, newMsg, {
+          status: nextStatus,
+          priority: editPriority,
+          adminNotes: isInternalNote ? trimmedReply : editNotes.trim(),
+          unreadByAdmin: false,
+          unreadByStudent: isInternalNote ? selectedInquiry.unreadByStudent : true,
+          updatedBy: user?.email || "Admin",
+          ...(nextStatus === "resolved" ? { resolvedAt: now } : {}),
+        });
+
+        if (!isInternalNote && selectedInquiry.email) {
+          const { getCurrentIdToken } = await import("@/lib/firebase/auth");
+          const token = await getCurrentIdToken(false).catch(() => null);
+          if (token) {
+            fetch("/api/admin/notifications/email", {
+              method: "POST",
+              headers: {
+                "Content-Type": "application/json",
+                Authorization: `Bearer ${token}`,
+              },
+              body: JSON.stringify({
+                type: "ticket_reply",
+                to: selectedInquiry.email,
+                studentName: selectedInquiry.name,
+                ticketCode: selectedInquiry.ticketCode || selectedInquiry.id.slice(0, 10),
+                subject: selectedInquiry.subject,
+                replyBody: trimmedReply,
+                statusLabel: STATUS_META[nextStatus]?.label || nextStatus,
+              }),
+            }).catch(() => {});
+          }
+        }
+
+        setReplyText("");
+        toast.success(
+          isInternalNote
+            ? "Status & internal note saved."
+            : "Ticket updated & reply emailed to student!"
+        );
+      } else {
+        await updateContactSubmissionInFirestore(selectedInquiry.id, {
+          status: editStatus,
+          priority: editPriority,
+          adminNotes: editNotes.trim(),
+          unreadByAdmin: false,
+          updatedBy: user?.email || "Admin",
+          ...(editStatus === "resolved" ? { resolvedAt: now } : {}),
+        });
+        toast.success("Ticket status and details updated.");
+      }
+
       setSelectedInquiry(null);
     } catch {
-      toast.error("Failed to update inquiry.");
+      toast.error("Failed to update ticket.");
     } finally {
       setIsSaving(false);
     }
@@ -745,27 +807,16 @@ export default function AdminInquiriesPage() {
                           <button
                             type="button"
                             onClick={() => openInspectModal(item)}
-                            title="View Full Message"
+                            title="View Ticket"
                             className="p-2 rounded-xl text-slate-600 hover:text-[#17458F] hover:bg-blue-50 transition-colors cursor-pointer"
                           >
                             <Eye className="w-4 h-4" />
                           </button>
 
-                          {st !== "resolved" && (
-                            <button
-                              type="button"
-                              onClick={() => handleQuickStatusChange(item, "resolved")}
-                              title="Mark as Resolved"
-                              className="p-2 rounded-xl text-slate-600 hover:text-emerald-700 hover:bg-emerald-50 transition-colors cursor-pointer"
-                            >
-                              <CheckCircle2 className="w-4 h-4" />
-                            </button>
-                          )}
-
                           <button
                             type="button"
                             onClick={() => setConfirmDeleteItem(item)}
-                            title="Delete Inquiry"
+                            title="Delete Ticket"
                             className="p-2 rounded-xl text-slate-500 hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
                           >
                             <Trash2 className="w-4 h-4" />
@@ -827,7 +878,11 @@ export default function AdminInquiriesPage() {
                   onClick={handleSaveInspection}
                   isLoading={isSaving}
                 >
-                  Save Status &amp; Notes
+                  {replyText.trim()
+                    ? isInternalNote
+                      ? "Save & Add Note"
+                      : "Save & Send Reply"
+                    : "Save Status & Notes"}
                 </Button>
               </div>
             </div>

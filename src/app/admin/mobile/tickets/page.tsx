@@ -202,23 +202,74 @@ export default function MobileInquiriesPage() {
     setIsSaving(true);
     try {
       const targetStatus = nextStatus || (selectedInquiry.status as ContactSubmissionStatus) || "new";
-      await updateContactSubmissionInFirestore(selectedInquiry.id, {
-        status: targetStatus,
-        adminNotes: notes.trim(),
-        updatedBy: user?.email || "Mobile Admin",
-      });
-      setSelectedInquiry({
-        ...selectedInquiry,
-        status: targetStatus,
-        adminNotes: notes.trim(),
-      });
-      toast.success(
-        nextStatus
-          ? `Inquiry marked as ${STATUS_BADGE[nextStatus]?.label || nextStatus}`
-          : "Admin notes saved"
-      );
+      const trimmedReply = replyText.trim();
+      if (trimmedReply) {
+        const now = new Date().toISOString();
+        const newMsg: TicketMessage = {
+          id: `msg_${Date.now()}`,
+          senderRole: "admin",
+          senderName: user?.displayName || user?.email || "Mobile Admin",
+          senderEmail: user?.email || undefined,
+          body: trimmedReply,
+          internalOnly: isInternalReply,
+          createdAt: now,
+        };
+        await appendTicketMessageInFirestore(selectedInquiry.id, newMsg, {
+          status: targetStatus,
+          adminNotes: notes.trim(),
+          unreadByAdmin: false,
+          unreadByStudent: !isInternalReply,
+          updatedBy: user?.email || "Mobile Admin",
+        });
+        if (!isInternalReply && selectedInquiry.email) {
+          const { getCurrentIdToken } = await import("@/lib/firebase/auth");
+          const token = await getCurrentIdToken(false).catch(() => null);
+          if (token) {
+            fetch("/api/admin/notifications/email", {
+              method: "POST",
+              headers: {
+                "Content-Type": "application/json",
+                Authorization: `Bearer ${token}`,
+              },
+              body: JSON.stringify({
+                type: "ticket_reply",
+                to: selectedInquiry.email,
+                studentName: selectedInquiry.name,
+                ticketCode: selectedInquiry.ticketCode || selectedInquiry.id.slice(0, 10),
+                subject: selectedInquiry.subject,
+                replyBody: trimmedReply,
+                statusLabel: STATUS_BADGE[targetStatus]?.label || targetStatus,
+              }),
+            }).catch(() => {});
+          }
+        }
+        setSelectedInquiry({
+          ...selectedInquiry,
+          status: targetStatus,
+          adminNotes: notes.trim(),
+          messages: [...(selectedInquiry.messages || []), newMsg],
+        });
+        setReplyText("");
+        toast.success(isInternalReply ? "Saved with internal note" : "Updated & reply emailed!");
+      } else {
+        await updateContactSubmissionInFirestore(selectedInquiry.id, {
+          status: targetStatus,
+          adminNotes: notes.trim(),
+          updatedBy: user?.email || "Mobile Admin",
+        });
+        setSelectedInquiry({
+          ...selectedInquiry,
+          status: targetStatus,
+          adminNotes: notes.trim(),
+        });
+        toast.success(
+          nextStatus
+            ? `Ticket marked as ${STATUS_BADGE[nextStatus]?.label || nextStatus}`
+            : "Admin notes saved"
+        );
+      }
     } catch {
-      toast.error("Failed to update inquiry.");
+      toast.error("Failed to update ticket.");
     } finally {
       setIsSaving(false);
     }
