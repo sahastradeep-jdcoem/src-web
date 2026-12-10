@@ -1686,7 +1686,52 @@ export default function AdminPaymentsPage() {
       setFeedbackNotice(`Reconciled & Approved! Pass issued for ${targetRecord.participantName} (UTR: ${resolvedPaymentId}).`);
       setTimeout(() => setFeedbackNotice(null), 5000);
 
-      if (targetRecord.email && (hasValidManualUtr || (targetRecord as any).isManualUtr || String(targetRecord.paymentStatus || "") === "PENDING_VERIFICATION" || targetRecord.paymentStatus === "PENDING")) {
+      const alignedAutoInquiry = expiredInquiryMatchMap.get(targetRecord.orderId || docId);
+      if (alignedAutoInquiry) {
+        const passMsgBody = `Your UTR (${resolvedPaymentId}) has been verified and your pass for ${targetRecord.eventName || "the event"} has been issued. Your QR Digital Pass is now active in your Student Dashboard under 'My Passes'.`;
+        appendTicketMessageInFirestore(
+          alignedAutoInquiry.id,
+          {
+            id: `msg_${Date.now()}`,
+            senderRole: "admin",
+            senderName: user?.displayName || user?.email || "Treasury / Admin",
+            senderEmail: user?.email || undefined,
+            body: passMsgBody,
+            createdAt: nowIso,
+          },
+          {
+            status: "resolved",
+            adminNotes: passMsgBody,
+            unreadByAdmin: false,
+            unreadByStudent: true,
+            resolvedAt: nowIso,
+            updatedBy: user?.email || user?.displayName || "Admin",
+          }
+        ).catch(() => {});
+
+        const ticketEmail = String(alignedAutoInquiry.email || targetRecord.email || "").trim();
+        if (ticketEmail && ticketEmail.includes("@")) {
+          import("@/lib/firebase/auth")
+            .then(({ getCurrentIdToken }) => getCurrentIdToken(false).catch(() => null))
+            .then((token) => {
+              if (!token) return;
+              fetch("/api/admin/notifications/email", {
+                method: "POST",
+                headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+                body: JSON.stringify({
+                  type: "ticket_reply",
+                  to: ticketEmail,
+                  studentName: alignedAutoInquiry.name || targetRecord.participantName || "Student",
+                  ticketCode: alignedAutoInquiry.ticketCode || alignedAutoInquiry.id.slice(0, 10),
+                  subject: alignedAutoInquiry.subject,
+                  replyBody: passMsgBody,
+                  statusLabel: "Resolved",
+                }),
+              }).catch(() => {});
+            })
+            .catch(() => {});
+        }
+      } else if (targetRecord.email && (hasValidManualUtr || (targetRecord as any).isManualUtr || String(targetRecord.paymentStatus || "") === "PENDING_VERIFICATION" || targetRecord.paymentStatus === "PENDING")) {
         import("@/lib/firebase/auth")
           .then(({ getCurrentIdToken }) => getCurrentIdToken(false).catch(() => null))
           .then((token) => {
@@ -2186,12 +2231,13 @@ export default function AdminPaymentsPage() {
       setFeedbackNotice(`Payment Approved! Pass issued for ${approveTargetRecord.participantName} (UTR: ${finalUtr}).`);
       setTimeout(() => setFeedbackNotice(null), 5000);
 
-      const emailTarget = String(approveTargetRecord.email || alignedInquiry?.email || "").trim();
+      const emailTarget = String(alignedInquiry?.email || approveTargetRecord.email || "").trim();
       if (emailTarget && emailTarget.includes("@")) {
         const regIdForEmail = approveTargetRecord.registrationId || docId;
         const nameTarget = approveTargetRecord.participantName || (approveTargetRecord as any).leaderName || alignedInquiry?.name || "Participant";
         const eventTarget = approveTargetRecord.eventName || (approveTargetRecord as any).eventTitle || alignedInquiry?.eventName || "SRC Event";
         const ticketCodeTarget = (approveTargetRecord as any).ticketCode || "";
+        const passMsgBodyForEmail = `Your UTR (${finalUtr}) has been verified and your pass for ${eventTarget} has been issued. Your QR Digital Pass is now active in your Student Dashboard under 'My Passes'.`;
         import("@/lib/firebase/auth")
           .then(({ getCurrentIdToken }) => getCurrentIdToken(false).catch(() => null))
           .then((token) => {
@@ -2199,14 +2245,26 @@ export default function AdminPaymentsPage() {
             fetch("/api/admin/notifications/email", {
               method: "POST",
               headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-              body: JSON.stringify({
-                type: "pass_confirmed",
-                to: emailTarget,
-                studentName: nameTarget,
-                eventName: eventTarget,
-                registrationId: regIdForEmail,
-                ticketCode: ticketCodeTarget,
-              }),
+              body: JSON.stringify(
+                alignedInquiry
+                  ? {
+                      type: "ticket_reply",
+                      to: emailTarget,
+                      studentName: nameTarget,
+                      ticketCode: alignedInquiry.ticketCode || alignedInquiry.id.slice(0, 10),
+                      subject: alignedInquiry.subject,
+                      replyBody: passMsgBodyForEmail,
+                      statusLabel: "Resolved",
+                    }
+                  : {
+                      type: "pass_confirmed",
+                      to: emailTarget,
+                      studentName: nameTarget,
+                      eventName: eventTarget,
+                      registrationId: regIdForEmail,
+                      ticketCode: ticketCodeTarget,
+                    }
+              ),
             }).catch(() => {});
           })
           .catch(() => {});
