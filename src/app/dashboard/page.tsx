@@ -226,9 +226,9 @@ export default function StudentDashboardPage() {
   const [hubResponses, setHubResponses] = useState<ListingResponseRecord[]>([]);
   
   // Navigation & Sub-filters
-  const [activeDashboardTab, setActiveDashboardTab] = useState<"passes" | "hub" | "tickets" | "src_portal" | "accreditation" | "certificates">("passes");
+  const [activeDashboardTab, setActiveDashboardTab] = useState<"passes" | "hub" | "tickets" | "src_portal" | "certificates">("passes");
   const [mobileView, setMobileView] = useState<"home" | "detail">("home");
-  const openMobileSection = (tab: "passes" | "hub" | "tickets" | "src_portal" | "accreditation" | "certificates") => {
+  const openMobileSection = (tab: "passes" | "hub" | "tickets" | "src_portal" | "certificates") => {
     setActiveDashboardTab(tab);
     setMobileView("detail");
     if (typeof window !== "undefined") {
@@ -1465,12 +1465,8 @@ export default function StudentDashboardPage() {
               </div>
             )}
 
-            {/* 3. Primary Accreditation Card (White Card with ACTIVE Pill) */}
-            <button
-              type="button"
-              onClick={() => openMobileSection("accreditation")}
-              className="w-full text-left rounded-2xl bg-white border border-slate-200/80 p-4 shadow-2xs flex items-center justify-between gap-3 active:scale-[0.99] transition-transform cursor-pointer"
-            >
+            {/* 3. Primary Status Summary Card (White Card with ACTIVE Pill) */}
+            <div className="w-full text-left rounded-2xl bg-white border border-slate-200/80 p-4 shadow-2xs flex items-center justify-between gap-3">
               <div className="min-w-0 space-y-1">
                 <div className="flex items-center gap-2">
                   <span className="font-heading font-black text-sm text-[#17458F] uppercase tracking-tight">
@@ -1485,12 +1481,11 @@ export default function StudentDashboardPage() {
                     ? formatDesignationBadge(srcVerification.designationBadge || user.designationBadge || "Council Officer")
                     : `${attendedPassesCount} Events Attended • ${certificates.length} Certificates`}
                 </p>
-                <p className="text-[11px] text-slate-500">
-                  Tap to open Digital ID & Gate QR
-                </p>
               </div>
-              <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
-            </button>
+              <span className="text-[11px] font-mono font-bold text-slate-500 shrink-0">
+                {displayBtId}
+              </span>
+            </div>
 
             {/* 4. Dark Spotlight Banner (Next Gate Pass OR Gatekeeper Duty OR Explore) */}
             {nextUpcomingPass ? (
@@ -1666,18 +1661,6 @@ export default function StudentDashboardPage() {
                 <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
               </button>
 
-              <button
-                type="button"
-                onClick={() => openMobileSection("accreditation")}
-                className="w-full min-h-[54px] px-4 py-3 flex items-center justify-between gap-3 hover:bg-slate-50 active:bg-slate-100 transition-colors cursor-pointer text-left"
-              >
-                <div className="flex items-center gap-3.5 min-w-0">
-                  <ShieldCheck className="w-5 h-5 text-slate-700 shrink-0" />
-                  <span className="text-sm font-semibold text-slate-800 truncate">Digital ID & Gate QR</span>
-                </div>
-                <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
-              </button>
-
               {isUserAdmin && (
                 <Link
                   href="/admin"
@@ -1750,9 +1733,7 @@ export default function StudentDashboardPage() {
               ? "Hub Activity"
               : activeDashboardTab === "tickets"
               ? "Query Tickets"
-              : activeDashboardTab === "src_portal"
-              ? "SRC Operations"
-              : "Digital ID Badge"}
+              : "SRC Operations"}
           </span>
           <button
             type="button"
@@ -2214,22 +2195,6 @@ export default function StudentDashboardPage() {
                   </span>
                 )}
               </button>
-
-              <button
-                type="button"
-                onClick={() => setActiveDashboardTab("accreditation")}
-                className={cn(
-                  "w-full min-h-[44px] px-3.5 py-2.5 rounded-xl text-xs font-bold uppercase tracking-wider flex items-center justify-between transition-all cursor-pointer",
-                  activeDashboardTab === "accreditation"
-                    ? "bg-[#17458F] text-white shadow-xs"
-                    : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
-                )}
-              >
-                <span className="flex items-center gap-2.5">
-                  <ShieldCheck className="w-4 h-4 shrink-0" />
-                  <span>Digital ID Badge</span>
-                </span>
-              </button>
             </nav>
 
             {/* Quick Campus Links */}
@@ -2377,21 +2342,6 @@ export default function StudentDashboardPage() {
                   {studentTickets.length}
                 </span>
               )}
-            </button>
-
-            {/* Tab 5: Mobile/Tablet-only Accreditation Card Tab */}
-            <button
-              type="button"
-              onClick={() => setActiveDashboardTab("accreditation")}
-              className={`lg:hidden min-h-[44px] sm:min-h-[40px] px-4 py-2 rounded-xl font-heading font-bold text-xs uppercase tracking-wider transition-all flex items-center gap-2 cursor-pointer whitespace-nowrap ${
-                activeDashboardTab === "accreditation"
-                  ? "bg-[#17458F] text-white shadow-sm"
-                  : "bg-slate-50 text-slate-600 hover:bg-slate-100"
-              }`}
-            >
-              <ShieldCheck className="w-4 h-4" />
-              <span className="hidden sm:inline">Digital Accreditation</span>
-              <span className="sm:hidden">Badge</span>
             </button>
           </div>
 
@@ -3461,8 +3411,8 @@ export default function StudentDashboardPage() {
         {activeDashboardTab === "passes" && (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
             
-            {/* Left 8 Cols on xl, full width on lg: Passes List & Filters */}
-            <div className="lg:col-span-12 xl:col-span-8 space-y-5">
+            {/* Full-Width Passes List & Filters */}
+            <div className="col-span-12 space-y-5">
               
               {/* Filter sub-tabs + Client-side Search (44px+ touch targets) */}
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 p-2.5 sm:p-3 rounded-2xl bg-white border border-slate-200/80 shadow-xs">
@@ -3730,102 +3680,6 @@ export default function StudentDashboardPage() {
               )}
             </div>
 
-            {/* Right 4 Cols on xl: Persistent Digital Student / Council Accreditation Card */}
-            <div className="hidden xl:block xl:col-span-4 sticky top-24 space-y-4">
-              <div className="flex items-center justify-between px-1">
-                <h3 className="font-heading font-extrabold text-sm uppercase tracking-wider text-slate-700">
-                  Digital Accreditation Pass
-                </h3>
-              </div>
-
-              {/* Accreditation Badge Card */}
-              <div className="rounded-3xl bg-gradient-to-br from-[#0B132B] via-[#111C35] to-[#0A1024] text-white p-6 shadow-xl border border-slate-700 relative overflow-hidden space-y-5">
-                <div className="absolute top-0 right-0 -mr-12 -mt-12 w-44 h-44 bg-[#E78023]/15 rounded-full blur-2xl pointer-events-none" />
-
-                {/* Top Seal */}
-                <div className="flex items-center justify-between border-b border-white/10 pb-4">
-                  <div className="flex items-center gap-2.5">
-                    <div className="relative h-10 w-10 rounded-xl bg-white p-1 shrink-0">
-                      <Image
-                        src="/assets/SRC Logo.png"
-                        alt="SRC Official Seal"
-                        fill
-                        unoptimized={true}
-                        className="object-contain"
-                      />
-                    </div>
-                    <div>
-                      <p className="text-[9px] font-extrabold uppercase tracking-widest text-[#E78023]">
-                        {isVerifiedSrcMember ? "COUNCIL CREDENTIAL" : "JDCOEM NAGPUR"}
-                      </p>
-                      <h4 className="font-heading font-bold text-sm text-white">
-                        {isVerifiedSrcMember ? "COUNCIL OFFICER" : "STUDENT DELEGATE"}
-                      </h4>
-                    </div>
-                  </div>
-
-                  <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-white/10 text-slate-300">
-                    2025-26
-                  </span>
-                </div>
-
-                {/* Role Designation Strip if Council */}
-                {isVerifiedSrcMember && (
-                  <div className="p-2.5 rounded-xl bg-gradient-to-r from-amber-500/20 to-orange-500/20 border border-amber-400/40 text-amber-300 text-xs font-bold flex items-center gap-2">
-                    <Award className="w-4 h-4 text-amber-400 shrink-0" />
-                    <span className="truncate">
-                      {srcVerification.designationBadge || user.designationBadge || "Council Officer"}
-                    </span>
-                  </div>
-                )}
-
-                {/* Member Data */}
-                <div className="space-y-3 text-xs">
-                  <div>
-                    <span className="text-[10px] text-slate-400 font-medium uppercase tracking-wider">Full Name</span>
-                    <p className="font-heading font-extrabold text-base text-white truncate">{displayName}</p>
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-2">
-                    <div>
-                      <span className="text-[10px] text-slate-400 font-medium uppercase tracking-wider">Department</span>
-                      <p className="font-semibold text-slate-200 truncate">{getDepartmentShortName(displayDepartment)}</p>
-                    </div>
-                    <div>
-                      <span className="text-[10px] text-slate-400 font-medium uppercase tracking-wider">College BT ID</span>
-                      <p className="font-mono font-bold text-[#E78023] truncate">{displayBtId}</p>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Universal Scannable QR Code */}
-                <div className="p-4 rounded-2xl bg-white text-slate-900 flex items-center justify-between gap-3">
-                  <div className="space-y-0.5">
-                    <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Campus Check-In Pass</p>
-                    <p className="font-mono text-xs font-bold text-[#17458F]">SRC:ACC:{displayBtId}</p>
-                    <p className="text-[10px] text-slate-500">Scan at entry gates</p>
-                  </div>
-                  <div className="shrink-0">
-                    <ScannableQRCode
-                      value={`https://srcjdcoem.in/verify/${encodeURIComponent(displayBtId)}`}
-                      size={60}
-                    />
-                  </div>
-                </div>
-
-                <div className="pt-1 flex items-center justify-between text-[11px] text-slate-400">
-                  <span>Authorized by JDCOEM SRC</span>
-                  <button
-                    type="button"
-                    onClick={openProfileModal}
-                    className="text-[#E78023] hover:underline font-semibold"
-                  >
-                    Edit Info
-                  </button>
-                </div>
-              </div>
-            </div>
-
           </div>
         )}
 
@@ -3944,82 +3798,6 @@ export default function StudentDashboardPage() {
                 ))}
               </div>
             )}
-          </div>
-        )}
-
-        {/* ------------------------------------------------------------- */}
-        {/* TAB 4: MOBILE ACCREDITATION CARD VIEW */}
-        {/* ------------------------------------------------------------- */}
-        {activeDashboardTab === "accreditation" && (
-          <div className="max-w-md mx-auto space-y-4">
-            <div className="rounded-3xl bg-gradient-to-br from-[#0B132B] via-[#111C35] to-[#0A1024] text-white p-6 sm:p-8 shadow-2xl border border-slate-700 relative overflow-hidden space-y-5">
-              <div className="flex items-center justify-between border-b border-white/10 pb-4">
-                <div className="flex items-center gap-2.5">
-                  <div className="relative h-11 w-11 rounded-xl bg-white p-1 shrink-0">
-                    <Image
-                      src="/assets/SRC Logo.png"
-                      alt="SRC Official Seal"
-                      fill
-                      unoptimized={true}
-                      className="object-contain"
-                    />
-                  </div>
-                  <div>
-                    <p className="text-[10px] font-extrabold uppercase tracking-widest text-[#E78023]">
-                      {isVerifiedSrcMember ? "COUNCIL CREDENTIAL" : "JDCOEM NAGPUR"}
-                    </p>
-                    <h4 className="font-heading font-bold text-base text-white">
-                      {isVerifiedSrcMember ? "COUNCIL OFFICER" : "STUDENT DELEGATE"}
-                    </h4>
-                  </div>
-                </div>
-
-                <span className="text-xs font-mono px-2.5 py-1 rounded bg-white/10 text-slate-300">
-                  2025-26
-                </span>
-              </div>
-
-              {isVerifiedSrcMember && (
-                <div className="p-3 rounded-2xl bg-gradient-to-r from-amber-500/20 to-orange-500/20 border border-amber-400/40 text-amber-300 text-xs font-bold flex items-center gap-2">
-                  <Award className="w-4 h-4 text-amber-400 shrink-0" />
-                  <span className="truncate">
-                    {srcVerification.designationBadge || user.designationBadge || "Council Officer"}
-                  </span>
-                </div>
-              )}
-
-              <div className="space-y-3 text-xs">
-                <div>
-                  <span className="text-[10px] text-slate-400 font-medium uppercase tracking-wider">Full Name</span>
-                  <p className="font-heading font-extrabold text-lg text-white">{displayName}</p>
-                </div>
-
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <span className="text-[10px] text-slate-400 font-medium uppercase tracking-wider">Department</span>
-                    <p className="font-semibold text-slate-200">{displayDepartment}</p>
-                  </div>
-                  <div>
-                    <span className="text-[10px] text-slate-400 font-medium uppercase tracking-wider">College BT ID</span>
-                    <p className="font-mono font-bold text-[#E78023]">{displayBtId}</p>
-                  </div>
-                </div>
-              </div>
-
-              <div className="p-4 rounded-2xl bg-white text-slate-900 flex items-center justify-between gap-3">
-                <div className="space-y-0.5">
-                  <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Universal Check-In Pass</p>
-                  <p className="font-mono text-xs font-bold text-[#17458F]">SRC:ACC:{displayBtId}</p>
-                  <p className="text-[10px] text-slate-500">Scan at collegiate event gates</p>
-                </div>
-                <div className="shrink-0">
-                  <ScannableQRCode
-                    value={`https://srcjdcoem.in/verify/${encodeURIComponent(displayBtId)}`}
-                    size={72}
-                  />
-                </div>
-              </div>
-            </div>
           </div>
         )}
 
