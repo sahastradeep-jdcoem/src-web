@@ -1373,20 +1373,144 @@ export default function StudentDashboardPage() {
   }
 
   // -------------------------------------------------------------
-  // RENDER: Authenticated Dashboard (Redesigned Desktop, Tablet & Mobile)
+  // RENDER: Authenticated Dashboard (Dedicated Mobile App Shell + Desktop/Tablet Workspace)
   // -------------------------------------------------------------
-  const userInitials = displayName
-    .split(" ")
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((p: string) => p[0]?.toUpperCase() || "")
-    .join("") || "SD";
-
   return (
-    <div className="min-h-screen bg-[#F8FAFC] pb-28 lg:pb-20 font-sans antialiased overflow-x-clip">
-      
-      {/* 1. COMPACT EXECUTIVE IDENTITY HEADER */}
-      <section className="relative bg-gradient-to-br from-[#0B132B] via-[#0F172A] to-[#17458F] text-white pt-6 sm:pt-10 pb-14 sm:pb-16 px-4 sm:px-6 lg:px-8 border-b border-slate-800 overflow-hidden">
+    <div className="min-h-screen bg-[#F8FAFC] pb-24 md:pb-16 font-sans antialiased overflow-x-clip">
+
+      {/* ============================================================= */}
+      {/* MOBILE-ONLY NATIVE APP HEADER & WALLET QUICK-LAUNCH (<768px)  */}
+      {/* ============================================================= */}
+      <header className="md:hidden bg-white border-b border-slate-200/90 px-4 pt-4 pb-3.5 space-y-3">
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0 space-y-1">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {isVerifiedSrcMember ? (
+                <span className="text-[10px] font-extrabold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-200 inline-flex items-center gap-1">
+                  <Award className="w-3 h-3 text-amber-600" />
+                  <span>
+                    {srcVerification.designationBadge
+                      ? formatDesignationBadge(srcVerification.designationBadge)
+                      : user.designationBadge
+                      ? formatDesignationBadge(user.designationBadge)
+                      : "Council Officer"}
+                  </span>
+                </span>
+              ) : (
+                <span className="text-[10px] font-extrabold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-blue-50 text-[#17458F] border border-blue-200 inline-flex items-center gap-1">
+                  <ShieldCheck className="w-3 h-3" />
+                  <span>{isFaculty ? "Academic Staff" : isExternal ? "Visitor" : "Student"}</span>
+                </span>
+              )}
+              <SyncingPill
+                isSyncing={isInitialLoading || isCertificatesLoading || (activeDashboardTab === "hub" && isHubLoading)}
+                label="Syncing"
+              />
+            </div>
+
+            <h1 className="font-heading font-black text-xl text-slate-900 tracking-tight truncate">
+              {displayName}
+            </h1>
+            <p className="text-[11px] font-medium text-slate-500 truncate">
+              {displayDepartment} • {displayYear}
+            </p>
+          </div>
+
+          <div className="flex items-center gap-1.5 shrink-0">
+            {isUserAdmin && (
+              <Link
+                href="/admin"
+                aria-label="Admin Console"
+                className="min-w-[44px] min-h-[44px] px-3 rounded-xl bg-amber-400 text-slate-950 font-extrabold text-[11px] inline-flex items-center justify-center gap-1 shadow-2xs"
+              >
+                <ShieldCheck className="w-4 h-4" />
+                <span>Admin</span>
+              </Link>
+            )}
+            <button
+              type="button"
+              onClick={openProfileModal}
+              aria-label="Edit profile"
+              className="min-w-[44px] min-h-[44px] rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 inline-flex items-center justify-center cursor-pointer"
+            >
+              <Pencil className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => logout()}
+              aria-label="Sign out"
+              className="min-w-[44px] min-h-[44px] rounded-xl bg-slate-100 hover:bg-rose-50 hover:text-rose-600 text-slate-600 inline-flex items-center justify-center cursor-pointer"
+            >
+              <LogOut className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+
+        {/* Mobile BT ID Flagged Callout */}
+        {btIdValidation.isFlagged && (
+          <div className="rounded-2xl bg-amber-50 border border-amber-200 p-3 flex items-center justify-between gap-3">
+            <div className="min-w-0 space-y-0.5">
+              <p className="text-xs font-extrabold text-amber-900 flex items-center gap-1.5">
+                <AlertTriangle className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                <span>BT ID Format Flagged</span>
+              </p>
+              <p className="text-[11px] text-amber-800 truncate">
+                Expected: <span className="font-mono font-bold">{btIdValidation.expectedExample || "BT210036CS"}</span>
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={openProfileModal}
+              className="min-h-[40px] px-3 rounded-xl bg-[#E78023] text-white text-[11px] font-bold shrink-0 cursor-pointer"
+            >
+              Fix
+            </button>
+          </div>
+        )}
+
+        {/* Mobile 1-Tap Next Gate Pass Card or Compact Summary Strip */}
+        {nextUpcomingPass ? (
+          <button
+            type="button"
+            onClick={() => setSelectedTicket(nextUpcomingPass)}
+            className="w-full min-h-[56px] rounded-2xl bg-[#0F172A] text-white px-4 py-3 flex items-center justify-between gap-3 shadow-sm active:scale-[0.99] transition-transform cursor-pointer"
+          >
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-9 h-9 rounded-xl bg-[#E78023]/20 border border-[#E78023]/40 flex items-center justify-center shrink-0">
+                <QrCode className="w-4 h-4 text-[#E78023]" />
+              </div>
+              <div className="text-left min-w-0">
+                <span className="block text-[9px] font-bold uppercase tracking-widest text-amber-300">
+                  Tap to Open Gate Pass
+                </span>
+                <span className="block text-xs font-extrabold truncate">
+                  {nextUpcomingPass.eventName}
+                </span>
+              </div>
+            </div>
+            <ArrowRight className="w-4 h-4 text-amber-300 shrink-0" />
+          </button>
+        ) : (
+          <div className="flex items-center justify-between rounded-xl bg-slate-50 border border-slate-200/80 px-3 py-2 text-[11px] text-slate-600">
+            <div className="flex items-center gap-3 font-semibold">
+              <span><strong className="text-slate-900">{attendedPassesCount}</strong> Attended</span>
+              <span className="text-slate-300">•</span>
+              <span><strong className="text-slate-900">{certificates.length}</strong> Certs</span>
+              <span className="text-slate-300">•</span>
+              <span><strong className="text-slate-900">{hubResponses.length}</strong> Hub</span>
+            </div>
+            <Link href="/events" className="font-bold text-[#17458F] inline-flex items-center gap-1">
+              <span>Events</span>
+              <ArrowRight className="w-3 h-3" />
+            </Link>
+          </div>
+        )}
+      </header>
+
+      {/* ============================================================= */}
+      {/* DESKTOP & TABLET EXECUTIVE HEADER (>=768px)                   */}
+      {/* ============================================================= */}
+      <section className="hidden md:block relative bg-gradient-to-br from-[#0B132B] via-[#0F172A] to-[#17458F] text-white pt-8 pb-16 px-6 lg:px-8 border-b border-slate-800 overflow-hidden">
         <div className="absolute top-0 right-0 -mt-20 -mr-20 w-96 h-96 bg-[#E78023]/20 rounded-full blur-3xl pointer-events-none" />
         <div className="absolute bottom-0 left-1/3 -mb-24 w-80 h-80 bg-[#17458F]/40 rounded-full blur-3xl pointer-events-none" />
 
@@ -1429,48 +1553,19 @@ export default function StudentDashboardPage() {
             />
           </div>
 
-          {/* Main Identity Row */}
+          {/* Main Identity Row (Clean Typography, No Avatar Box / BT Pill) */}
           <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-5">
-            <div className="flex items-start sm:items-center gap-4 min-w-0">
-              {/* Avatar Crest */}
-              <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl bg-white/10 backdrop-blur-md border border-white/20 flex items-center justify-center shrink-0 shadow-lg overflow-hidden">
-                {user.photoURL ? (
-                  <Image
-                    src={user.photoURL}
-                    alt={displayName}
-                    width={64}
-                    height={64}
-                    unoptimized={true}
-                    className="w-full h-full object-cover"
-                  />
-                ) : (
-                  <span className="font-heading font-black text-lg sm:text-xl text-amber-300">
-                    {userInitials}
-                  </span>
-                )}
-              </div>
+            <div className="space-y-1.5 min-w-0 max-w-2xl">
+              <p className="text-xs font-semibold text-slate-300 tracking-wider uppercase">
+                {greeting},
+              </p>
+              <h1 className="font-heading font-black text-3xl lg:text-4xl text-white tracking-tight uppercase leading-tight truncate">
+                {displayName}
+              </h1>
 
-              <div className="space-y-1.5 min-w-0">
-                <p className="text-[11px] sm:text-xs font-semibold text-slate-300 tracking-wider uppercase">
-                  {greeting},
-                </p>
-                <h1 className="font-heading font-black text-2xl sm:text-3xl lg:text-4xl text-white tracking-tight uppercase leading-tight truncate">
-                  {displayName}
-                </h1>
-
-                {/* Credentials & BT ID Pill */}
-                <div className="flex flex-wrap items-center gap-2 text-xs text-slate-300 pt-0.5">
-                  <button
-                    type="button"
-                    onClick={() => copyToClipboard(displayBtId)}
-                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/15 border border-white/15 font-mono text-[11px] font-bold text-amber-200 transition-colors cursor-pointer"
-                    title="Copy ID"
-                  >
-                    <span>{displayBtId}</span>
-                    <Copy className="w-3 h-3 opacity-70" />
-                  </button>
-
-                  {btIdValidation.isFlagged && (
+              <div className="flex flex-wrap items-center gap-2 text-xs text-slate-300 pt-0.5">
+                {btIdValidation.isFlagged && (
+                  <>
                     <button
                       type="button"
                       onClick={openProfileModal}
@@ -1480,13 +1575,13 @@ export default function StudentDashboardPage() {
                       <AlertTriangle className="w-3 h-3 text-amber-400 animate-pulse" />
                       <span>FLAGGED</span>
                     </button>
-                  )}
+                    <span className="text-slate-600">•</span>
+                  </>
+                )}
 
-                  <span className="text-slate-600 hidden sm:inline">•</span>
-                  <span className="font-medium text-slate-200 truncate max-w-[220px] sm:max-w-none">{displayDepartment}</span>
-                  <span className="text-slate-600 hidden sm:inline">•</span>
-                  <span className="text-slate-300">{displayYear}</span>
-                </div>
+                <span className="font-medium text-slate-200">{displayDepartment}</span>
+                <span className="text-slate-600">•</span>
+                <span className="text-slate-300">{displayYear}</span>
               </div>
             </div>
 
@@ -1579,8 +1674,8 @@ export default function StudentDashboardPage() {
         </div>
       </section>
 
-      {/* 2. CAMPUS WALLET SUMMARY STRIP & 1-TAP NEXT PASS */}
-      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 -mt-7 relative z-20">
+      {/* 2. DESKTOP & TABLET CAMPUS WALLET SUMMARY STRIP (>=768px) */}
+      <section className="hidden md:block max-w-7xl mx-auto px-6 lg:px-8 -mt-7 relative z-20">
         <div className="rounded-2xl bg-white border border-slate-200/90 shadow-md p-3 sm:p-4 flex flex-col md:flex-row md:items-center justify-between gap-3 sm:gap-4">
           {/* Compact Inline Wallet Counters */}
           <div className="grid grid-cols-4 gap-1 sm:gap-2 flex-1">
@@ -1907,8 +2002,8 @@ export default function StudentDashboardPage() {
           </aside>
 
           <div className="flex-1 min-w-0 space-y-6">
-        {/* Mobile & Tablet Navigation Switcher Tabs (44px+ Touch Targets) */}
-        <div className="relative lg:hidden">
+        {/* Tablet-Only Navigation Switcher Tabs (Mobile uses Bottom Dock; Desktop uses Left Rail) */}
+        <div className="relative hidden md:block lg:hidden">
           <div className="flex items-center justify-between bg-white border border-slate-200/80 rounded-2xl p-1.5 sm:p-2 shadow-xs gap-3 overflow-x-auto no-scrollbar pr-8 sm:pr-2">
             <div className="flex items-center gap-1.5 sm:gap-2">
             
@@ -4285,10 +4380,10 @@ export default function StudentDashboardPage() {
         </div>
       )}
 
-      {/* MOBILE & TABLET BOTTOM QUICK-SWITCH BAR */}
+      {/* NATIVE MOBILE BOTTOM NAVIGATION DOCK (<768px) */}
       <nav
         aria-label="Dashboard quick navigation"
-        className="lg:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200/90 px-2 pt-1.5 pb-[calc(0.45rem+env(safe-area-inset-bottom))] shadow-[0_-4px_20px_rgba(15,23,42,0.06)]"
+        className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200/90 px-1.5 pt-1.5 pb-[calc(0.45rem+env(safe-area-inset-bottom))] shadow-[0_-4px_20px_rgba(15,23,42,0.06)]"
       >
         <div className="max-w-xl mx-auto flex items-center justify-around gap-1">
           {isVerifiedSrcMember && (
