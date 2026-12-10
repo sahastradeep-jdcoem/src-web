@@ -1753,14 +1753,7 @@ export default function StudentDashboardPage() {
               <ExternalLink className="w-3 h-3" />
             </Link>
           ) : (
-            <button
-              type="button"
-              onClick={() => openMobileSection("tickets")}
-              aria-label="Help and support tickets"
-              className="min-w-[44px] min-h-[44px] rounded-xl bg-slate-100 text-[#17458F] inline-flex items-center justify-center cursor-pointer shrink-0"
-            >
-              <LifeBuoy className="w-4 h-4" />
-            </button>
+            <div className="w-16 shrink-0" aria-hidden="true" />
           )}
         </div>
       )}
