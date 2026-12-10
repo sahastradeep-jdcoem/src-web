@@ -16,6 +16,9 @@ export async function POST(req: NextRequest) {
     if (!authRes.authenticated) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
+    if (!authRes.isAdmin) {
+      return NextResponse.json({ error: "Forbidden: Admin access required" }, { status: 403 });
+    }
 
     const body = await req.json();
     const type = body?.type as "ticket_reply" | "pass_confirmed" | "certificates_published";

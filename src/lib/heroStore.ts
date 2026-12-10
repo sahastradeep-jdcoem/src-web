@@ -122,8 +122,13 @@ export async function saveStoredHeroPresets(presets: HeroPreset[]): Promise<void
 
 export async function syncHeroPresetsFromFirestore(): Promise<HeroPreset[]> {
   try {
+    if (isSessionSyncFresh("hero_presets", 60_000)) {
+      const cached = getStoredHeroPresets();
+      if (cached.length > 0) return cached;
+    }
     const remote = await getSiteContentFromFirestore<HeroPreset[]>("hero_presets");
     if (remote && Array.isArray(remote) && remote.length > 0) {
+      markSessionSynced("hero_presets");
       if (typeof window !== "undefined") {
         localStorage.setItem(PRESETS_STORAGE_KEY, JSON.stringify(remote));
         window.dispatchEvent(new CustomEvent("src_hero_presets_updated", { detail: remote }));

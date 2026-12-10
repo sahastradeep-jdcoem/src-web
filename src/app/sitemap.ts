@@ -1,7 +1,24 @@
 import { MetadataRoute } from "next";
+import { unstable_cache } from "next/cache";
 import { mockClubs } from "@/data/clubs";
 import { getAllEventsFromFirestore } from "@/lib/firebase/firestore";
 import { EventItem } from "@/types";
+
+const getCachedSitemapEvents = unstable_cache(
+  async (): Promise<EventItem[]> => {
+    try {
+      const fsEvents = await getAllEventsFromFirestore();
+      if (Array.isArray(fsEvents)) {
+        return fsEvents.filter(
+          (e) => e.isLive !== false && e.status !== "draft" && !e.isCancelled && e.status !== "Cancelled"
+        );
+      }
+    } catch {}
+    return [];
+  },
+  ["sitemap-events-v1"],
+  { revalidate: 300, tags: ["public-catalog"] }
+);
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const baseUrl = "https://www.srcjdcoem.in";
@@ -109,26 +126,8 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     priority: 0.8,
   }));
 
-  // Dynamic live event routes (1 Event = 1 Document, 5-minute server cache)
-  let dynamicEvents: EventItem[] = [];
-  try {
-    const g = globalThis as any;
-    const cached = g.__SRC_SITEMAP_EVENTS__;
-    if (cached && cached.expiresAt > Date.now() && Array.isArray(cached.events)) {
-      dynamicEvents = cached.events;
-    } else {
-      const fsEvents = await getAllEventsFromFirestore();
-      if (Array.isArray(fsEvents)) {
-        dynamicEvents = fsEvents.filter(
-          (e) => e.isLive !== false && e.status !== "draft" && !e.isCancelled && e.status !== "Cancelled"
-        );
-        g.__SRC_SITEMAP_EVENTS__ = {
-          events: dynamicEvents,
-          expiresAt: Date.now() + 5 * 60 * 1000,
-        };
-      }
-    }
-  } catch {}
+  // Dynamic live event routes (1 Event = 1 Document, shared 5-minute Next.js Data Cache)
+  const dynamicEvents = await getCachedSitemapEvents();
 
   const eventRoutes: MetadataRoute.Sitemap = dynamicEvents.map((evt) => ({
     url: `${baseUrl}/events/${evt.slug}`,

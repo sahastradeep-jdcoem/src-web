@@ -2232,22 +2232,18 @@ export async function DELETE(req: NextRequest) {
       return NextResponse.json({ success: true, deleted: 1, logId });
     }
 
-    // Case 2: Batch delete all logs in upi_webhook_logs
-    const snap = await getDocs(collection(db, "upi_webhook_logs"));
-    if (snap.empty) {
-      return NextResponse.json({ success: true, deleted: 0 });
-    }
-
-    const docs = snap.docs;
+    // Case 2: Batch delete all logs in upi_webhook_logs in bounded chunks of 400
     let totalDeleted = 0;
-    for (let i = 0; i < docs.length; i += 400) {
-      const chunk = docs.slice(i, i + 400);
+    while (true) {
+      const snap = await getDocs(query(collection(db, "upi_webhook_logs"), limit(400)));
+      if (snap.empty) break;
       const batch = writeBatch(db);
-      for (const d of chunk) {
+      for (const d of snap.docs) {
         batch.delete(d.ref);
       }
       await batch.commit();
-      totalDeleted += chunk.length;
+      totalDeleted += snap.docs.length;
+      if (snap.docs.length < 400) break;
     }
 
     return NextResponse.json({ success: true, deleted: totalDeleted });

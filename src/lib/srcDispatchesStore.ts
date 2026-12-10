@@ -366,8 +366,13 @@ export async function deleteStoredDispatchResponse(respId: string): Promise<void
 
 export async function syncDispatchResponsesFromFirestore(): Promise<SrcDispatchResponseRecord[]> {
   try {
+    if (isSessionSyncFresh("src_dispatch_responses", 60_000)) {
+      const cached = getStoredDispatchResponses();
+      if (cached.length > 0) return cached;
+    }
     const remote = await getSiteContentFromFirestore("src_dispatch_responses");
     if (remote && Array.isArray(remote)) {
+      markSessionSynced("src_dispatch_responses");
       const local = getStoredDispatchResponses();
       const reconciled = reconcileArrayDatasets(local, remote);
 

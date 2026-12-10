@@ -1791,11 +1791,16 @@ export async function saveStoredFoundingMembers(members: TeamMember[], autoSyncT
 
 export async function syncFoundingMembersFromFirestore(): Promise<TeamMember[]> {
   try {
+    if (isSessionSyncFresh("founding_members", 60_000)) {
+      const cached = getStoredFoundingMembers();
+      if (cached.length > 0) return cached;
+    }
     const requestTime = Date.now();
     if (hasPendingWritesFor("founding_members") || getLastLocalWriteTime("founding_members") >= requestTime) {
       return getStoredFoundingMembers();
     }
     const remote = await getSiteContentFromFirestore<TeamMember[]>("founding_members");
+    if (remote !== null) markSessionSynced("founding_members");
     if (hasPendingWritesFor("founding_members") || getLastLocalWriteTime("founding_members") >= requestTime) {
       return getStoredFoundingMembers();
     }
@@ -1920,9 +1925,14 @@ export async function saveStoredInstitutionalPillars(pillars: InstitutionalPilla
 
 export async function syncInstitutionalPillarsFromFirestore(): Promise<InstitutionalPillar[]> {
   try {
+    if (isSessionSyncFresh("pillars_of_strength", 60_000)) {
+      const cached = getStoredInstitutionalPillars();
+      if (cached.length > 0) return cached;
+    }
     if (hasPendingWritesFor("pillars_of_strength")) return getStoredInstitutionalPillars();
     const remote = await getSiteContentFromFirestore<InstitutionalPillar[]>("pillars_of_strength");
     if (remote !== null && Array.isArray(remote) && remote.length > 0) {
+      markSessionSynced("pillars_of_strength");
       const current = getStoredInstitutionalPillars();
       const merged = stripPillarRole(reconcileArrayDatasets(current, remote));
       if (typeof window !== "undefined") {

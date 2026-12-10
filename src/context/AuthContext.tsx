@@ -43,9 +43,9 @@ import {
 import { resolveCanonicalDepartmentName } from "@/lib/departmentsStore";
 import { 
   getStoredEvents, 
-  syncEventsFromFirestore,
   hasAnyEventCoordinatorAccess 
 } from "@/lib/eventsStore";
+import { fetchPublicCatalog } from "@/lib/publicCatalog";
 
 /**
  * Validates that all required fields for a given role are completed
@@ -105,13 +105,58 @@ async function cachedCheckBreakGlassOwnerDoc(email?: string | null): Promise<boo
   return res;
 }
 
+type CachedAccessDoc = Awaited<ReturnType<typeof getAccessControlForUid>>;
+const accessControlCache = new Map<string, CachedAccessDoc>();
+
+async function cachedGetAccessControlForUid(uid: string): Promise<CachedAccessDoc> {
+  if (!uid) return null;
+  if (accessControlCache.has(uid)) return accessControlCache.get(uid) ?? null;
+  if (typeof window !== "undefined") {
+    try {
+      const raw = sessionStorage.getItem(`src_ac_doc_${uid}`);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && Date.now() - (parsed.ts || 0) < 5 * 60 * 1000) {
+          accessControlCache.set(uid, parsed.val ?? null);
+          return parsed.val ?? null;
+        }
+      }
+    } catch {}
+  }
+  const res = await getAccessControlForUid(uid);
+  accessControlCache.set(uid, res ?? null);
+  if (typeof window !== "undefined") {
+    try {
+      sessionStorage.setItem(`src_ac_doc_${uid}`, JSON.stringify({ val: res ?? null, ts: Date.now() }));
+    } catch {}
+  }
+  return res ?? null;
+}
+
 /**
- * Resolves a user's Firestore profile by UID, or migrates an existing profile
+ * Resolves a user's Firestore profile by UID (with 5-min session cache), or migrates an existing profile
  * if an admin updated its email to match the newly authenticated Firebase user.
  */
 async function resolveOrMigrateUserProfile(fbUser: AuthUserProfile): Promise<UserProfile | null> {
+  if (typeof window !== "undefined") {
+    try {
+      const raw = sessionStorage.getItem(`src_prof_doc_${fbUser.uid}`);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed?.val && Date.now() - (parsed.ts || 0) < 5 * 60 * 1000) {
+          return parsed.val as UserProfile;
+        }
+      }
+    } catch {}
+  }
+
   const directProfile = await getUserProfileFromFirestore(fbUser.uid);
   if (directProfile && !directProfile.isDeleted && directProfile.status !== "deleted") {
+    if (typeof window !== "undefined") {
+      try {
+        sessionStorage.setItem(`src_prof_doc_${fbUser.uid}`, JSON.stringify({ val: directProfile, ts: Date.now() }));
+      } catch {}
+    }
     return directProfile;
   }
   if (!fbUser.email) return directProfile;
@@ -259,7 +304,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
         // Resolve authorization strictly from /access_control/{uid} or server-provisioned /breakglass_owners/{email}
         const [accessControlDoc, isBreakGlassOwner] = await Promise.all([
-          getAccessControlForUid(fbUser.uid),
+          cachedGetAccessControlForUid(fbUser.uid),
           cachedCheckBreakGlassOwnerDoc(fbUser.email),
         ]);
         const projectedAccess = toAdminAccessAssignment(accessControlDoc);
@@ -469,6 +514,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     if (!isAuthReady || !isFirebaseAuthenticated || !user?.uid) return;
+    // Only attach live access_control listener on /admin routes (saves 1 onSnapshot per student page load)
+    if (typeof window !== "undefined" && !window.location.pathname.startsWith("/admin")) return;
     const unsubscribe = subscribeToAccessControlForUid(user.uid, async (accessDoc) => {
       const projected = toAdminAccessAssignment(accessDoc);
       const isBreakGlass = !projected && user.email ? await cachedCheckBreakGlassOwnerDoc(user.email) : false;
@@ -609,7 +656,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
         // Resolve authorization strictly from /access_control/{uid} or server-provisioned /breakglass_owners/{email}
         const [accessControlDoc, isBreakGlassOwner] = await Promise.all([
-          getAccessControlForUid(fbUser.uid),
+          cachedGetAccessControlForUid(fbUser.uid),
           cachedCheckBreakGlassOwnerDoc(fbUser.email),
         ]);
         const projectedAccess = toAdminAccessAssignment(accessControlDoc);
@@ -840,6 +887,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     try {
       const { adminAccess: _a, adminAccessManaged: _m, ...firestoreProfilePayload } = updatedUser;
       await saveUserProfileToFirestore(user.uid, firestoreProfilePayload);
+      if (typeof window !== "undefined") {
+        try {
+          sessionStorage.removeItem(`src_prof_doc_${user.uid}`);
+        } catch {}
+      }
     } catch (e) {
       console.warn("Firestore sync background notice", e);
     }
@@ -908,10 +960,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     };
 
     evaluateAccess();
-    // Only fetch events if local cache is empty; otherwise rely on page-level listeners + src_events_updated
+    // Only fetch events if local cache is empty; use server-cached public catalog (0 direct Firestore reads)
     if (getStoredEvents().length === 0) {
-      syncEventsFromFirestore().then((remote) => {
-        if (Array.isArray(remote)) evaluateAccess(remote);
+      fetchPublicCatalog("events").then((cat) => {
+        if (Array.isArray(cat?.events)) evaluateAccess(cat.events);
       }).catch(() => {});
     }
 

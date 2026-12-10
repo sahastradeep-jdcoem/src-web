@@ -1,3 +1,4 @@
+import { unstable_cache } from "next/cache";
 import { getSiteContentFromFirestore } from "@/lib/firebase/firestore";
 import { TeamMember } from "@/types";
 
@@ -57,15 +58,10 @@ const FALLBACK: SEOLeadershipData = {
  * This function is safe to call from Server Components — it does not use
  * localStorage, window, or any browser APIs.
  */
-let cachedSeoLeadership: { data: SEOLeadershipData; expiresAt: number } | null = null;
-const SEO_LEADERSHIP_TTL_MS = 5 * 60 * 1000;
-
-export async function getSEOLeadershipData(): Promise<SEOLeadershipData> {
-  if (cachedSeoLeadership && cachedSeoLeadership.expiresAt > Date.now()) {
-    return cachedSeoLeadership.data;
-  }
-  try {
-    const tenures = await getSiteContentFromFirestore<CouncilTenureDoc[]>("council_tenures");
+export const getSEOLeadershipData = unstable_cache(
+  async (): Promise<SEOLeadershipData> => {
+    try {
+      const tenures = await getSiteContentFromFirestore<CouncilTenureDoc[]>("council_tenures");
 
     if (!tenures || !Array.isArray(tenures) || tenures.length === 0) {
       return FALLBACK;
@@ -89,17 +85,18 @@ export async function getSEOLeadershipData(): Promise<SEOLeadershipData> {
       .sort((a, b) => (a.order ?? 99) - (b.order ?? 99))
       .map((m) => ({ name: m.name, role: m.role }));
 
-    const result: SEOLeadershipData = {
-      tenureLabel: currentTenure.label || FALLBACK.tenureLabel,
-      academicYear: currentTenure.academicYear || FALLBACK.academicYear,
-      tenureNumber: currentTenure.tenureNumber || FALLBACK.tenureNumber,
-      startDate: currentTenure.startDate,
-      leaders: leaders.length > 0 ? leaders : FALLBACK.leaders,
-    };
-    cachedSeoLeadership = { data: result, expiresAt: Date.now() + SEO_LEADERSHIP_TTL_MS };
-    return result;
-  } catch (error) {
-    console.warn("SEO leadership data fetch failed, using fallback:", error);
-    return FALLBACK;
-  }
-}
+      return {
+        tenureLabel: currentTenure.label || FALLBACK.tenureLabel,
+        academicYear: currentTenure.academicYear || FALLBACK.academicYear,
+        tenureNumber: currentTenure.tenureNumber || FALLBACK.tenureNumber,
+        startDate: currentTenure.startDate,
+        leaders: leaders.length > 0 ? leaders : FALLBACK.leaders,
+      };
+    } catch (error) {
+      console.warn("SEO leadership data fetch failed, using fallback:", error);
+      return FALLBACK;
+    }
+  },
+  ["seo-leadership-data-v1"],
+  { revalidate: 300, tags: ["public-catalog"] }
+);

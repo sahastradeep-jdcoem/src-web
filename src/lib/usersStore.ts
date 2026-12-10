@@ -1,5 +1,6 @@
 import { AuthUser, UserProfile } from "@/types/auth";
 import { ClubLeader, ClubMember } from "@/types";
+import { isSessionSyncFresh, markSessionSynced } from "./dataSyncEngine";
 import { 
   getAllUsersFromFirestore, 
   saveUserProfileToFirestore,
@@ -1173,7 +1174,12 @@ export function mergeRemoteUsers(remoteUsers: Partial<RegisteredUserRecord>[]): 
  */
 export async function syncUsersFromFirestore(): Promise<RegisteredUserRecord[]> {
   try {
+    if (isSessionSyncFresh("users_collection", 60_000)) {
+      const cached = getStoredUsers();
+      if (cached.length > 0) return cached;
+    }
     const remote = await getAllUsersFromFirestore();
+    markSessionSynced("users_collection");
     // getAllUsersFromFirestore returns [] for a successful empty Firestore
     // query. Merge it too so deleted remote users cannot be resurrected from
     // localStorage.

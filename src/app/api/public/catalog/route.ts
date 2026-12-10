@@ -2,6 +2,7 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 import { NextRequest, NextResponse } from "next/server";
+import { unstable_cache, revalidateTag } from "next/cache";
 import { db, collection, doc, getDoc, getDocs } from "@/lib/firebase/serverDb";
 
 type CatalogScope = "home" | "events" | "clubs" | "team" | "gallery" | "founding" | "all";
@@ -11,11 +12,14 @@ interface CacheEntry {
   expiresAt: number;
 }
 
-const CATALOG_TTL_MS = 60_000;
+const CATALOG_TTL_MS = 300_000;
 const serverCatalogCache = new Map<string, CacheEntry>();
 
 function invalidatePublicCatalogCache(): void {
   serverCatalogCache.clear();
+  try {
+    revalidateTag("public-catalog");
+  } catch {}
 }
 
 async function readSiteContentDoc<T>(docId: string): Promise<T | null> {
@@ -81,9 +85,10 @@ async function fetchPublicTenures(): Promise<any[]> {
   );
 }
 
-async function fetchPublicClubs(): Promise<any[]> {
+async function fetchPublicClubs(includeLeaders = true): Promise<any[]> {
   const raw = await readSiteContentDoc<any[]>("clubs");
   if (!Array.isArray(raw) || raw.length === 0) return [];
+  if (!includeLeaders) return raw;
   const leaderDocs = await Promise.allSettled(
     raw.map(async (c) => {
       const slug = c?.slug || c?.id;
@@ -112,7 +117,7 @@ async function buildScopePayload(scope: CatalogScope): Promise<Record<string, an
       readSiteContentDoc("hero_settings"),
       fetchPublicEvents(),
       fetchPublicTenures(),
-      fetchPublicClubs(),
+      fetchPublicClubs(false),
     ]);
     if (hero) out.hero = hero;
     out.events = events;
@@ -195,6 +200,12 @@ async function buildScopePayload(scope: CatalogScope): Promise<Record<string, an
   return out;
 }
 
+const getCachedScopePayload = unstable_cache(
+  async (scope: CatalogScope) => buildScopePayload(scope),
+  ["public-catalog-v1"],
+  { revalidate: 300, tags: ["public-catalog"] }
+);
+
 export async function GET(req: NextRequest) {
   try {
     const scopeParam = (req.nextUrl.searchParams.get("scope") || "all").toLowerCase();
@@ -212,12 +223,12 @@ export async function GET(req: NextRequest) {
     if (cached && cached.expiresAt > Date.now()) {
       return NextResponse.json(cached.data, {
         headers: {
-          "Cache-Control": "public, s-maxage=60, stale-while-revalidate=300",
+          "Cache-Control": "public, s-maxage=300, stale-while-revalidate=3600",
         },
       });
     }
 
-    const data = await buildScopePayload(scope);
+    const data = await getCachedScopePayload(scope);
     serverCatalogCache.set(scope, {
       data,
       expiresAt: Date.now() + CATALOG_TTL_MS,
@@ -225,7 +236,7 @@ export async function GET(req: NextRequest) {
 
     return NextResponse.json(data, {
       headers: {
-        "Cache-Control": "public, s-maxage=60, stale-while-revalidate=300",
+        "Cache-Control": "public, s-maxage=300, stale-while-revalidate=3600",
       },
     });
   } catch (err) {

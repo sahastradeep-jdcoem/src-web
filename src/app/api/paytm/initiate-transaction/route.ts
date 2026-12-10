@@ -196,7 +196,7 @@ export async function POST(req: NextRequest) {
         if (typeof canonicalEvent.maxRegistrations === "number" && canonicalEvent.maxRegistrations > 0) {
           try {
             const { db } = await import("@/lib/firebase/config");
-            const { collection, query, where, getDocs, getCountFromServer, doc, updateDoc } = await import("@/lib/firebase/serverDb");
+            const { collection, query, where, getDocs, getCountFromServer, limit, doc, updateDoc } = await import("@/lib/firebase/serverDb");
             if (db && process.env.NEXT_PUBLIC_FIREBASE_API_KEY) {
               const targetSlug = String(canonicalEvent.slug || "").trim();
               const targetId = String(canonicalEvent.id || eventId || "").trim();
@@ -236,8 +236,8 @@ export async function POST(req: NextRequest) {
 
               if (needsExactScan) {
                 const capQueries: Promise<any>[] = [];
-                if (targetSlug) capQueries.push(getDocs(query(collection(db, "registrations"), where("eventSlug", "==", targetSlug))));
-                if (targetId && targetId !== targetSlug) capQueries.push(getDocs(query(collection(db, "registrations"), where("eventId", "==", targetId))));
+                if (targetSlug) capQueries.push(getDocs(query(collection(db, "registrations"), where("eventSlug", "==", targetSlug), limit(1000))));
+                if (targetId && targetId !== targetSlug) capQueries.push(getDocs(query(collection(db, "registrations"), where("eventId", "==", targetId), limit(1000))));
 
                 const capSnaps = await Promise.allSettled(capQueries);
                 const seenCapIds = new Set<string>();
@@ -329,6 +329,7 @@ export async function POST(req: NextRequest) {
     const baseAmount = Number(amount);
     let finalPayableAmount = baseAmount;
     let microPaisaOffset = 0;
+    let cachedWaitingDocs: any[] | null = null;
 
     if (baseAmount > 0) {
       try {
@@ -355,6 +356,7 @@ export async function POST(req: NextRequest) {
               )
             ),
           ]);
+          cachedWaitingDocs = waitingSnap.docs;
 
           const usedOffsets = new Set<number>();
           const expiredCleanups: Promise<any>[] = [];
@@ -506,13 +508,19 @@ export async function POST(req: NextRequest) {
           }
 
           if (cleanEmail || (cleanBt && cleanBt !== "STUDENT")) {
-            const waitingSnap = await getDocs(query(
-              collection(db, "active_checkout_sessions"),
-              where("status", "==", "WAITING"),
-              limit(150)
-            ));
+            const waitingDocs =
+              cachedWaitingDocs ??
+              (
+                await getDocs(
+                  query(
+                    collection(db, "active_checkout_sessions"),
+                    where("status", "==", "WAITING"),
+                    limit(150)
+                  )
+                )
+              ).docs;
             const supersedePromises: Promise<any>[] = [];
-            waitingSnap.docs.forEach((d) => {
+            waitingDocs.forEach((d) => {
               const s = d.data();
               const sEmail = String(s.email || "").trim().toLowerCase();
               const sBt = String(s.btId || "").trim().toUpperCase();

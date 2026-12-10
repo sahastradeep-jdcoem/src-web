@@ -1,6 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
+import { useAuth } from "@/context/AuthContext";
 
 const AuthModal = dynamic(
   () => import("@/components/auth/AuthModal").then((m) => m.AuthModal),
@@ -12,10 +13,12 @@ const ProfileSetupModal = dynamic(
 );
 
 export function AuthModalsHost() {
+  const { isAuthModalOpen, isProfileModalOpen } = useAuth();
+
   return (
     <>
-      <AuthModal />
-      <ProfileSetupModal />
+      {isAuthModalOpen && <AuthModal />}
+      {isProfileModalOpen && <ProfileSetupModal />}
     </>
   );
 }

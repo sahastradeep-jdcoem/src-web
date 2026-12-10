@@ -116,9 +116,14 @@ export async function saveStoredDraftCouncil(tenureId: string, members: TeamMemb
 export async function syncDraftCouncilFromFirestore(tenureId: string): Promise<TeamMember[] | null> {
   if (!tenureId) return null;
   try {
+    if (isSessionSyncFresh(`draft_council_${tenureId}`, 60_000)) {
+      const cached = getStoredDraftCouncil(tenureId);
+      if (cached.length > 0) return cached;
+    }
     if (hasPendingWritesFor(`draft_council_${tenureId}`)) return getStoredDraftCouncil(tenureId);
     const remote = await getSiteContentFromFirestore<TeamMember[]>(`draft_council_${tenureId}`);
     if (remote !== null && Array.isArray(remote)) {
+      markSessionSynced(`draft_council_${tenureId}`);
       if (typeof window !== "undefined") {
         try {
           safeStorageSet(`${DRAFT_COUNCIL_PREFIX}${tenureId}`, remote);
@@ -189,9 +194,14 @@ export async function saveStoredDraftHosting(tenureId: string, members: TeamMemb
 export async function syncDraftHostingFromFirestore(tenureId: string): Promise<TeamMember[] | null> {
   if (!tenureId) return null;
   try {
+    if (isSessionSyncFresh(`draft_hosting_${tenureId}`, 60_000)) {
+      const cached = getStoredDraftHosting(tenureId);
+      if (cached.length > 0) return cached;
+    }
     if (hasPendingWritesFor(`draft_hosting_${tenureId}`)) return getStoredDraftHosting(tenureId);
     const remote = await getSiteContentFromFirestore<TeamMember[]>(`draft_hosting_${tenureId}`);
     if (remote !== null && Array.isArray(remote)) {
+      markSessionSynced(`draft_hosting_${tenureId}`);
       if (typeof window !== "undefined") {
         try {
           safeStorageSet(`${DRAFT_HOSTING_PREFIX}${tenureId}`, remote);
@@ -264,9 +274,14 @@ export async function saveStoredDraftClubs(tenureId: string, clubs: ClubItem[]):
 export async function syncDraftClubsFromFirestore(tenureId: string): Promise<ClubItem[] | null> {
   if (!tenureId) return null;
   try {
+    if (isSessionSyncFresh(`draft_clubs_${tenureId}`, 60_000)) {
+      const cached = getStoredDraftClubs(tenureId);
+      if (cached.length > 0) return cached;
+    }
     if (hasPendingWritesFor(`draft_clubs_${tenureId}`)) return getStoredDraftClubs(tenureId);
     const remote = await getSiteContentFromFirestore<ClubItem[]>(`draft_clubs_${tenureId}`);
     if (remote !== null && Array.isArray(remote)) {
+      markSessionSynced(`draft_clubs_${tenureId}`);
       if (typeof window !== "undefined") {
         try {
           safeStorageSet(`${DRAFT_CLUBS_PREFIX}${tenureId}`, remote);

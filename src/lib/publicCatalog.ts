@@ -18,7 +18,7 @@ export interface PublicCatalogPayload {
 
 const clientInFlight = new Map<string, Promise<PublicCatalogPayload>>();
 const clientMemoryCache = new Map<string, { data: PublicCatalogPayload; expiresAt: number }>();
-const CLIENT_TTL_MS = 60_000;
+const CLIENT_TTL_MS = 300_000;
 
 function persistCatalogToLocalStorage(data: PublicCatalogPayload) {
   if (typeof window === "undefined" || !data) return;
