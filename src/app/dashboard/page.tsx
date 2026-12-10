@@ -2229,13 +2229,6 @@ export default function StudentDashboardPage() {
                 <span>Engagement Hub</span>
                 <ArrowRight className="w-3.5 h-3.5 text-slate-400" />
               </Link>
-              <Link
-                href="/verify"
-                className="flex items-center justify-between px-2.5 py-2 rounded-xl text-xs font-semibold text-slate-700 hover:bg-slate-50 transition-colors"
-              >
-                <span>Verify Credential</span>
-                <ArrowRight className="w-3.5 h-3.5 text-slate-400" />
-              </Link>
             </div>
           </aside>
 
