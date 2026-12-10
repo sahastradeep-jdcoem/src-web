@@ -9,6 +9,9 @@ import {
   where, 
   limit,
   orderBy, 
+  startAfter,
+  QueryDocumentSnapshot,
+  DocumentData,
   onSnapshot,
   Timestamp,
   updateDoc,
@@ -918,6 +921,93 @@ export function subscribeToUsersFromFirestore(callback: (users: UserProfile[]) =
 }
 
 /**
+ * Fetch a single paginated batch of user profiles from Firestore (one-time read, no live listener).
+ * Uses document ID ordering so every user document is included even if createdAt is missing.
+ */
+export async function fetchUsersPageFromFirestore(options?: {
+  pageSize?: number;
+  cursor?: QueryDocumentSnapshot<DocumentData> | null;
+}): Promise<{
+  users: UserProfile[];
+  lastDoc: QueryDocumentSnapshot<DocumentData> | null;
+  hasMore: boolean;
+}> {
+  const pageSize = Math.max(1, Math.min(options?.pageSize ?? 100, 500));
+  if (!db || !process.env.NEXT_PUBLIC_FIREBASE_API_KEY) {
+    return { users: [], lastDoc: null, hasMore: false };
+  }
+
+  try {
+    const usersRef = collection(db, USERS_COLLECTION);
+    const q = options?.cursor
+      ? query(usersRef, orderBy("__name__"), startAfter(options.cursor), limit(pageSize + 1))
+      : query(usersRef, orderBy("__name__"), limit(pageSize + 1));
+
+    const snap = await getDocs(q);
+    trackFirestoreOp("read", "users_page", snap.size);
+
+    const hasMore = snap.docs.length > pageSize;
+    const docs = hasMore ? snap.docs.slice(0, pageSize) : snap.docs;
+    const users = docs.map((d) => ({ uid: d.id, ...d.data() } as UserProfile));
+    const lastDoc = docs.length > 0 ? docs[docs.length - 1] : null;
+    return { users, lastDoc, hasMore };
+  } catch (error) {
+    console.warn("Could not fetch paginated users from Firestore:", error);
+    return { users: [], lastDoc: null, hasMore: false };
+  }
+}
+
+/**
+ * Targeted single/small-batch user lookup by BT ID, email, or display name prefix.
+ * Avoids scanning the entire /users collection when searching for a specific person.
+ */
+export async function searchUsersInFirestore(rawTerm: string): Promise<UserProfile[]> {
+  const term = rawTerm.trim();
+  if (!term || !db || !process.env.NEXT_PUBLIC_FIREBASE_API_KEY) {
+    return [];
+  }
+
+  const usersRef = collection(db, USERS_COLLECTION);
+  const resultsMap = new Map<string, UserProfile>();
+
+  const upperTerm = term.toUpperCase();
+  const lowerTerm = term.toLowerCase();
+  const titleTerm = term.charAt(0).toUpperCase() + term.slice(1);
+
+  const queries = [
+    query(usersRef, where("btId", "==", upperTerm), limit(10)),
+    query(usersRef, where("email", "==", lowerTerm), limit(10)),
+    query(usersRef, where("displayName", ">=", term), where("displayName", "<=", term + "\uf8ff"), limit(15)),
+  ];
+
+  if (titleTerm !== term) {
+    queries.push(
+      query(usersRef, where("displayName", ">=", titleTerm), where("displayName", "<=", titleTerm + "\uf8ff"), limit(15))
+    );
+  }
+
+  try {
+    const snaps = await Promise.allSettled(queries.map((q) => getDocs(q)));
+    let totalReads = 0;
+    snaps.forEach((res) => {
+      if (res.status === "fulfilled") {
+        totalReads += res.value.size;
+        res.value.docs.forEach((d) => {
+          resultsMap.set(d.id, { uid: d.id, ...d.data() } as UserProfile);
+        });
+      }
+    });
+    if (totalReads > 0) {
+      trackFirestoreOp("read", "users_search", totalReads);
+    }
+  } catch (error) {
+    console.warn("Could not search users in Firestore:", error);
+  }
+
+  return Array.from(resultsMap.values());
+}
+
+/**
  * Save a new event registration to Firestore with local fallback
  */
 export async function saveRegistrationToFirestore(
@@ -1620,6 +1710,129 @@ export function subscribeToRegistrationsFromFirestore(
         }
       }, 30000);
     }
+  };
+}
+
+/**
+ * Subscribe to real-time updates of registrations scoped strictly to the specified event IDs/slugs.
+ * Supports umbrella fests by accepting multiple IDs/slugs (parent + child sub-events).
+ * Returns a no-op if no IDs or slugs are provided (0 Firestore reads).
+ */
+export function subscribeToEventRegistrationsFromFirestore(
+  eventKeys: { ids?: string[]; slugs?: string[] },
+  callback: (regs: StudentRegistrationRecord[]) => void
+): () => void {
+  if (!db || !process.env.NEXT_PUBLIC_FIREBASE_API_KEY) {
+    return () => {};
+  }
+
+  const uniqueIds = Array.from(
+    new Set((eventKeys.ids || []).map((v) => String(v || "").trim()).filter(Boolean))
+  );
+  const uniqueSlugs = Array.from(
+    new Set((eventKeys.slugs || []).map((v) => String(v || "").trim()).filter(Boolean))
+  );
+
+  if (uniqueIds.length === 0 && uniqueSlugs.length === 0) {
+    return () => {};
+  }
+
+  const chunkArray = <T,>(arr: T[], size: number): T[][] => {
+    const out: T[][] = [];
+    for (let i = 0; i < arr.length; i += size) out.push(arr.slice(i, i + size));
+    return out;
+  };
+
+  const colRef = collection(db, REGISTRATIONS_COLLECTION);
+  const idChunks = chunkArray(uniqueIds, 30);
+  const slugChunks = chunkArray(uniqueSlugs, 30);
+
+  const bucketDocs = new Map<string, Map<string, StudentRegistrationRecord>>();
+  let isDisposed = false;
+  let unsubs: (() => void)[] = [];
+  let retryTimer: NodeJS.Timeout | null = null;
+  let retryAttempt = 0;
+
+  const emitMerged = () => {
+    if (isDisposed) return;
+    const merged = new Map<string, StudentRegistrationRecord>();
+    bucketDocs.forEach((docsMap) => {
+      docsMap.forEach((docItem, docId) => {
+        merged.set(docId, docItem);
+      });
+    });
+    callback(Array.from(merged.values()));
+  };
+
+  const attachAll = () => {
+    unsubs.forEach((u) => u());
+    unsubs = [];
+    if (isDisposed || !db) return;
+    if (auth && !auth.currentUser) return;
+
+    const attachBucket = (bucketKey: string, q: ReturnType<typeof query>) => {
+      const unsub = onSnapshot(
+        q,
+        (snapshot) => {
+          retryAttempt = 0;
+          const map = new Map<string, StudentRegistrationRecord>();
+          snapshot.docs.forEach((d) => {
+            const item = { id: d.id, ...(d.data() as Record<string, any>) } as StudentRegistrationRecord;
+            if (!isHubRecord(item) && !isTestPassRecord(item)) {
+              map.set(d.id, item);
+            }
+          });
+          bucketDocs.set(bucketKey, map);
+          trackFirestoreOp("read", "event_registrations_snapshot", snapshot.size);
+          emitMerged();
+        },
+        (error) => {
+          console.warn(`Scoped registrations listener notice (${bucketKey}):`, error);
+          if (!isDisposed && !retryTimer) {
+            const delay = Math.min(30000, 2000 * Math.pow(2, retryAttempt));
+            retryAttempt = Math.min(retryAttempt + 1, 5);
+            retryTimer = setTimeout(() => {
+              retryTimer = null;
+              attachAll();
+            }, delay);
+          }
+        }
+      );
+      unsubs.push(unsub);
+    };
+
+    idChunks.forEach((chunk, idx) => {
+      attachBucket(`id_${idx}`, query(colRef, where("eventId", "in", chunk)));
+    });
+    slugChunks.forEach((chunk, idx) => {
+      attachBucket(`slug_${idx}`, query(colRef, where("eventSlug", "in", chunk)));
+    });
+  };
+
+  attachAll();
+
+  const authUnsub = auth
+    ? onAuthStateChanged(auth, (fbUser) => {
+        if (fbUser && !isDisposed && unsubs.length === 0) attachAll();
+      })
+    : () => {};
+
+  const handleRecovery = () => {
+    if (!isDisposed) attachAll();
+  };
+
+  if (typeof window !== "undefined") {
+    window.addEventListener("online", handleRecovery);
+  }
+
+  return () => {
+    isDisposed = true;
+    if (retryTimer) clearTimeout(retryTimer);
+    authUnsub();
+    if (typeof window !== "undefined") {
+      window.removeEventListener("online", handleRecovery);
+    }
+    unsubs.forEach((u) => u());
   };
 }
 

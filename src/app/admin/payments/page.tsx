@@ -46,6 +46,7 @@ import { getActiveTenure } from "@/lib/tenureEngine";
 import { 
   getAllRegistrationsFromFirestore, 
   subscribeToRegistrationsFromFirestore, 
+  subscribeToEventRegistrationsFromFirestore,
   hasRegistrationsLiveSnapshot,
   updateRegistrationRefundInFirestore, 
   updateRegistrationPaymentStatus,
@@ -384,6 +385,7 @@ export default function AdminPaymentsPage() {
     return getActiveTenure().id;
   });
   const [selectedEventSlug, setSelectedEventSlug] = useState<string>("");
+  const [loadAllConfirmed, setLoadAllConfirmed] = useState<boolean>(false);
 
   const scopedEventsList = useMemo(() => {
     let result: EventItem[] = [];
@@ -666,11 +668,21 @@ export default function AdminPaymentsPage() {
   }, []);
 
   useEffect(() => {
-    if (!isAuthReady || !isFirebaseAuthenticated || !user?.uid) return;
-    if (!hasRegistrationsLiveSnapshot()) setIsRegsCloudSyncing(true);
+    if (selectedEventSlug !== "all" && loadAllConfirmed) {
+      setLoadAllConfirmed(false);
+    }
+  }, [selectedEventSlug, loadAllConfirmed]);
 
-    // 2. Real-Time Multiplexed Snapshot Listener (delivers initial cloud snapshot & all live deltas)
-    const unsubscribeSnapshot = subscribeToRegistrationsFromFirestore((liveList) => {
+  useEffect(() => {
+    if (!isAuthReady || !isFirebaseAuthenticated || !user?.uid) return;
+    if (!selectedEventSlug || (selectedEventSlug === "all" && !loadAllConfirmed)) {
+      setIsRegsCloudSyncing(false);
+      return;
+    }
+
+    setIsRegsCloudSyncing(true);
+
+    const handleRegsUpdate = (liveList: any[]) => {
       if (liveList && Array.isArray(liveList)) {
         const formatted = formatRecords(liveList);
         setRegistrations(formatted);
@@ -679,12 +691,55 @@ export default function AdminPaymentsPage() {
         } catch {}
       }
       setIsRegsCloudSyncing(false);
-    });
+    };
+
+    if (selectedEventSlug === "all") {
+      const unsubscribeSnapshot = subscribeToRegistrationsFromFirestore(handleRegsUpdate);
+      return () => unsubscribeSnapshot();
+    }
+
+    const targetLower = selectedEventSlug.toLowerCase();
+    const matchedEvt = allKnownEvents.find(
+      (e) =>
+        (e.slug && e.slug.toLowerCase() === targetLower) ||
+        (e.name && e.name.toLowerCase() === targetLower) ||
+        (e.id && e.id.toLowerCase() === targetLower)
+    );
+
+    const ids: string[] = [];
+    const slugs: string[] = [selectedEventSlug];
+    if (matchedEvt) {
+      if (matchedEvt.id) ids.push(matchedEvt.id);
+      if (matchedEvt.slug) slugs.push(matchedEvt.slug);
+      const pId = (matchedEvt.id || "").toLowerCase();
+      const pSlug = (matchedEvt.slug || "").toLowerCase();
+      const pName = (matchedEvt.name || "").toLowerCase().trim();
+      allKnownEvents.forEach((child) => {
+        const cParentId = (child.parentEventId || "").toLowerCase();
+        const cParentSlug = (child.parentEventSlug || "").toLowerCase();
+        const cParentName = (child.parentEventName || "").toLowerCase().trim();
+        if (
+          (cParentId && (cParentId === pId || cParentId === pSlug)) ||
+          (cParentSlug && (cParentSlug === pSlug || cParentSlug === pId)) ||
+          (cParentName && cParentName === pName)
+        ) {
+          if (child.id) ids.push(child.id);
+          if (child.slug) slugs.push(child.slug);
+        }
+      });
+    } else {
+      ids.push(selectedEventSlug);
+    }
+
+    const unsubscribeSnapshot = subscribeToEventRegistrationsFromFirestore(
+      { ids, slugs },
+      handleRegsUpdate
+    );
 
     return () => {
       unsubscribeSnapshot();
     };
-  }, [isAuthReady, isFirebaseAuthenticated, user?.uid]);
+  }, [isAuthReady, isFirebaseAuthenticated, user?.uid, selectedEventSlug, loadAllConfirmed, allKnownEvents]);
 
   // Dual-Subscription for verified incoming UPI payments ledger:
   // 1) Actionable UNCLAIMED queue (never crowded out by historical MATCHED signals)
@@ -854,6 +909,7 @@ export default function AdminPaymentsPage() {
   // Real-time subscription to student payment/pass inquiries for direct alignment with expired sessions
   useEffect(() => {
     if (!isAuthReady || !isFirebaseAuthenticated || !user?.uid) return;
+    if (!selectedEventSlug || (selectedEventSlug === "all" && !loadAllConfirmed)) return;
     const unsub = subscribeToContactSubmissionsFromFirestore((items) => {
       const openPaymentRequests = items.filter((item) => {
         const st = (item.status || "new").toLowerCase();
@@ -862,7 +918,7 @@ export default function AdminPaymentsPage() {
       setPaymentPassInquiries(openPaymentRequests);
     });
     return () => unsub();
-  }, [isAuthReady, isFirebaseAuthenticated, user?.uid]);
+  }, [isAuthReady, isFirebaseAuthenticated, user?.uid, selectedEventSlug, loadAllConfirmed]);
 
   // Precompute O(1) lookup indices over verifiedUpiMap and candidate array ONCE per ledger/session change
   const {
@@ -2814,6 +2870,27 @@ export default function AdminPaymentsPage() {
             />
           </div>
         </div>
+
+        {selectedEventSlug === "all" && !loadAllConfirmed && (
+          <div className="p-4 rounded-2xl bg-amber-50/90 border border-amber-200 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+            <div className="space-y-0.5">
+              <h4 className="font-heading font-extrabold text-xs text-amber-950">
+                All-Events Payment Sync Paused to Save Firestore Reads
+              </h4>
+              <p className="text-[11px] text-amber-800">
+                Select a specific event above for scoped loading, or click to load all historical payment records.
+              </p>
+            </div>
+            <Button
+              type="button"
+              size="sm"
+              onClick={() => setLoadAllConfirmed(true)}
+              className="bg-amber-600 hover:bg-amber-700 text-white font-bold shrink-0"
+            >
+              Load All Events
+            </Button>
+          </div>
+        )}
 
         {/* Status Filter Tabs */}
         <div className="flex items-center gap-1.5 pt-2 border-t border-slate-100 overflow-x-auto pb-0.5">

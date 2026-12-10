@@ -29,7 +29,9 @@ import {
   Edit3,
   ArrowUpDown,
   Calendar,
-  Crown
+  Crown,
+  Users,
+  Loader2
 } from "lucide-react";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
@@ -55,7 +57,12 @@ import {
   formatUserRelativeTime,
   compareUsersNewestFirst
 } from "@/lib/usersStore";
-import { subscribeToUsersFromFirestore, hasUsersLiveSnapshot } from "@/lib/firebase/firestore";
+import {
+  fetchUsersPageFromFirestore,
+  searchUsersInFirestore,
+  getAllUsersFromFirestore,
+} from "@/lib/firebase/firestore";
+import type { QueryDocumentSnapshot, DocumentData } from "firebase/firestore";
 import { useAuth } from "@/context/AuthContext";
 import { SyncingPill, MetricValueLoader } from "@/components/ui/LoadingPrimitives";
 import { 
@@ -136,7 +143,7 @@ import {
 export default function AdminUsersPage() {
   const { user, isAuthReady, isFirebaseAuthenticated } = useAuth();
   const [users, setUsers] = useState<RegisteredUserRecord[]>([]);
-  const [isCloudSyncing, setIsCloudSyncing] = useState(() => !hasUsersLiveSnapshot());
+  const [isCloudSyncing, setIsCloudSyncing] = useState(false);
   const [accessControlMap, setAccessControlMap] = useState<Map<string, AccessControlDocument>>(() => new Map());
   const [departments, setDepartments] = useState<string[]>([]);
   const [searchQuery, setSearchQuery] = useState("");
@@ -156,6 +163,16 @@ export default function AdminUsersPage() {
   const [facultyRoleError, setFacultyRoleError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [isSyncing, setIsSyncing] = useState(false);
+
+  // On-demand blurred gate + 100-user pagination state (0 Firestore reads on mount)
+  const [isUsersRevealed, setIsUsersRevealed] = useState(false);
+  const [lastUserCursor, setLastUserCursor] = useState<QueryDocumentSnapshot<DocumentData> | null>(null);
+  const [hasMoreUsers, setHasMoreUsers] = useState(false);
+  const [hasLoadedAllUsers, setHasLoadedAllUsers] = useState(false);
+  const [isLoadingMoreUsers, setIsLoadingMoreUsers] = useState(false);
+  const [isLoadingAllUsers, setIsLoadingAllUsers] = useState(false);
+  const [quickLookupQuery, setQuickLookupQuery] = useState("");
+  const [isQuickSearching, setIsQuickSearching] = useState(false);
 
   const loadData = async () => {
     // 1. Instant optimistic local render
@@ -600,36 +617,126 @@ export default function AdminUsersPage() {
     };
   }, []);
 
-  // Auth-gated live Firestore listeners (ensures attachment even when Auth finishes after mount)
-  useEffect(() => {
-    if (!isAuthReady || !isFirebaseAuthenticated || !user?.uid) return;
-    if (!hasUsersLiveSnapshot()) {
-      setIsCloudSyncing(true);
-    }
-
-    const unsubscribeFirestore = subscribeToUsersFromFirestore((remoteUsers) => {
-      if (remoteUsers && remoteUsers.length > 0) {
-        const merged = mergeRemoteUsers(remoteUsers as RegisteredUserRecord[]);
+  const handleRevealUsers = async () => {
+    setIsUsersRevealed(true);
+    setIsCloudSyncing(true);
+    try {
+      const [pageResult, accessDocs] = await Promise.all([
+        fetchUsersPageFromFirestore({ pageSize: 100 }),
+        getAllAccessControlDocs().catch(() => []),
+      ]);
+      if (pageResult.users.length > 0) {
+        const merged = mergeRemoteUsers(pageResult.users as RegisteredUserRecord[]);
         setUsers(merged);
       }
-      setIsCloudSyncing(false);
-    });
-
-    const unsubscribeAccessControl = subscribeToAllAccessControlDocs((docs) => {
-      if (Array.isArray(docs)) {
+      setLastUserCursor(pageResult.lastDoc);
+      setHasMoreUsers(pageResult.hasMore);
+      if (Array.isArray(accessDocs)) {
         const nextMap = new Map<string, AccessControlDocument>();
-        docs.forEach((d) => {
+        accessDocs.forEach((d) => {
           if (d?.uid) nextMap.set(d.uid, d);
         });
         setAccessControlMap(nextMap);
       }
-    });
+    } catch (err) {
+      console.warn("Could not reveal users directory:", err);
+      showNotice("Could not load users from Firestore. Showing cached records if available.");
+    } finally {
+      setIsCloudSyncing(false);
+    }
+  };
 
-    return () => {
-      unsubscribeFirestore();
-      unsubscribeAccessControl();
-    };
-  }, [isAuthReady, isFirebaseAuthenticated, user?.uid]);
+  const handleLoadMoreUsers = async () => {
+    if (!lastUserCursor || isLoadingMoreUsers) return;
+    setIsLoadingMoreUsers(true);
+    try {
+      const pageResult = await fetchUsersPageFromFirestore({
+        pageSize: 100,
+        cursor: lastUserCursor,
+      });
+      if (pageResult.users.length > 0) {
+        setUsers((prev) => {
+          const map = new Map<string, RegisteredUserRecord>();
+          prev.forEach((u) => map.set(u.uid, u));
+          pageResult.users.forEach((u) => map.set(u.uid, u as RegisteredUserRecord));
+          return Array.from(map.values());
+        });
+      }
+      setLastUserCursor(pageResult.lastDoc);
+      setHasMoreUsers(pageResult.hasMore);
+    } catch (err) {
+      console.warn("Could not load more users:", err);
+    } finally {
+      setIsLoadingMoreUsers(false);
+    }
+  };
+
+  const handleLoadAllUsers = async () => {
+    if (isLoadingAllUsers) return;
+    setIsLoadingAllUsers(true);
+    setIsUsersRevealed(true);
+    try {
+      const [allRemote, accessDocs] = await Promise.all([
+        getAllUsersFromFirestore(),
+        accessControlMap.size === 0 ? getAllAccessControlDocs().catch(() => []) : Promise.resolve(null),
+      ]);
+      if (allRemote && allRemote.length > 0) {
+        const merged = mergeRemoteUsers(allRemote as RegisteredUserRecord[]);
+        setUsers(merged);
+        showNotice(`Loaded all ${merged.length} user records from Firestore.`);
+      }
+      if (Array.isArray(accessDocs)) {
+        const nextMap = new Map<string, AccessControlDocument>();
+        accessDocs.forEach((d) => {
+          if (d?.uid) nextMap.set(d.uid, d);
+        });
+        setAccessControlMap(nextMap);
+      }
+      setHasLoadedAllUsers(true);
+      setHasMoreUsers(false);
+    } catch (err) {
+      console.warn("Could not load all users:", err);
+      showNotice("Failed to load full user directory.");
+    } finally {
+      setIsLoadingAllUsers(false);
+    }
+  };
+
+  const handleCloudUserSearch = async (rawTerm: string) => {
+    const term = rawTerm.trim();
+    if (!term || isQuickSearching) return;
+    setIsQuickSearching(true);
+    try {
+      const [found, accessDocs] = await Promise.all([
+        searchUsersInFirestore(term),
+        accessControlMap.size === 0 ? getAllAccessControlDocs().catch(() => []) : Promise.resolve(null),
+      ]);
+      if (Array.isArray(accessDocs)) {
+        const nextMap = new Map<string, AccessControlDocument>();
+        accessDocs.forEach((d) => {
+          if (d?.uid) nextMap.set(d.uid, d);
+        });
+        setAccessControlMap(nextMap);
+      }
+      if (found.length > 0) {
+        setUsers((prev) => {
+          const map = new Map<string, RegisteredUserRecord>();
+          prev.forEach((u) => map.set(u.uid, u));
+          found.forEach((u) => map.set(u.uid, u as RegisteredUserRecord));
+          return Array.from(map.values());
+        });
+        showNotice(`Found ${found.length} matching account${found.length === 1 ? "" : "s"} in Firestore.`);
+      } else {
+        showNotice(`No Firestore user matched "${term}".`);
+      }
+      setSearchQuery(term);
+      setIsUsersRevealed(true);
+    } catch (err) {
+      console.warn("Cloud user lookup error:", err);
+    } finally {
+      setIsQuickSearching(false);
+    }
+  };
 
   const handleReactivateUser = (user: RegisteredUserRecord) => {
     reactivateUserAccount(user.uid);
@@ -947,6 +1054,80 @@ export default function AdminUsersPage() {
         </div>
       )}
 
+      <div className="relative">
+        {!isUsersRevealed && (
+          <div className="absolute inset-0 z-20 flex items-start justify-center pt-10 sm:pt-16 px-4">
+            <div className="w-full max-w-lg rounded-3xl bg-white/95 backdrop-blur-md border border-slate-200 shadow-2xl p-6 sm:p-8 text-center space-y-5">
+              <div className="mx-auto w-14 h-14 rounded-2xl bg-[#17458F]/10 text-[#17458F] flex items-center justify-center">
+                <Users className="w-7 h-7" />
+              </div>
+              <div className="space-y-1.5">
+                <h3 className="font-heading font-extrabold text-lg text-slate-900">
+                  Users Directory Paused to Save Reads
+                </h3>
+                <p className="text-xs text-slate-600 leading-relaxed">
+                  Opening this page triggers <span className="font-bold text-slate-800">0 Firestore reads</span> until you choose to load users or look up a specific student.
+                </p>
+              </div>
+
+              <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-center gap-2.5">
+                <Button
+                  type="button"
+                  onClick={handleRevealUsers}
+                  isLoading={isCloudSyncing}
+                  className="bg-[#17458F] hover:bg-[#113570] text-white font-bold px-5 py-2.5 rounded-xl flex items-center justify-center gap-2"
+                >
+                  <Eye className="w-4 h-4" />
+                  <span>Show Users (Load First 100)</span>
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={handleLoadAllUsers}
+                  isLoading={isLoadingAllUsers}
+                  className="border-slate-200 text-slate-700 hover:bg-slate-50 font-bold px-4 py-2.5 rounded-xl"
+                >
+                  Load All Users
+                </Button>
+              </div>
+
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  handleCloudUserSearch(quickLookupQuery);
+                }}
+                className="pt-3 border-t border-slate-100 space-y-2"
+              >
+                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">
+                  Or Find 1 User Without Loading Directory
+                </span>
+                <div className="flex items-center gap-2">
+                  <div className="relative flex-1">
+                    <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="text"
+                      value={quickLookupQuery}
+                      onChange={(e) => setQuickLookupQuery(e.target.value)}
+                      placeholder="BT ID (e.g. BT230036CS), Email, or Name..."
+                      className="w-full pl-9 pr-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-900 focus:outline-none focus:border-[#17458F]"
+                    />
+                  </div>
+                  <Button
+                    type="submit"
+                    size="sm"
+                    isLoading={isQuickSearching}
+                    disabled={!quickLookupQuery.trim()}
+                    className="bg-slate-900 hover:bg-slate-800 text-white font-bold px-4 py-2 rounded-xl shrink-0"
+                  >
+                    Lookup
+                  </Button>
+                </div>
+              </form>
+            </div>
+          </div>
+        )}
+
+        <div className={!isUsersRevealed ? "blur-sm pointer-events-none select-none opacity-55 space-y-6 transition-all" : "space-y-6"}>
       {/* Summary KPI Badges (7 Cards) */}
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-7 gap-3.5">
         <button
@@ -1047,15 +1228,33 @@ export default function AdminUsersPage() {
 
       {/* Filter & Search Bar */}
       <div className="p-4 sm:p-6 rounded-3xl bg-white border border-slate-200 flex flex-col sm:flex-row items-center justify-between gap-4 shadow-xs">
-        <div className="relative w-full sm:max-w-md">
-          <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-          <input
-            type="text"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search by name, BT ID, email, college, or branch..."
-            className="w-full pl-10 pr-4 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-slate-900 text-xs focus:outline-none focus:border-[#17458F]"
-          />
+        <div className="relative w-full sm:max-w-md flex items-center gap-2">
+          <div className="relative flex-1">
+            <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && searchQuery.trim().length >= 3 && !hasLoadedAllUsers) {
+                  handleCloudUserSearch(searchQuery);
+                }
+              }}
+              placeholder="Search by name, BT ID, email, college, or branch..."
+              className="w-full pl-10 pr-4 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-slate-900 text-xs focus:outline-none focus:border-[#17458F]"
+            />
+          </div>
+          {searchQuery.trim().length >= 3 && !hasLoadedAllUsers && (
+            <button
+              type="button"
+              onClick={() => handleCloudUserSearch(searchQuery)}
+              disabled={isQuickSearching}
+              className="px-3 py-2.5 rounded-xl bg-[#17458F]/10 hover:bg-[#17458F]/15 text-[#17458F] text-[11px] font-bold shrink-0 cursor-pointer transition-colors disabled:opacity-50"
+              title="Search entire Firestore /users collection without loading all records"
+            >
+              {isQuickSearching ? "Searching..." : "Cloud Lookup"}
+            </button>
+          )}
         </div>
 
         <div className="flex items-center gap-2.5 w-full sm:w-auto flex-wrap">
@@ -1584,6 +1783,42 @@ export default function AdminUsersPage() {
             </table>
           </div>
         )}
+
+        {isUsersRevealed && (hasMoreUsers || !hasLoadedAllUsers) && (
+          <div className="px-6 py-4 bg-slate-50/80 border-t border-slate-200 flex flex-col sm:flex-row items-center justify-between gap-3">
+            <span className="text-xs text-slate-500 font-medium">
+              Showing <span className="font-bold text-slate-800">{users.length}</span> loaded user record{users.length === 1 ? "" : "s"}
+              {hasLoadedAllUsers ? " (full directory loaded)" : " (paginated to minimize Firestore reads)"}.
+            </span>
+            <div className="flex items-center gap-2">
+              {hasMoreUsers && !hasLoadedAllUsers && (
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={handleLoadMoreUsers}
+                  isLoading={isLoadingMoreUsers}
+                  className="bg-[#17458F] hover:bg-[#113570] text-white font-bold px-4 py-2 rounded-xl"
+                >
+                  Load Next 100
+                </Button>
+              )}
+              {!hasLoadedAllUsers && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={handleLoadAllUsers}
+                  isLoading={isLoadingAllUsers}
+                  className="border-slate-300 text-slate-700 hover:bg-white font-bold px-4 py-2 rounded-xl"
+                >
+                  Load All Users
+                </Button>
+              )}
+            </div>
+          </div>
+        )}
+      </div>
+        </div>
       </div>
 
       {/* Modal: View Full User Details */}

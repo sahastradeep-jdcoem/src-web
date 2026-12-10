@@ -74,6 +74,7 @@ import {
   checkInStudentPass, 
   getAllRegistrationsFromFirestore, 
   subscribeToRegistrationsFromFirestore, 
+  subscribeToEventRegistrationsFromFirestore,
   hasRegistrationsLiveSnapshot,
   deleteRegistrationFromFirestore,
   updateRegistrationRefundInFirestore,
@@ -160,6 +161,7 @@ export default function AdminRegistrationsPage() {
   });
   const [activeTab, setActiveTab] = useState<ActiveTab>("summary");
   const [selectedEventSlug, setSelectedEventSlug] = useState<string>("");
+  const [loadAllConfirmed, setLoadAllConfirmed] = useState<boolean>(false);
   
   // Event Autocomplete & Dropdown filter state
   const [eventSearchQuery, setEventSearchQuery] = useState("");
@@ -436,12 +438,27 @@ export default function AdminRegistrationsPage() {
     };
   }, []);
 
-  // 2. Auth-gated real-time multiplexed Firestore subscription
+  // 2. Auth-gated & event-scoped real-time Firestore subscription (0 reads until an event is selected)
+  useEffect(() => {
+    if (selectedEventSlug !== "all" && loadAllConfirmed) {
+      setLoadAllConfirmed(false);
+    }
+  }, [selectedEventSlug, loadAllConfirmed]);
+
   useEffect(() => {
     if (!isAuthReady || !isFirebaseAuthenticated || !user?.uid) return;
-    if (!hasRegistrationsLiveSnapshot()) setIsRegsCloudSyncing(true);
+    if (!selectedEventSlug) {
+      setIsRegsCloudSyncing(false);
+      return;
+    }
+    if (selectedEventSlug === "all" && !loadAllConfirmed) {
+      setIsRegsCloudSyncing(false);
+      return;
+    }
 
-    const unsubscribe = subscribeToRegistrationsFromFirestore((cloudRegs) => {
+    setIsRegsCloudSyncing(true);
+
+    const handleRegsUpdate = (cloudRegs: any[]) => {
       if (cloudRegs) {
         const cleaned = cloudRegs.filter((r: any) => !isTestPassRecord(r) && !isHubRecord(r));
         const formatted = formatRecords(cleaned);
@@ -451,12 +468,55 @@ export default function AdminRegistrationsPage() {
         } catch {}
       }
       setIsRegsCloudSyncing(false);
-    });
+    };
+
+    if (selectedEventSlug === "all") {
+      const unsubscribe = subscribeToRegistrationsFromFirestore(handleRegsUpdate);
+      return () => unsubscribe();
+    }
+
+    const targetLower = selectedEventSlug.toLowerCase();
+    const matchedEvt = allKnownEvents.find(
+      (e) =>
+        (e.slug && e.slug.toLowerCase() === targetLower) ||
+        (e.name && e.name.toLowerCase() === targetLower) ||
+        (e.id && e.id.toLowerCase() === targetLower)
+    );
+
+    const ids: string[] = [];
+    const slugs: string[] = [selectedEventSlug];
+    if (matchedEvt) {
+      if (matchedEvt.id) ids.push(matchedEvt.id);
+      if (matchedEvt.slug) slugs.push(matchedEvt.slug);
+      const pId = (matchedEvt.id || "").toLowerCase();
+      const pSlug = (matchedEvt.slug || "").toLowerCase();
+      const pName = (matchedEvt.name || "").toLowerCase().trim();
+      allKnownEvents.forEach((child) => {
+        const cParentId = (child.parentEventId || "").toLowerCase();
+        const cParentSlug = (child.parentEventSlug || "").toLowerCase();
+        const cParentName = (child.parentEventName || "").toLowerCase().trim();
+        if (
+          (cParentId && (cParentId === pId || cParentId === pSlug)) ||
+          (cParentSlug && (cParentSlug === pSlug || cParentSlug === pId)) ||
+          (cParentName && cParentName === pName)
+        ) {
+          if (child.id) ids.push(child.id);
+          if (child.slug) slugs.push(child.slug);
+        }
+      });
+    } else {
+      ids.push(selectedEventSlug);
+    }
+
+    const unsubscribe = subscribeToEventRegistrationsFromFirestore(
+      { ids, slugs },
+      handleRegsUpdate
+    );
 
     return () => {
       unsubscribe();
     };
-  }, [isAuthReady, isFirebaseAuthenticated, user?.uid]);
+  }, [isAuthReady, isFirebaseAuthenticated, user?.uid, selectedEventSlug, loadAllConfirmed, allKnownEvents]);
 
   // Re-normalize registrations whenever department list updates
   useEffect(() => {
@@ -472,6 +532,7 @@ export default function AdminRegistrationsPage() {
 
   useEffect(() => {
     if (!isAuthReady || !isFirebaseAuthenticated || !user?.uid) return;
+    if (!selectedEventSlug || (selectedEventSlug === "all" && !loadAllConfirmed)) return;
     let unsub: (() => void) | null = null;
     let cancelled = false;
     (async () => {
@@ -2331,6 +2392,27 @@ export default function AdminRegistrationsPage() {
               );
             })}
           </div>
+        </div>
+      )}
+
+      {selectedEventSlug === "all" && !loadAllConfirmed && (
+        <div className="p-5 rounded-3xl bg-amber-50/90 border border-amber-200 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 shadow-xs">
+          <div className="space-y-1">
+            <h4 className="font-heading font-extrabold text-sm text-amber-950">
+              All-Events Sync Paused to Save Firestore Reads
+            </h4>
+            <p className="text-xs text-amber-800">
+              Loading registrations across every event streams the full database. Select a specific event above for instant scoped loading, or click to load all events.
+            </p>
+          </div>
+          <Button
+            type="button"
+            size="sm"
+            onClick={() => setLoadAllConfirmed(true)}
+            className="bg-amber-600 hover:bg-amber-700 text-white font-bold shrink-0"
+          >
+            Load All Events
+          </Button>
         </div>
       )}
 

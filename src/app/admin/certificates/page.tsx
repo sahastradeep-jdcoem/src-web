@@ -67,6 +67,7 @@ import { getActiveTenure } from "@/lib/tenureEngine";
 import {
   getAllRegistrationsFromFirestore,
   subscribeToRegistrationsFromFirestore,
+  subscribeToEventRegistrationsFromFirestore,
   cleanUndefined,
   saveSiteContentToFirestore,
 } from "@/lib/firebase/firestore";
@@ -364,21 +365,10 @@ function AdminCertificatesContent() {
       if (active) setLegacyBackupCount(cnt);
     }).catch(() => {});
 
-    const unsubRegs = subscribeToRegistrationsFromFirestore((remoteRegs) => {
-      if (active && remoteRegs) setAllRegistrations(remoteRegs as unknown as RegistrationRecord[]);
-    });
-
-    const unsubCerts = subscribeToCertificates((remoteCerts) => {
-      if (active && remoteCerts) {
-        setAllCertificates(remoteCerts);
-        setIsLoading(false);
-      }
-    });
+    setIsLoading(false);
 
     return () => {
       active = false;
-      unsubRegs();
-      unsubCerts();
     };
   }, [isAuthReady, isFirebaseAuthenticated, user?.uid]);
 
@@ -399,6 +389,78 @@ function AdminCertificatesContent() {
     });
     return Array.from(map.values());
   }, [events, tenuresList]);
+
+  // Event-scoped registrations & all-certs fallback (0 reads until an event is selected)
+  useEffect(() => {
+    if (!isAuthReady || !isFirebaseAuthenticated || !user?.uid) return;
+    if (!selectedEventId) {
+      setAllRegistrations([]);
+      setAllCertificates([]);
+      return;
+    }
+
+    let active = true;
+
+    if (selectedEventId === "all") {
+      const unsubRegs = subscribeToRegistrationsFromFirestore((remoteRegs) => {
+        if (active && remoteRegs) setAllRegistrations(remoteRegs as unknown as RegistrationRecord[]);
+      });
+      const unsubCerts = subscribeToCertificates((remoteCerts) => {
+        if (active && remoteCerts) {
+          setAllCertificates(remoteCerts);
+          setIsLoading(false);
+        }
+      });
+      return () => {
+        active = false;
+        unsubRegs();
+        unsubCerts();
+      };
+    }
+
+    const targetLower = selectedEventId.toLowerCase();
+    const matchedEvt = allKnownEvents.find(
+      (e) =>
+        (e.id && e.id.toLowerCase() === targetLower) ||
+        (e.slug && e.slug.toLowerCase() === targetLower) ||
+        (e.name && e.name.toLowerCase() === targetLower)
+    );
+
+    const ids: string[] = [];
+    const slugs: string[] = [];
+    if (matchedEvt) {
+      if (matchedEvt.id) ids.push(matchedEvt.id);
+      if (matchedEvt.slug) slugs.push(matchedEvt.slug);
+      const pId = (matchedEvt.id || "").toLowerCase();
+      const pSlug = (matchedEvt.slug || "").toLowerCase();
+      const pName = (matchedEvt.name || "").toLowerCase().trim();
+      allKnownEvents.forEach((child) => {
+        const cParentId = (child.parentEventId || "").toLowerCase();
+        const cParentSlug = (child.parentEventSlug || "").toLowerCase();
+        const cParentName = (child.parentEventName || "").toLowerCase().trim();
+        if (
+          (cParentId && (cParentId === pId || cParentId === pSlug)) ||
+          (cParentSlug && (cParentSlug === pSlug || cParentSlug === pId)) ||
+          (cParentName && cParentName === pName)
+        ) {
+          if (child.id) ids.push(child.id);
+          if (child.slug) slugs.push(child.slug);
+        }
+      });
+    } else {
+      ids.push(selectedEventId);
+      slugs.push(selectedEventId);
+    }
+
+    const unsubRegs = subscribeToEventRegistrationsFromFirestore({ ids, slugs }, (remoteRegs) => {
+      if (active && remoteRegs) setAllRegistrations(remoteRegs as unknown as RegistrationRecord[]);
+    });
+
+    return () => {
+      active = false;
+      unsubRegs();
+    };
+  }, [isAuthReady, isFirebaseAuthenticated, user?.uid, selectedEventId, allKnownEvents]);
 
   // Scoped events list for manual modal & event filters
   const scopedAllKnownEvents = useMemo(() => {
