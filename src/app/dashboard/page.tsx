@@ -1714,34 +1714,54 @@ export default function StudentDashboardPage() {
           </div>
         </div>
       ) : (
-        /* MOBILE SUB-VIEW TOP BAR (<768px when inside a specific section) */
-        <div className="md:hidden sticky top-16 z-30 bg-white/95 backdrop-blur-md border-b border-slate-200 px-3 py-2 flex items-center justify-between gap-3">
+        /* MOBILE SUB-VIEW HEADER (<768px — in-flow with generous top clearance below global Navbar) */
+        <div className="md:hidden bg-white border-b border-slate-200/90 px-4 pt-5 pb-3.5 flex items-center justify-between gap-3">
           <button
             type="button"
             onClick={() => setMobileView("home")}
-            className="min-h-[44px] px-2.5 rounded-xl hover:bg-slate-100 text-slate-800 font-bold text-xs inline-flex items-center gap-1.5 cursor-pointer"
+            className="min-h-[44px] px-3 -ml-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-xs inline-flex items-center gap-1.5 cursor-pointer shrink-0"
           >
             <ChevronLeft className="w-4 h-4" />
             <span>Back</span>
           </button>
-          <span className="font-heading font-extrabold text-xs uppercase tracking-wider text-slate-900 truncate">
+
+          <h2 className="font-heading font-extrabold text-sm uppercase tracking-wide text-slate-900 truncate">
             {activeDashboardTab === "passes"
-              ? "Event Passes"
+              ? `Event Passes (${registrations.length})`
               : activeDashboardTab === "certificates"
-              ? "My Certificates"
+              ? `Certificates (${certificates.length})`
               : activeDashboardTab === "hub"
-              ? "Hub Activity"
+              ? `Hub Activity (${hubResponses.length})`
               : activeDashboardTab === "tickets"
               ? "Query Tickets"
               : "SRC Operations"}
-          </span>
-          <button
-            type="button"
-            onClick={() => openMobileSection("tickets")}
-            className="min-h-[44px] px-2.5 rounded-xl text-[#17458F] font-bold text-xs inline-flex items-center gap-1 cursor-pointer"
-          >
-            <LifeBuoy className="w-4 h-4" />
-          </button>
+          </h2>
+
+          {activeDashboardTab === "tickets" ? (
+            <Link
+              href="/contact"
+              className="min-h-[44px] px-3 rounded-xl bg-[#17458F] text-white font-bold text-xs inline-flex items-center gap-1 shrink-0"
+            >
+              <span>+ New</span>
+            </Link>
+          ) : activeDashboardTab === "hub" ? (
+            <Link
+              href="/hub"
+              className="min-h-[44px] px-3 rounded-xl bg-[#17458F] text-white font-bold text-xs inline-flex items-center gap-1 shrink-0"
+            >
+              <span>Hub</span>
+              <ExternalLink className="w-3 h-3" />
+            </Link>
+          ) : (
+            <button
+              type="button"
+              onClick={() => openMobileSection("tickets")}
+              aria-label="Help and support tickets"
+              className="min-w-[44px] min-h-[44px] rounded-xl bg-slate-100 text-[#17458F] inline-flex items-center justify-center cursor-pointer shrink-0"
+            >
+              <LifeBuoy className="w-4 h-4" />
+            </button>
+          )}
         </div>
       )}
 
@@ -3414,43 +3434,46 @@ export default function StudentDashboardPage() {
             {/* Full-Width Passes List & Filters */}
             <div className="col-span-12 space-y-5">
               
-              {/* Filter sub-tabs + Client-side Search (44px+ touch targets) */}
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 p-2.5 sm:p-3 rounded-2xl bg-white border border-slate-200/80 shadow-xs">
-                <div className="flex items-center gap-1.5 text-xs overflow-x-auto no-scrollbar">
+              {/* Filter sub-tabs + Client-side Search (Equal 3-col grid on mobile, zero cut-off) */}
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 p-2 sm:p-3 rounded-2xl bg-white border border-slate-200/80 shadow-xs">
+                <div className="grid grid-cols-3 gap-1.5 w-full sm:w-auto sm:flex sm:items-center text-[11px] sm:text-xs">
                   <button
                     type="button"
                     onClick={() => setPassFilter("ALL")}
-                    className={`min-h-[44px] sm:min-h-[36px] px-3.5 py-2 sm:py-1.5 rounded-xl font-bold uppercase tracking-wider transition-all cursor-pointer whitespace-nowrap ${
+                    className={`min-h-[44px] sm:min-h-[36px] px-2 sm:px-3.5 py-2 sm:py-1.5 rounded-xl font-bold uppercase tracking-wide transition-all cursor-pointer whitespace-nowrap text-center ${
                       passFilter === "ALL"
                         ? "bg-[#17458F] text-white"
                         : "bg-slate-100 text-slate-600 hover:bg-slate-200"
                     }`}
                   >
-                    All Passes ({registrations.length})
+                    <span className="sm:hidden">All ({registrations.length})</span>
+                    <span className="hidden sm:inline">All Passes ({registrations.length})</span>
                   </button>
 
                   <button
                     type="button"
                     onClick={() => setPassFilter("UPCOMING")}
-                    className={`min-h-[44px] sm:min-h-[36px] px-3.5 py-2 sm:py-1.5 rounded-xl font-bold uppercase tracking-wider transition-all cursor-pointer whitespace-nowrap ${
+                    className={`min-h-[44px] sm:min-h-[36px] px-2 sm:px-3.5 py-2 sm:py-1.5 rounded-xl font-bold uppercase tracking-wide transition-all cursor-pointer whitespace-nowrap text-center ${
                       passFilter === "UPCOMING"
                         ? "bg-[#17458F] text-white"
                         : "bg-slate-100 text-slate-600 hover:bg-slate-200"
                     }`}
                   >
-                    Upcoming ({upcomingPassesCount})
+                    <span className="sm:hidden">Upcoming</span>
+                    <span className="hidden sm:inline">Upcoming ({upcomingPassesCount})</span>
                   </button>
 
                   <button
                     type="button"
                     onClick={() => setPassFilter("CHECKED_IN")}
-                    className={`min-h-[44px] sm:min-h-[36px] px-3.5 py-2 sm:py-1.5 rounded-xl font-bold uppercase tracking-wider transition-all cursor-pointer whitespace-nowrap ${
+                    className={`min-h-[44px] sm:min-h-[36px] px-2 sm:px-3.5 py-2 sm:py-1.5 rounded-xl font-bold uppercase tracking-wide transition-all cursor-pointer whitespace-nowrap text-center ${
                       passFilter === "CHECKED_IN"
                         ? "bg-[#17458F] text-white"
                         : "bg-slate-100 text-slate-600 hover:bg-slate-200"
                     }`}
                   >
-                    Attended ({attendedPassesCount})
+                    <span className="sm:hidden">Attended ({attendedPassesCount})</span>
+                    <span className="hidden sm:inline">Attended ({attendedPassesCount})</span>
                   </button>
                 </div>
 
@@ -3688,7 +3711,7 @@ export default function StudentDashboardPage() {
         {/* ------------------------------------------------------------- */}
         {activeDashboardTab === "hub" && (
           <div className="space-y-4">
-            <div className="p-4 rounded-2xl bg-white border border-slate-200 shadow-xs flex items-center justify-between">
+            <div className="hidden md:flex p-4 rounded-2xl bg-white border border-slate-200 shadow-xs items-center justify-between">
               <div>
                 <h3 className="font-heading font-bold text-sm text-slate-800 uppercase tracking-wider">
                   Campus Engagement Hub Submissions
@@ -3805,8 +3828,8 @@ export default function StudentDashboardPage() {
         {/* TAB 5: CERTIFICATES VIEW */}
         {/* ------------------------------------------------------------- */}
         {activeDashboardTab === "certificates" && (
-          <div className="space-y-6 animate-in fade-in duration-300">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-200 pb-4">
+          <div className="space-y-5 animate-in fade-in duration-300">
+            <div className="hidden md:flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-200 pb-4">
               <div>
                 <h3 className="font-heading font-extrabold text-xl text-slate-900 flex items-center gap-2">
                   <Award className="w-5 h-5 text-amber-500" />
@@ -3947,8 +3970,29 @@ export default function StudentDashboardPage() {
         {/* TAB: SUPPORT TICKETS & QUERY STATUS */}
         {/* ------------------------------------------------------------- */}
         {activeDashboardTab === "tickets" && (
-          <div className="space-y-4">
-            <div className="p-4 sm:p-5 rounded-2xl bg-white border border-slate-200 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="space-y-3.5">
+            {/* Mobile Compact Action Row */}
+            <div className="md:hidden flex items-center justify-between gap-2">
+              <button
+                type="button"
+                onClick={() => loadStudentTickets(true)}
+                disabled={isTicketsLoading}
+                className="min-h-[44px] px-4 rounded-xl bg-white border border-slate-200 text-slate-700 text-xs font-bold inline-flex items-center gap-1.5 shadow-2xs cursor-pointer disabled:opacity-60"
+              >
+                <RefreshCw className={cn("w-3.5 h-3.5", isTicketsLoading && "animate-spin")} />
+                <span>Refresh Status</span>
+              </button>
+              <Link
+                href="/contact"
+                className="min-h-[44px] px-4 rounded-xl bg-[#17458F] text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-2xs"
+              >
+                <span>Raise New Query</span>
+                <ExternalLink className="w-3.5 h-3.5" />
+              </Link>
+            </div>
+
+            {/* Desktop/Tablet Header Card */}
+            <div className="hidden md:flex p-5 rounded-2xl bg-white border border-slate-200 shadow-xs items-center justify-between gap-3">
               <div>
                 <h3 className="font-heading font-bold text-sm text-slate-800 uppercase tracking-wider flex items-center gap-2">
                   <LifeBuoy className="w-4 h-4 text-[#17458F]" />
