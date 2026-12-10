@@ -1636,6 +1636,27 @@ export default function AdminPaymentsPage() {
 
       setFeedbackNotice(`Reconciled & Approved! Pass issued for ${targetRecord.participantName} (UTR: ${resolvedPaymentId}).`);
       setTimeout(() => setFeedbackNotice(null), 5000);
+
+      if (targetRecord.email && (hasValidManualUtr || (targetRecord as any).isManualUtr || String(targetRecord.paymentStatus || "") === "PENDING_VERIFICATION" || targetRecord.paymentStatus === "PENDING")) {
+        import("@/lib/firebase/auth")
+          .then(({ getCurrentIdToken }) => getCurrentIdToken(false).catch(() => null))
+          .then((token) => {
+            if (!token) return;
+            fetch("/api/admin/notifications/email", {
+              method: "POST",
+              headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+              body: JSON.stringify({
+                type: "pass_confirmed",
+                to: targetRecord.email,
+                studentName: targetRecord.participantName || (targetRecord as any).leaderName || "Participant",
+                eventName: targetRecord.eventName || (targetRecord as any).eventTitle || "SRC Event",
+                registrationId: regTicketId,
+                ticketCode: (targetRecord as any).ticketCode || "",
+              }),
+            }).catch(() => {});
+          })
+          .catch(() => {});
+      }
     } catch (err: any) {
       console.error("1-Tap Auto-Approve error:", err);
       alert(err?.message || "Failed to approve payment match.");
@@ -2100,6 +2121,33 @@ export default function AdminPaymentsPage() {
 
       setFeedbackNotice(`Payment Approved! Pass issued for ${approveTargetRecord.participantName} (UTR: ${finalUtr}).`);
       setTimeout(() => setFeedbackNotice(null), 5000);
+
+      if (approveTargetRecord.email) {
+        const regIdForEmail = approveTargetRecord.registrationId || docId;
+        const emailTarget = approveTargetRecord.email;
+        const nameTarget = approveTargetRecord.participantName || (approveTargetRecord as any).leaderName || "Participant";
+        const eventTarget = approveTargetRecord.eventName || (approveTargetRecord as any).eventTitle || "SRC Event";
+        const ticketCodeTarget = (approveTargetRecord as any).ticketCode || "";
+        import("@/lib/firebase/auth")
+          .then(({ getCurrentIdToken }) => getCurrentIdToken(false).catch(() => null))
+          .then((token) => {
+            if (!token) return;
+            fetch("/api/admin/notifications/email", {
+              method: "POST",
+              headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+              body: JSON.stringify({
+                type: "pass_confirmed",
+                to: emailTarget,
+                studentName: nameTarget,
+                eventName: eventTarget,
+                registrationId: regIdForEmail,
+                ticketCode: ticketCodeTarget,
+              }),
+            }).catch(() => {});
+          })
+          .catch(() => {});
+      }
+
       setApproveTargetRecord(null);
     } catch (err) {
       console.error("Failed to approve payment:", err);
