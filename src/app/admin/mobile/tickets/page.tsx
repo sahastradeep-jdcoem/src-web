@@ -72,7 +72,6 @@ export default function MobileInquiriesPage() {
   const [notes, setNotes] = useState("");
   const [replyText, setReplyText] = useState("");
   const [isInternalReply, setIsInternalReply] = useState(false);
-  const [isSendingReply, setIsSendingReply] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [copiedEmail, setCopiedEmail] = useState(false);
   const [copiedUtr, setCopiedUtr] = useState(false);
@@ -133,68 +132,6 @@ export default function MobileInquiriesPage() {
     setIsInternalReply(false);
     setCopiedEmail(false);
     setCopiedUtr(false);
-  };
-
-  const handleSendMobileReply = async () => {
-    if (!selectedInquiry || !replyText.trim()) return;
-    setIsSendingReply(true);
-    try {
-      const now = new Date().toISOString();
-      const newMsg: TicketMessage = {
-        id: `msg_${Date.now()}`,
-        senderRole: "admin",
-        senderName: user?.displayName || user?.email || "Mobile Admin",
-        senderEmail: user?.email || undefined,
-        body: replyText.trim(),
-        internalOnly: isInternalReply,
-        createdAt: now,
-      };
-      const cur = (selectedInquiry.status || "new") as ContactSubmissionStatus;
-      const nextStatus: ContactSubmissionStatus =
-        !isInternalReply && cur === "new" ? "awaiting_student" : cur;
-
-      await appendTicketMessageInFirestore(selectedInquiry.id, newMsg, {
-        status: nextStatus,
-        unreadByAdmin: false,
-        unreadByStudent: !isInternalReply,
-        updatedBy: user?.email || "Mobile Admin",
-      });
-
-      if (!isInternalReply && selectedInquiry.email) {
-        const { getCurrentIdToken } = await import("@/lib/firebase/auth");
-        const token = await getCurrentIdToken(false).catch(() => null);
-        if (token) {
-          fetch("/api/admin/notifications/email", {
-            method: "POST",
-            headers: {
-              "Content-Type": "application/json",
-              Authorization: `Bearer ${token}`,
-            },
-            body: JSON.stringify({
-              type: "ticket_reply",
-              to: selectedInquiry.email,
-              studentName: selectedInquiry.name,
-              ticketCode: selectedInquiry.ticketCode || selectedInquiry.id.slice(0, 10),
-              subject: selectedInquiry.subject,
-              replyBody: replyText.trim(),
-              statusLabel: STATUS_BADGE[nextStatus]?.label || nextStatus,
-            }),
-          }).catch(() => {});
-        }
-      }
-
-      setSelectedInquiry({
-        ...selectedInquiry,
-        status: nextStatus,
-        messages: [...(selectedInquiry.messages || []), newMsg],
-      });
-      setReplyText("");
-      toast.success(isInternalReply ? "Internal note saved." : "Reply sent to student!");
-    } catch {
-      toast.error("Failed to send reply.");
-    } finally {
-      setIsSendingReply(false);
-    }
   };
 
   const handleUpdate = async (nextStatus?: ContactSubmissionStatus) => {
@@ -661,17 +598,9 @@ export default function MobileInquiriesPage() {
                 rows={3}
                 value={replyText}
                 onChange={(e) => setReplyText(e.target.value)}
-                placeholder={isInternalReply ? "Private note..." : "Reply to student (emailed via srcjdcoem@gmail.com)..."}
+                placeholder={isInternalReply ? "Private note..." : "Reply to student (emailed via srcjdcoem@gmail.com when saved)..."}
                 className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-white text-base sm:text-sm text-slate-900 focus:outline-none focus:border-[#17458F]"
               />
-              <button
-                type="button"
-                disabled={isSendingReply || !replyText.trim()}
-                onClick={handleSendMobileReply}
-                className="w-full min-h-[44px] rounded-xl bg-[#E78023] text-white text-xs font-bold disabled:opacity-50 cursor-pointer"
-              >
-                {isSendingReply ? "Sending..." : isInternalReply ? "Add Internal Note" : "Send Reply"}
-              </button>
             </div>
 
             {/* Internal Admin Notes */}

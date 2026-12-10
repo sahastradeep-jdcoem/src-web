@@ -373,9 +373,10 @@ export async function POST(req: NextRequest) {
       merge: true,
     }).catch(() => {});
 
-    // Non-blocking email notification from srcjdcoem@gmail.com to the confirmed student
+    // Non-blocking email notification ONLY for manual-UTR passes (never for instant UPI checkouts)
+    const isManualUtrPass = Boolean(existingReg?.isManualUtr || registrationData?.isManualUtr);
     const recipientEmail = String(existingReg?.email || registrationData?.email || "").trim();
-    if (recipientEmail && recipientEmail.includes("@")) {
+    if (isManualUtrPass && recipientEmail && recipientEmail.includes("@")) {
       const host = req.headers.get("x-forwarded-host") || req.headers.get("host") || "srcjdcoem.in";
       const proto = req.headers.get("x-forwarded-proto") || "https";
       const emailPayload = buildPassConfirmedEmail({

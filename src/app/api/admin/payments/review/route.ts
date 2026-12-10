@@ -3,6 +3,7 @@ export const dynamic = "force-dynamic";
 
 import { NextRequest, NextResponse } from "next/server";
 import { verifyCallerSession } from "@/lib/rbac/authorization";
+import { buildPassConfirmedEmail, sendGmailNotification } from "@/lib/email/gmailSender";
 import { checkRateLimit } from "@/lib/firebase/authServer";
 import { isEntityOwnedByClub, normalizeBtId } from "@/lib/rbac/scopeValidation";
 import {
@@ -259,6 +260,26 @@ export async function POST(req: NextRequest) {
         utr: candidateUtr,
         reason: `Approved by ${caller.email}`,
       });
+
+      // Notify student via srcjdcoem@gmail.com when a pending/manual-UTR pass is approved
+      const wasPendingOrManual = Boolean(
+        regData.isManualUtr ||
+          regData.paymentStatus === "PENDING_VERIFICATION" ||
+          regData.paymentStatus === "PENDING"
+      );
+      const studentEmail = String(regData.email || "").trim();
+      if (wasPendingOrManual && studentEmail && studentEmail.includes("@")) {
+        const host = req.headers.get("x-forwarded-host") || req.headers.get("host") || "srcjdcoem.in";
+        const proto = req.headers.get("x-forwarded-proto") || "https";
+        const emailPayload = buildPassConfirmedEmail({
+          studentName: String(regData.leaderName || regData.participantName || "Participant"),
+          eventName: String(regData.eventTitle || regData.eventName || "SRC Event"),
+          registrationId: regSnap.id,
+          ticketCode: String(regData.ticketCode || ""),
+          origin: `${proto}://${host}`,
+        });
+        sendGmailNotification({ to: studentEmail, ...emailPayload }).catch(() => {});
+      }
 
       return NextResponse.json({
         success: true,

@@ -93,7 +93,6 @@ export default function AdminInquiriesPage() {
   const [editNotes, setEditNotes] = useState("");
   const [replyText, setReplyText] = useState("");
   const [isInternalNote, setIsInternalNote] = useState(false);
-  const [isSendingReply, setIsSendingReply] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [confirmDeleteItem, setConfirmDeleteItem] = useState<ContactSubmissionRecord | null>(null);
@@ -176,72 +175,6 @@ export default function AdminInquiriesPage() {
     setIsInternalNote(false);
     setCopiedEmail(false);
     setCopiedUtr(false);
-  };
-
-  const handleSendThreadReply = async () => {
-    if (!selectedInquiry || !replyText.trim()) return;
-    setIsSendingReply(true);
-    try {
-      const now = new Date().toISOString();
-      const newMsg: TicketMessage = {
-        id: `msg_${Date.now()}`,
-        senderRole: "admin",
-        senderName: user?.displayName || user?.email || "SRC Admin",
-        senderEmail: user?.email || undefined,
-        body: replyText.trim(),
-        internalOnly: isInternalNote,
-        createdAt: now,
-      };
-
-      const nextStatus: ContactSubmissionStatus =
-        isInternalNote
-          ? editStatus
-          : editStatus === "new"
-          ? "awaiting_student"
-          : editStatus;
-
-      await appendTicketMessageInFirestore(selectedInquiry.id, newMsg, {
-        status: nextStatus,
-        priority: editPriority,
-        adminNotes: isInternalNote ? replyText.trim() : editNotes.trim(),
-        unreadByAdmin: false,
-        unreadByStudent: isInternalNote ? selectedInquiry.unreadByStudent : true,
-        updatedBy: user?.email || "Admin",
-        ...(nextStatus === "resolved" ? { resolvedAt: now } : {}),
-      });
-
-      // Trigger email alert from srcjdcoem@gmail.com for public replies
-      if (!isInternalNote && selectedInquiry.email) {
-        const { getCurrentIdToken } = await import("@/lib/firebase/auth");
-        const token = await getCurrentIdToken(false).catch(() => null);
-        if (token) {
-          fetch("/api/admin/notifications/email", {
-            method: "POST",
-            headers: {
-              "Content-Type": "application/json",
-              Authorization: `Bearer ${token}`,
-            },
-            body: JSON.stringify({
-              type: "ticket_reply",
-              to: selectedInquiry.email,
-              studentName: selectedInquiry.name,
-              ticketCode: selectedInquiry.ticketCode || selectedInquiry.id.slice(0, 10),
-              subject: selectedInquiry.subject,
-              replyBody: replyText.trim(),
-              statusLabel: STATUS_META[nextStatus]?.label || nextStatus,
-            }),
-          }).catch(() => {});
-        }
-      }
-
-      setEditStatus(nextStatus);
-      setReplyText("");
-      toast.success(isInternalNote ? "Internal note added." : "Reply sent to student!");
-    } catch {
-      toast.error("Failed to send reply.");
-    } finally {
-      setIsSendingReply(false);
-    }
   };
 
   const handleSaveInspection = async () => {
@@ -1112,23 +1045,10 @@ export default function AdminInquiriesPage() {
                 placeholder={
                   isInternalNote
                     ? "Write a private internal note (hidden from student)..."
-                    : "Write your reply to the student (saved to thread & emailed via srcjdcoem@gmail.com)..."
+                    : "Write your reply to the student (saved & emailed via srcjdcoem@gmail.com when you click Save)..."
                 }
                 className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs text-slate-800 focus:border-[#17458F] focus:outline-none resize-none"
               />
-
-              <div className="flex justify-end">
-                <Button
-                  type="button"
-                  size="sm"
-                  variant={isInternalNote ? "outline" : "secondary"}
-                  isLoading={isSendingReply}
-                  disabled={!replyText.trim()}
-                  onClick={handleSendThreadReply}
-                >
-                  {isInternalNote ? "Add Internal Note" : "Send Reply to Student"}
-                </Button>
-              </div>
             </div>
 
             {/* Status & Priority */}
