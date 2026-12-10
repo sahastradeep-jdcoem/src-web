@@ -258,3 +258,87 @@ export async function getFreshAccessToken(refreshToken: string, config: GmailOAu
     return null;
   }
 }
+
+// =============================================================================
+// DEDICATED OUTGOING SENDER CONNECTION (srcjdcoem@gmail.com)
+// Stored separately in site_content/gmail_sender_connection so the Treasurer's
+// payment-sync Gmail connection (gmail_oauth_connection) is never overwritten.
+// =============================================================================
+export const GMAIL_SENDER_DOC_ID = "gmail_sender_connection";
+
+export async function getStoredGmailSenderConnection(): Promise<GmailConnectionRecord | null> {
+  try {
+    const { db: serverDb, doc: sDoc, getDoc: sGetDoc } = await import("@/lib/firebase/serverDb");
+    const targetDb = serverDb || db;
+    if (!targetDb) return null;
+    const snap = await sGetDoc(sDoc(targetDb, "site_content", GMAIL_SENDER_DOC_ID));
+    if (snap.exists()) {
+      const data = snap.data();
+      const payload = (data?.payload || data) as GmailConnectionRecord;
+      if (payload?.connected !== undefined) return payload;
+    }
+  } catch (e) {
+    console.warn("Notice: could not read gmail_sender_connection:", e);
+  }
+  return null;
+}
+
+export async function saveGmailSenderConnection(connection: GmailConnectionRecord): Promise<boolean> {
+  try {
+    const { db: serverDb, doc: sDoc, setDoc: sSetDoc } = await import("@/lib/firebase/serverDb");
+    const targetDb = serverDb || db;
+    if (!targetDb) return false;
+
+    const timestamp = new Date().toISOString();
+    const existing = await getStoredGmailSenderConnection();
+    const merged: GmailConnectionRecord = {
+      connected: true,
+      email: connection.email || existing?.email || "",
+      name: connection.name || existing?.name || "SRC JDCOEM",
+      avatar: connection.avatar || existing?.avatar || "",
+      accessToken: connection.accessToken || existing?.accessToken || "",
+      refreshToken: connection.refreshToken || existing?.refreshToken || "",
+      expiresAt: connection.expiresAt || existing?.expiresAt || (Date.now() + 3600 * 1000),
+      connectedAt: connection.connectedAt || existing?.connectedAt || timestamp,
+      lastSyncedAt: timestamp,
+    };
+
+    const cleanData: Record<string, any> = { updatedAt: timestamp };
+    for (const [k, v] of Object.entries(merged)) {
+      if (v !== undefined && v !== null) cleanData[k] = v;
+    }
+
+    await sSetDoc(
+      sDoc(targetDb, "site_content", GMAIL_SENDER_DOC_ID),
+      { ...cleanData, payload: cleanData },
+      { merge: true }
+    );
+    return true;
+  } catch (e) {
+    console.warn("Notice writing gmail_sender_connection:", e);
+    return false;
+  }
+}
+
+export async function clearGmailSenderConnection(): Promise<boolean> {
+  try {
+    const { db: serverDb, doc: sDoc, setDoc: sSetDoc } = await import("@/lib/firebase/serverDb");
+    const targetDb = serverDb || db;
+    if (!targetDb) return false;
+    const payload = {
+      connected: false,
+      accessToken: null,
+      refreshToken: null,
+      disconnectedAt: new Date().toISOString(),
+    };
+    await sSetDoc(
+      sDoc(targetDb, "site_content", GMAIL_SENDER_DOC_ID),
+      { ...payload, payload },
+      { merge: true }
+    );
+    return true;
+  } catch (e) {
+    console.warn("Notice clearing gmail_sender_connection:", e);
+    return false;
+  }
+}

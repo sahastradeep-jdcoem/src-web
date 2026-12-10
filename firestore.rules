@@ -178,7 +178,7 @@ service cloud.firestore {
     // 3. Public Site Content (Block public reads of legacy admin_access doc)
     // =========================================================================
     match /site_content/{docId} {
-      allow read: if docId != 'admin_access';
+      allow read: if docId != 'admin_access' && (docId != 'gmail_sender_connection' || isAdmin());
       allow write: if isAdmin() ||
         (hasCapability('src_operations') && (docId == 'src_dispatches' || docId == 'src_dispatch_responses')) ||
         (hasCapability('payments') && (docId == 'payment_config' || docId == 'gmail_oauth_config' || docId == 'gmail_oauth_connection')) ||
@@ -375,11 +375,33 @@ service cloud.firestore {
     }
 
     // =========================================================================
-    // 7. Contact Inquiries
+    // 7. Contact Inquiries & Support Tickets
     // =========================================================================
     match /contact_submissions/{submissionId} {
-      allow create: if true;
-      allow read, update, delete: if isAdmin() || hasCapability('inquiries_manage');
+      allow create: if request.resource.data.status == 'new'
+        && !('adminNotes' in request.resource.data)
+        && request.resource.data.name is string
+        && request.resource.data.email is string
+        && request.resource.data.subject is string
+        && request.resource.data.message is string
+        && request.resource.data.message.size() <= 5000;
+
+      allow read: if isAdmin()
+        || hasCapability('inquiries_manage')
+        || (hasCapability('events_manage') && hasEventAccess(resource.data.get('eventId', null)))
+        || (isAuthenticated() && (
+          resource.data.get('uid', '') == request.auth.uid ||
+          (request.auth.token.email != null && (
+            resource.data.email == request.auth.token.email ||
+            resource.data.email == request.auth.token.email.lower()
+          ))
+        ));
+
+      allow update: if isAdmin()
+        || hasCapability('inquiries_manage')
+        || (hasCapability('events_manage') && hasEventAccess(resource.data.get('eventId', null)));
+
+      allow delete: if isAdmin() || hasCapability('inquiries_manage');
     }
 
     // =========================================================================

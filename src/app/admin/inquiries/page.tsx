@@ -31,8 +31,13 @@ import {
   getContactSubmissionsFromFirestore,
   subscribeToContactSubmissionsFromFirestore,
   updateContactSubmissionInFirestore,
+  appendTicketMessageInFirestore,
   deleteContactSubmissionFromFirestore,
 } from "@/lib/firebase/firestore";
+import { TICKET_CANNED_REPLIES, TicketMessage, TicketPriority } from "@/types/support";
+import { getStoredEvents, subscribeToEvents } from "@/lib/eventsStore";
+import { isEntityOwnedByClub } from "@/types/rbac";
+import type { EventItem } from "@/types";
 import { useAuth } from "@/context/AuthContext";
 import { SyncingPill, SectionCardSkeleton } from "@/components/ui/LoadingPrimitives";
 import { toast } from "@/lib/toastStore";
@@ -40,12 +45,21 @@ import { cn } from "@/lib/utils";
 
 const STATUS_META: Record<
   string,
-  { label: string; variant: "orange" | "navy" | "success" | "slate" }
+  { label: string; variant: "orange" | "navy" | "success" | "slate" | "purple" | "rose" }
 > = {
   new: { label: "New", variant: "orange" },
   in_progress: { label: "In Progress", variant: "navy" },
+  awaiting_student: { label: "Awaiting Student", variant: "purple" },
   resolved: { label: "Resolved", variant: "success" },
+  closed: { label: "Closed", variant: "slate" },
   archived: { label: "Archived", variant: "slate" },
+};
+
+const PRIORITY_META: Record<string, { label: string; cls: string }> = {
+  urgent: { label: "Urgent", cls: "bg-rose-100 text-rose-800 border-rose-200" },
+  high: { label: "High", cls: "bg-amber-100 text-amber-800 border-amber-200" },
+  normal: { label: "Normal", cls: "bg-slate-100 text-slate-600 border-slate-200" },
+  low: { label: "Low", cls: "bg-slate-50 text-slate-500 border-slate-200" },
 };
 
 function formatDateTime(iso?: string): string {
@@ -62,33 +76,52 @@ function formatDateTime(iso?: string): string {
 }
 
 export default function AdminInquiriesPage() {
-  const { user, isAuthReady, isFirebaseAuthenticated } = useAuth();
+  const { user, isOwner, adminAccess, isAuthReady, isFirebaseAuthenticated } = useAuth();
   const [inquiries, setInquiries] = useState<ContactSubmissionRecord[]>([]);
+  const [eventsList, setEventsList] = useState<EventItem[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
 
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<"ALL" | ContactSubmissionStatus>("ALL");
+  const [priorityFilter, setPriorityFilter] = useState<"ALL" | "payment_pass" | TicketPriority>("ALL");
 
   const [selectedInquiry, setSelectedInquiry] = useState<ContactSubmissionRecord | null>(null);
   const [editStatus, setEditStatus] = useState<ContactSubmissionStatus>("new");
+  const [editPriority, setEditPriority] = useState<TicketPriority>("normal");
   const [editNotes, setEditNotes] = useState("");
+  const [replyText, setReplyText] = useState("");
+  const [isInternalNote, setIsInternalNote] = useState(false);
+  const [isSendingReply, setIsSendingReply] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [confirmDeleteItem, setConfirmDeleteItem] = useState<ContactSubmissionRecord | null>(null);
   const [copiedEmail, setCopiedEmail] = useState(false);
   const [copiedUtr, setCopiedUtr] = useState(false);
 
+  // Outgoing Gmail Sender (srcjdcoem@gmail.com) status
+  const [senderStatus, setSenderStatus] = useState<{
+    connected: boolean;
+    email?: string | null;
+    hasCredentials?: boolean;
+  } | null>(null);
+
   // Live onSnapshot listener (delivers initial cloud snapshot & real-time updates, auth-gated)
   useEffect(() => {
     if (!isAuthReady || !isFirebaseAuthenticated || !user?.uid) return;
     let active = true;
 
+    setEventsList(getStoredEvents());
+    const unsubEvents = subscribeToEvents((evts) => {
+      if (active && Array.isArray(evts)) setEventsList(evts);
+    });
+
     const unsubscribe = subscribeToContactSubmissionsFromFirestore(
       (items) => {
         if (!active) return;
         setInquiries(items);
+        setSelectedInquiry((prev) => (prev ? items.find((i) => i.id === prev.id) || prev : null));
         setLoadError(null);
         setIsLoading(false);
       },
@@ -98,11 +131,27 @@ export default function AdminInquiriesPage() {
       }
     );
 
+    if (isOwner) {
+      fetch("/api/gmail/oauth/status?purpose=sender")
+        .then((r) => r.json())
+        .then((d) => {
+          if (active && d?.success) {
+            setSenderStatus({
+              connected: Boolean(d.connection?.connected),
+              email: d.connection?.email || null,
+              hasCredentials: Boolean(d.hasCredentials),
+            });
+          }
+        })
+        .catch(() => {});
+    }
+
     return () => {
       active = false;
       unsubscribe();
+      unsubEvents();
     };
-  }, [isAuthReady, isFirebaseAuthenticated, user?.uid]);
+  }, [isAuthReady, isFirebaseAuthenticated, user?.uid, isOwner]);
 
   const handleManualRefresh = async () => {
     setIsRefreshing(true);
@@ -121,8 +170,78 @@ export default function AdminInquiriesPage() {
   const openInspectModal = (item: ContactSubmissionRecord) => {
     setSelectedInquiry(item);
     setEditStatus((item.status as ContactSubmissionStatus) || "new");
+    setEditPriority((item.priority as TicketPriority) || "normal");
     setEditNotes(item.adminNotes || "");
+    setReplyText("");
+    setIsInternalNote(false);
     setCopiedEmail(false);
+    setCopiedUtr(false);
+  };
+
+  const handleSendThreadReply = async () => {
+    if (!selectedInquiry || !replyText.trim()) return;
+    setIsSendingReply(true);
+    try {
+      const now = new Date().toISOString();
+      const newMsg: TicketMessage = {
+        id: `msg_${Date.now()}`,
+        senderRole: "admin",
+        senderName: user?.displayName || user?.email || "SRC Admin",
+        senderEmail: user?.email || undefined,
+        body: replyText.trim(),
+        internalOnly: isInternalNote,
+        createdAt: now,
+      };
+
+      const nextStatus: ContactSubmissionStatus =
+        isInternalNote
+          ? editStatus
+          : editStatus === "new"
+          ? "awaiting_student"
+          : editStatus;
+
+      await appendTicketMessageInFirestore(selectedInquiry.id, newMsg, {
+        status: nextStatus,
+        priority: editPriority,
+        adminNotes: isInternalNote ? replyText.trim() : editNotes.trim(),
+        unreadByAdmin: false,
+        unreadByStudent: isInternalNote ? selectedInquiry.unreadByStudent : true,
+        updatedBy: user?.email || "Admin",
+        ...(nextStatus === "resolved" ? { resolvedAt: now } : {}),
+      });
+
+      // Trigger email alert from srcjdcoem@gmail.com for public replies
+      if (!isInternalNote && selectedInquiry.email) {
+        const { getCurrentIdToken } = await import("@/lib/firebase/auth");
+        const token = await getCurrentIdToken(false).catch(() => null);
+        if (token) {
+          fetch("/api/admin/notifications/email", {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              Authorization: `Bearer ${token}`,
+            },
+            body: JSON.stringify({
+              type: "ticket_reply",
+              to: selectedInquiry.email,
+              studentName: selectedInquiry.name,
+              ticketCode: selectedInquiry.ticketCode || selectedInquiry.id.slice(0, 10),
+              subject: selectedInquiry.subject,
+              replyBody: replyText.trim(),
+              statusLabel: STATUS_META[nextStatus]?.label || nextStatus,
+            }),
+          }).catch(() => {});
+        }
+      }
+
+      setEditStatus(nextStatus);
+      setReplyText("");
+      toast.success(isInternalNote ? "Internal note added." : "Reply sent to student!");
+    } catch {
+      toast.error("Failed to send reply.");
+    } finally {
+      setIsSendingReply(false);
+    }
   };
 
   const handleSaveInspection = async () => {
@@ -131,10 +250,13 @@ export default function AdminInquiriesPage() {
     try {
       await updateContactSubmissionInFirestore(selectedInquiry.id, {
         status: editStatus,
+        priority: editPriority,
         adminNotes: editNotes.trim(),
+        unreadByAdmin: false,
         updatedBy: user?.email || "Admin",
+        ...(editStatus === "resolved" ? { resolvedAt: new Date().toISOString() } : {}),
       });
-      toast.success("Inquiry status and notes updated.");
+      toast.success("Inquiry status and details updated.");
       setSelectedInquiry(null);
     } catch {
       toast.error("Failed to update inquiry.");
@@ -239,36 +361,79 @@ export default function AdminInquiriesPage() {
     toast.success(`Exported ${filteredInquiries.length} inquiries to CSV.`);
   };
 
+  const scopedInquiries = useMemo(() => {
+    const role = adminAccess?.role;
+    const isFullInquiryRole =
+      isOwner ||
+      role === "ADMIN" ||
+      role === "TREASURER" ||
+      role === "PUBLIC_RELATIONS_OFFICER";
+    if (isFullInquiryRole) return inquiries;
+
+    // Scoped CLUB_OWNER / EVENT_COORDINATOR access: only event-linked inquiries for their events/clubs
+    const allowedEventIds = new Set(
+      eventsList
+        .filter((ev) => {
+          if (isEntityOwnedByClub(ev, adminAccess)) return true;
+          const userBt = (user?.btId || "").trim().toUpperCase();
+          if (userBt && Array.isArray(ev.eventAccessBtIds) && ev.eventAccessBtIds.includes(userBt)) {
+            return true;
+          }
+          return false;
+        })
+        .map((ev) => ev.id)
+    );
+
+    return inquiries.filter((item) => {
+      if (item.eventId && allowedEventIds.has(item.eventId)) return true;
+      if (item.organizerClubSlug && isEntityOwnedByClub({ organizerClubSlug: item.organizerClubSlug }, adminAccess)) {
+        return true;
+      }
+      return false;
+    });
+  }, [inquiries, isOwner, adminAccess, eventsList, user?.btId]);
+
   const counts = useMemo(() => {
     let newCount = 0;
     let inProgressCount = 0;
     let resolvedCount = 0;
     let archivedCount = 0;
-    for (const item of inquiries) {
+    for (const item of scopedInquiries) {
       const st = (item.status || "new").toLowerCase();
       if (st === "new") newCount++;
-      else if (st === "in_progress") inProgressCount++;
+      else if (st === "in_progress" || st === "awaiting_student") inProgressCount++;
       else if (st === "resolved") resolvedCount++;
-      else if (st === "archived") archivedCount++;
+      else if (st === "archived" || st === "closed") archivedCount++;
     }
     return {
-      total: inquiries.length,
+      total: scopedInquiries.length,
       new: newCount,
       in_progress: inProgressCount,
       resolved: resolvedCount,
       archived: archivedCount,
     };
-  }, [inquiries]);
+  }, [scopedInquiries]);
 
   const filteredInquiries = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return inquiries.filter((item) => {
+    return scopedInquiries.filter((item) => {
       const st = (item.status || "new").toLowerCase();
       if (statusFilter !== "ALL" && st !== statusFilter) return false;
+      if (priorityFilter === "payment_pass" && item.category !== "payment_pass" && !item.utrNumber) {
+        return false;
+      }
+      if (
+        priorityFilter !== "ALL" &&
+        priorityFilter !== "payment_pass" &&
+        (item.priority || "normal") !== priorityFilter
+      ) {
+        return false;
+      }
       if (!q) return true;
       return (
         item.name.toLowerCase().includes(q) ||
         item.email.toLowerCase().includes(q) ||
+        (item.ticketCode || "").toLowerCase().includes(q) ||
         (item.department || "").toLowerCase().includes(q) ||
         item.subject.toLowerCase().includes(q) ||
         (item.eventName || "").toLowerCase().includes(q) ||
@@ -277,7 +442,7 @@ export default function AdminInquiriesPage() {
         item.id.toLowerCase().includes(q)
       );
     });
-  }, [inquiries, searchQuery, statusFilter]);
+  }, [scopedInquiries, searchQuery, statusFilter, priorityFilter]);
 
   return (
     <div className="space-y-8 pb-12">
@@ -361,6 +526,53 @@ export default function AdminInquiriesPage() {
         </div>
       </div>
 
+      {/* Outgoing Email Sender Status Bar (Owner Only) */}
+      {isOwner && senderStatus && (
+        <div className="p-4 rounded-2xl bg-white border border-slate-200 shadow-xs flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <div className={cn("h-9 w-9 rounded-xl flex items-center justify-center", senderStatus.connected ? "bg-emerald-50 text-emerald-700" : "bg-amber-50 text-[#E78023]")}>
+              <Mail className="w-4 h-4" />
+            </div>
+            <div>
+              <div className="flex items-center gap-2">
+                <span className="text-xs font-bold text-slate-900">
+                  Outgoing Student Email Alerts
+                </span>
+                <Badge variant={senderStatus.connected ? "success" : "warning"} size="sm">
+                  {senderStatus.connected ? `Connected: ${senderStatus.email || "srcjdcoem@gmail.com"}` : "Not Connected"}
+                </Badge>
+              </div>
+              <p className="text-[11px] text-slate-500">
+                Uses a dedicated sender connection (<code className="text-[10px]">srcjdcoem@gmail.com</code>) separate from the Treasurer&apos;s payment sync.
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-2">
+            {senderStatus.connected ? (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={async () => {
+                  await fetch("/api/gmail/oauth/status?purpose=sender", { method: "DELETE" });
+                  setSenderStatus({ ...senderStatus, connected: false, email: null });
+                  toast.info("Outgoing email sender disconnected.");
+                }}
+              >
+                Disconnect Sender
+              </Button>
+            ) : (
+              <a
+                href="/api/gmail/oauth/connect?purpose=sender&redirect=true"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#17458F] hover:bg-[#0E2F66] text-white text-xs font-bold uppercase tracking-wider transition-colors"
+              >
+                <Mail className="w-3.5 h-3.5" />
+                <span>Connect srcjdcoem@gmail.com</span>
+              </a>
+            )}
+          </div>
+        </div>
+      )}
+
       {/* Search & Status Filter Bar */}
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 bg-white p-4 rounded-2xl border border-slate-200 shadow-xs">
         <div className="relative flex-1 max-w-md">
@@ -380,6 +592,7 @@ export default function AdminInquiriesPage() {
               { key: "ALL", label: `All (${counts.total})` },
               { key: "new", label: `New (${counts.new})` },
               { key: "in_progress", label: `In Progress (${counts.in_progress})` },
+              { key: "awaiting_student", label: "Awaiting Student" },
               { key: "resolved", label: `Resolved (${counts.resolved})` },
               { key: "archived", label: `Archived (${counts.archived})` },
             ] as const
@@ -398,6 +611,20 @@ export default function AdminInquiriesPage() {
               {tab.label}
             </button>
           ))}
+          <button
+            type="button"
+            onClick={() =>
+              setPriorityFilter((prev) => (prev === "payment_pass" ? "ALL" : "payment_pass"))
+            }
+            className={cn(
+              "px-3 py-1.5 rounded-xl text-xs font-bold uppercase tracking-wider transition-all cursor-pointer border",
+              priorityFilter === "payment_pass"
+                ? "bg-[#E78023] text-white border-[#E78023]"
+                : "bg-amber-50 text-amber-800 border-amber-200 hover:bg-amber-100"
+            )}
+          >
+            UTR / Pass Issues
+          </button>
         </div>
       </div>
 
@@ -699,17 +926,150 @@ export default function AdminInquiriesPage() {
               </div>
             )}
 
-            {/* Full Message Body */}
-            <div className="space-y-1.5">
-              <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                Message Content
-              </p>
-              <div className="p-4 rounded-2xl bg-white border border-slate-200 text-sm text-slate-800 leading-relaxed whitespace-pre-wrap max-h-64 overflow-y-auto">
-                {selectedInquiry.message}
+            {/* Threaded Conversation Timeline */}
+            <div className="space-y-2.5">
+              <div className="flex items-center justify-between">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                  Conversation Thread
+                </p>
+                {selectedInquiry.ticketCode && (
+                  <span className="text-[11px] font-mono font-bold text-[#17458F]">
+                    {selectedInquiry.ticketCode}
+                  </span>
+                )}
+              </div>
+              <div className="space-y-2.5 max-h-64 overflow-y-auto pr-1">
+                {(Array.isArray(selectedInquiry.messages) && selectedInquiry.messages.length > 0
+                  ? selectedInquiry.messages
+                  : [
+                      {
+                        id: "initial",
+                        senderRole: "student" as const,
+                        senderName: selectedInquiry.name,
+                        body: selectedInquiry.message,
+                        attachments: selectedInquiry.attachments,
+                        createdAt: selectedInquiry.submittedAt,
+                      },
+                    ]
+                ).map((msg) => (
+                  <div
+                    key={msg.id}
+                    className={cn(
+                      "p-3.5 rounded-2xl border text-xs space-y-1.5",
+                      msg.internalOnly
+                        ? "bg-amber-50/70 border-amber-200"
+                        : msg.senderRole === "admin"
+                        ? "bg-blue-50/60 border-blue-200"
+                        : "bg-white border-slate-200"
+                    )}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-bold text-slate-800">
+                        {msg.senderRole === "admin" ? `SRC (${msg.senderName})` : msg.senderName}
+                        {msg.internalOnly && (
+                          <span className="ml-2 px-1.5 py-0.5 rounded bg-amber-200/80 text-amber-900 text-[9px] uppercase">
+                            Internal Note
+                          </span>
+                        )}
+                      </span>
+                      <span className="text-[10px] text-slate-400">{formatDateTime(msg.createdAt)}</span>
+                    </div>
+                    <p className="text-slate-700 whitespace-pre-wrap leading-relaxed">{msg.body}</p>
+                    {Array.isArray(msg.attachments) && msg.attachments.length > 0 && (
+                      <div className="flex flex-wrap gap-2 pt-1">
+                        {msg.attachments.map((url, idx) => (
+                          <a
+                            key={url + idx}
+                            href={url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="block h-16 w-16 rounded-xl overflow-hidden border border-slate-200"
+                          >
+                            {/* eslint-disable-next-line @next/next/no-img-element */}
+                            <img src={url} alt="Attachment" className="h-full w-full object-cover" />
+                          </a>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                ))}
               </div>
             </div>
 
-            {/* Status & Admin Notes */}
+            {/* Reply Composer with Canned Templates */}
+            <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="inline-flex rounded-xl bg-white border border-slate-200 p-0.5">
+                  <button
+                    type="button"
+                    onClick={() => setIsInternalNote(false)}
+                    className={cn(
+                      "px-3 py-1 rounded-lg text-[11px] font-bold cursor-pointer transition-colors",
+                      !isInternalNote ? "bg-[#17458F] text-white" : "text-slate-600"
+                    )}
+                  >
+                    Reply to Student
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setIsInternalNote(true)}
+                    className={cn(
+                      "px-3 py-1 rounded-lg text-[11px] font-bold cursor-pointer transition-colors",
+                      isInternalNote ? "bg-amber-600 text-white" : "text-slate-600"
+                    )}
+                  >
+                    Internal Note
+                  </button>
+                </div>
+
+                <select
+                  value=""
+                  onChange={(e) => {
+                    const tpl = TICKET_CANNED_REPLIES.find((c) => c.id === e.target.value);
+                    if (tpl) {
+                      setReplyText(tpl.body);
+                      if (tpl.suggestedStatus) setEditStatus(tpl.suggestedStatus);
+                      setIsInternalNote(false);
+                    }
+                  }}
+                  className="px-2.5 py-1.5 rounded-xl border border-slate-200 bg-white text-[11px] font-semibold text-slate-700"
+                >
+                  <option value="">Insert Canned Reply...</option>
+                  {TICKET_CANNED_REPLIES.map((tpl) => (
+                    <option key={tpl.id} value={tpl.id}>
+                      {tpl.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <textarea
+                rows={3}
+                value={replyText}
+                onChange={(e) => setReplyText(e.target.value)}
+                placeholder={
+                  isInternalNote
+                    ? "Write a private internal note (hidden from student)..."
+                    : "Write your reply to the student (saved to thread & emailed via srcjdcoem@gmail.com)..."
+                }
+                className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs text-slate-800 focus:border-[#17458F] focus:outline-none resize-none"
+              />
+
+              <div className="flex justify-end">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={isInternalNote ? "outline" : "secondary"}
+                  isLoading={isSendingReply}
+                  disabled={!replyText.trim()}
+                  onClick={handleSendThreadReply}
+                >
+                  {isInternalNote ? "Add Internal Note" : "Send Reply to Student"}
+                </Button>
+              </div>
+            </div>
+
+            {/* Status & Priority */}
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-2 border-t border-slate-100">
               <div className="space-y-1.5">
                 <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500">
@@ -722,21 +1082,39 @@ export default function AdminInquiriesPage() {
                 >
                   <option value="new">New</option>
                   <option value="in_progress">In Progress</option>
+                  <option value="awaiting_student">Awaiting Student</option>
                   <option value="resolved">Resolved</option>
+                  <option value="closed">Closed</option>
                   <option value="archived">Archived</option>
                 </select>
               </div>
 
-              <div className="sm:col-span-2 space-y-1.5">
+              <div className="space-y-1.5">
                 <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500">
-                  Internal Admin Notes
+                  Priority
                 </label>
-                <textarea
-                  rows={3}
+                <select
+                  value={editPriority}
+                  onChange={(e) => setEditPriority(e.target.value as TicketPriority)}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-800 focus:border-[#17458F] focus:outline-none"
+                >
+                  <option value="low">Low</option>
+                  <option value="normal">Normal</option>
+                  <option value="high">High</option>
+                  <option value="urgent">Urgent</option>
+                </select>
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                  Legacy Summary Note
+                </label>
+                <input
+                  type="text"
                   value={editNotes}
                   onChange={(e) => setEditNotes(e.target.value)}
-                  placeholder="Add internal resolution notes or follow-up details..."
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs text-slate-800 focus:border-[#17458F] focus:outline-none resize-none"
+                  placeholder="Optional short status note..."
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs text-slate-800 focus:border-[#17458F] focus:outline-none"
                 />
               </div>
             </div>

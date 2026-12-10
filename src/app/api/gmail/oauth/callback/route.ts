@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getGmailOAuthConfig, saveGmailConnection } from "@/lib/payments/gmailOAuth";
+import { getGmailOAuthConfig, saveGmailConnection, saveGmailSenderConnection } from "@/lib/payments/gmailOAuth";
 
 declare global {
   var _latestGmailAuthToken: any;
@@ -10,8 +10,9 @@ export async function GET(req: NextRequest) {
   const proto = req.headers.get("x-forwarded-proto") || "https";
   const origin = `${proto}://${host}`;
   let redirectUri = `${origin}/api/gmail/oauth/callback`;
+  let purpose: "payments" | "sender" = "payments";
 
-  // Decode state to retrieve exact redirectUri used during the initial request
+  // Decode state to retrieve exact redirectUri and purpose used during the initial request
   const stateParam = req.nextUrl.searchParams.get("state");
   if (stateParam) {
     try {
@@ -19,21 +20,26 @@ export async function GET(req: NextRequest) {
       if (parsed?.redirectUri) {
         redirectUri = parsed.redirectUri;
       }
+      if (parsed?.purpose === "sender") {
+        purpose = "sender";
+      }
     } catch {}
   }
+
+  const errorRedirectBase = purpose === "sender" ? `${origin}/admin/inquiries` : `${origin}/admin/payments`;
 
   const code = req.nextUrl.searchParams.get("code");
   const error = req.nextUrl.searchParams.get("error");
 
   if (error || !code) {
     console.warn("Gmail OAuth callback received error or no code:", error);
-    return NextResponse.redirect(`${origin}/admin/payments?gmail_error=${encodeURIComponent(error || "no_code")}`);
+    return NextResponse.redirect(`${errorRedirectBase}?gmail_error=${encodeURIComponent(error || "no_code")}`);
   }
 
   try {
     const config = await getGmailOAuthConfig();
     if (!config?.clientId || !config?.clientSecret) {
-      return NextResponse.redirect(`${origin}/admin/payments?gmail_error=missing_credentials`);
+      return NextResponse.redirect(`${errorRedirectBase}?gmail_error=missing_credentials`);
     }
 
     // Exchange auth code for tokens
@@ -52,7 +58,7 @@ export async function GET(req: NextRequest) {
     if (!tokenRes.ok) {
       const errText = await tokenRes.text();
       console.error("Failed to exchange Google OAuth code:", errText);
-      return NextResponse.redirect(`${origin}/admin/payments?gmail_error=token_exchange_failed`);
+      return NextResponse.redirect(`${errorRedirectBase}?gmail_error=token_exchange_failed`);
     }
 
     const tokenData = await tokenRes.json();
@@ -89,6 +95,15 @@ export async function GET(req: NextRequest) {
       connectedAt: new Date().toISOString(),
       tenureId: "2026-2027"
     };
+
+    if (purpose === "sender") {
+      await saveGmailSenderConnection(tokenRecord).catch((e) => {
+        console.warn("Server saveGmailSenderConnection notice:", e);
+      });
+      return NextResponse.redirect(
+        `${origin}/admin/inquiries?gmail_sender_connected=success&email=${encodeURIComponent(userEmail)}`
+      );
+    }
 
     // Stash in global memory for direct client pickup via /api/gmail/oauth/pending
     (global as any)._latestGmailAuthToken = tokenRecord;

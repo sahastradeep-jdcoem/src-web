@@ -259,6 +259,7 @@ function AdminCertificatesContent() {
   // Modals & Feedback
   const [previewCert, setPreviewCert] = useState<CertificateRecord | null>(null);
   const [isPublishing, setIsPublishing] = useState(false);
+  const [sendEmailOnPublish, setSendEmailOnPublish] = useState(true);
   const [publishProgress, setPublishProgress] = useState<{ current: number; total: number } | null>(
     null
   );
@@ -1588,6 +1589,32 @@ function AdminCertificatesContent() {
       await batchSaveCertificatesToFirestore(certsToSave);
       setPublishProgress({ current: certsToSave.length, total: certsToSave.length });
 
+      // Trigger non-blocking individual email notifications via srcjdcoem@gmail.com
+      if (sendEmailOnPublish && certsToSave.length > 0) {
+        import("@/lib/firebase/auth")
+          .then(({ getCurrentIdToken }) => getCurrentIdToken(false).catch(() => null))
+          .then((token) => {
+            if (!token) return;
+            fetch("/api/admin/notifications/email", {
+              method: "POST",
+              headers: {
+                "Content-Type": "application/json",
+                Authorization: `Bearer ${token}`,
+              },
+              body: JSON.stringify({
+                type: "certificates_published",
+                recipients: certsToSave.map((c) => ({
+                  email: c.recipientEmail,
+                  name: c.recipientName,
+                  eventName: c.eventName,
+                  certificateId: c.id,
+                })),
+              }),
+            }).catch(() => {});
+          })
+          .catch(() => {});
+      }
+
       // Also ensure institutional signatures are synced to persistent settings
       saveCertificateSettings({
         defaultSignatories: (savedSignatories && savedSignatories.length > 0) ? savedSignatories : signatories,
@@ -2524,6 +2551,17 @@ function AdminCertificatesContent() {
                   )}
                 </div>
               </div>
+
+              {/* Email Notification Toggle */}
+              <label className="flex items-center gap-2 pt-2 text-xs text-slate-600 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={sendEmailOnPublish}
+                  onChange={(e) => setSendEmailOnPublish(e.target.checked)}
+                  className="rounded border-slate-300 text-[#17458F] focus:ring-[#17458F]"
+                />
+                <span>Email recipients via <code className="text-[11px] font-mono">srcjdcoem@gmail.com</code> (up to 100/batch)</span>
+              </label>
 
               {/* Action Buttons: Preview & Batch Publish */}
               <div className="pt-3 border-t border-slate-100 flex items-center gap-3">

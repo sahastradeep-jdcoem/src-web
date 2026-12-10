@@ -2,6 +2,7 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 import { NextRequest, NextResponse } from "next/server";
+import { buildPassConfirmedEmail, sendGmailNotification } from "@/lib/email/gmailSender";
 import {
   isValidFirestoreId,
   isTerminalBlockedForPayment,
@@ -371,6 +372,33 @@ export async function POST(req: NextRequest) {
     await setDoc(doc(db, "student_registrations", targetRegId), updatePayload, {
       merge: true,
     }).catch(() => {});
+
+    // Non-blocking email notification from srcjdcoem@gmail.com to the confirmed student
+    const recipientEmail = String(existingReg?.email || registrationData?.email || "").trim();
+    if (recipientEmail && recipientEmail.includes("@")) {
+      const host = req.headers.get("x-forwarded-host") || req.headers.get("host") || "srcjdcoem.in";
+      const proto = req.headers.get("x-forwarded-proto") || "https";
+      const emailPayload = buildPassConfirmedEmail({
+        studentName: String(
+          existingReg?.leaderName ||
+            existingReg?.participantName ||
+            registrationData?.leaderName ||
+            registrationData?.participantName ||
+            "Participant"
+        ),
+        eventName: String(
+          existingReg?.eventTitle ||
+            existingReg?.eventName ||
+            registrationData?.eventTitle ||
+            registrationData?.eventName ||
+            "SRC Event"
+        ),
+        registrationId: targetRegId,
+        ticketCode: String(existingReg?.ticketCode || registrationData?.ticketCode || ""),
+        origin: `${proto}://${host}`,
+      });
+      sendGmailNotification({ to: recipientEmail, ...emailPayload }).catch(() => {});
+    }
 
     return NextResponse.json({
       confirmed: true,

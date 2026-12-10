@@ -14,7 +14,8 @@ import {
   updateDoc,
   serverTimestamp,
   deleteField,
-  writeBatch
+  writeBatch,
+  arrayUnion
 } from "firebase/firestore";
 import { db, auth } from "./config";
 import { trackFirestoreOp } from "./devMetrics";
@@ -2491,23 +2492,45 @@ export function subscribeToSiteContent<T>(docId: string, callback: (data: T) => 
   };
 }
 
+import type {
+  TicketCategory,
+  TicketMessage,
+  TicketPriority,
+  TicketStatus,
+} from "@/types/support";
+
 // -----------------------------------------------------------------------------
-// CONTACT FORM SUBMISSIONS (Public Create, Admin Read/Write)
+// CONTACT FORM SUBMISSIONS & SUPPORT TICKETS
 // -----------------------------------------------------------------------------
 export const CONTACT_SUBMISSIONS_COLLECTION = "contact_submissions";
 
-export type ContactSubmissionStatus = "new" | "in_progress" | "resolved" | "archived";
+export type ContactSubmissionStatus = TicketStatus;
 
 export interface ContactSubmissionRecord {
   id: string;
+  ticketCode?: string;
+  uid?: string;
+  btId?: string;
   name: string;
   email: string;
   department?: string;
   subject: string;
   message: string;
+  category?: TicketCategory | string;
+  priority?: TicketPriority | string;
+  assignedTo?: string;
+  assignedRole?: string;
   eventId?: string;
   eventName?: string;
+  organizerClubSlug?: string;
+  registrationId?: string;
   utrNumber: string;
+  attachments?: string[];
+  messages?: TicketMessage[];
+  unreadByStudent?: boolean;
+  unreadByAdmin?: boolean;
+  lastMessageAt?: string;
+  resolvedAt?: string;
   submittedAt: string;
   status: ContactSubmissionStatus | string;
   adminNotes?: string;
@@ -2516,17 +2539,34 @@ export interface ContactSubmissionRecord {
 }
 
 function mapContactSubmissionDoc(docId: string, data: Record<string, any>): ContactSubmissionRecord {
+  const submittedAt =
+    data.submittedAt || (data.createdAt?.toDate ? data.createdAt.toDate().toISOString() : "");
   return {
     id: data.id || docId,
+    ticketCode: data.ticketCode || "",
+    uid: data.uid || "",
+    btId: data.btId || "",
     name: data.name || "Unknown",
     email: data.email || "",
     department: data.department || "",
     subject: data.subject || "(No Subject)",
     message: data.message || "",
+    category: data.category || "general",
+    priority: data.priority || "normal",
+    assignedTo: data.assignedTo || "",
+    assignedRole: data.assignedRole || "",
     eventId: data.eventId || "",
     eventName: data.eventName || "",
+    organizerClubSlug: data.organizerClubSlug || "",
+    registrationId: data.registrationId || "",
     utrNumber: data.utrNumber || "",
-    submittedAt: data.submittedAt || (data.createdAt?.toDate ? data.createdAt.toDate().toISOString() : ""),
+    attachments: Array.isArray(data.attachments) ? data.attachments : [],
+    messages: Array.isArray(data.messages) ? data.messages : [],
+    unreadByStudent: Boolean(data.unreadByStudent),
+    unreadByAdmin: data.unreadByAdmin !== undefined ? Boolean(data.unreadByAdmin) : (data.status || "new") === "new",
+    lastMessageAt: data.lastMessageAt || submittedAt,
+    resolvedAt: data.resolvedAt || "",
+    submittedAt,
     status: data.status || "new",
     adminNotes: data.adminNotes || "",
     updatedAt: data.updatedAt || "",
@@ -2670,6 +2710,25 @@ export async function updateContactSubmissionInFirestore(
     updatedAt: new Date().toISOString(),
   });
   await updateDoc(docRef, sanitized);
+}
+
+export async function appendTicketMessageInFirestore(
+  id: string,
+  message: TicketMessage,
+  updates?: Partial<ContactSubmissionRecord>
+): Promise<void> {
+  if (!db || !process.env.NEXT_PUBLIC_FIREBASE_API_KEY) return;
+  const docRef = doc(db, CONTACT_SUBMISSIONS_COLLECTION, id);
+  const now = new Date().toISOString();
+  const sanitizedUpdates = cleanUndefined({
+    ...(updates || {}),
+    lastMessageAt: now,
+    updatedAt: now,
+  });
+  await updateDoc(docRef, {
+    ...sanitizedUpdates,
+    messages: arrayUnion(cleanUndefined(message)),
+  });
 }
 
 export async function deleteContactSubmissionFromFirestore(id: string): Promise<void> {

@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useMemo } from "react";
 import Image from "next/image";
+import Link from "next/link";
 import { 
   MapPin, 
   Mail, 
@@ -23,6 +24,7 @@ import { fetchPublicCatalog } from "@/lib/publicCatalog";
 import { getStoredEvents, getEventEffectiveStatus } from "@/lib/eventsStore";
 import type { EventItem } from "@/types";
 import { useAuth } from "@/context/AuthContext";
+import { TicketAttachmentUploader } from "@/components/support/TicketAttachmentUploader";
 
 function YoutubeIcon({ className = "w-4 h-4" }: { className?: string }) {
   return (
@@ -58,6 +60,7 @@ const SUBJECT_OPTIONS = [
 export default function ContactPage() {
   const { user } = useAuth();
   const [submitted, setSubmitted] = useState(false);
+  const [submittedTicketCode, setSubmittedTicketCode] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [customSubject, setCustomSubject] = useState("");
@@ -65,6 +68,7 @@ export default function ContactPage() {
   const [isLoadingEvents, setIsLoadingEvents] = useState(false);
   const [selectedEventId, setSelectedEventId] = useState("");
   const [utrNumber, setUtrNumber] = useState("");
+  const [attachments, setAttachments] = useState<string[]>([]);
   const [formState, setFormState] = useState({
     name: "",
     email: "",
@@ -177,39 +181,68 @@ export default function ContactPage() {
     }
 
     try {
-      const submissionId = `contact_${Date.now()}_${Math.floor(1000 + Math.random() * 9000)}`;
-      const submission = cleanUndefined({
-        id: submissionId,
-        name: formState.name.trim(),
-        email: formState.email.trim().toLowerCase(),
-        department: formState.department,
-        subject: resolvedSubject,
-        message: resolvedMessage,
-        utrNumber: isPaymentPassIssue ? trimmedUtr : "",
-        ...(isPaymentPassIssue
-          ? {
-              eventId: selectedEventId,
-              eventName: selectedEvent?.label || selectedEventId,
-            }
-          : {}),
-        submittedAt: new Date().toISOString(),
-        status: "new",
+      const { getCurrentIdToken } = await import("@/lib/firebase/auth");
+      const token = await getCurrentIdToken(false).catch(() => null);
+      const selectedEventObj = eventsList.find((evt) => evt.id === selectedEventId);
+
+      const res = await fetch("/api/contact", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+        body: JSON.stringify({
+          name: formState.name.trim(),
+          email: formState.email.trim().toLowerCase(),
+          department: formState.department,
+          btId: user?.btId || "",
+          subject: resolvedSubject,
+          message: resolvedMessage,
+          utrNumber: isPaymentPassIssue ? trimmedUtr : "",
+          eventId: isPaymentPassIssue ? selectedEventId : "",
+          eventName: isPaymentPassIssue ? (selectedEvent?.label || selectedEventId) : "",
+          organizerClubSlug: isPaymentPassIssue ? (selectedEventObj?.organizerClubSlug || "") : "",
+          attachments,
+        }),
       });
 
-      // Persist to Firestore contact_submissions collection (public write permitted in firestore.rules)
-      await submitContactFormToFirestore(submission);
-
-      // Also save locally as backup
-      try {
-        const existing = JSON.parse(localStorage.getItem("src_contact_submissions") || "[]");
-        existing.push(submission);
-        localStorage.setItem("src_contact_submissions", JSON.stringify(existing));
-      } catch {}
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        if (res.status === 400 || res.status === 429) {
+          setSubmitError(data?.error || "Could not submit your message.");
+          setIsSubmitting(false);
+          return;
+        }
+        // Fallback to direct Firestore client write if API is unreachable
+        const submissionId = `contact_${Date.now()}_${Math.floor(1000 + Math.random() * 9000)}`;
+        const submission = cleanUndefined({
+          id: submissionId,
+          name: formState.name.trim(),
+          email: formState.email.trim().toLowerCase(),
+          department: formState.department,
+          subject: resolvedSubject,
+          message: resolvedMessage,
+          utrNumber: isPaymentPassIssue ? trimmedUtr : "",
+          ...(isPaymentPassIssue
+            ? {
+                eventId: selectedEventId,
+                eventName: selectedEvent?.label || selectedEventId,
+              }
+            : {}),
+          submittedAt: new Date().toISOString(),
+          status: "new",
+        });
+        await submitContactFormToFirestore(submission);
+        setSubmittedTicketCode(submissionId.slice(0, 12).toUpperCase());
+      } else {
+        setSubmittedTicketCode(data.ticketCode || data.id || null);
+      }
 
       setSubmitted(true);
       setCustomSubject("");
       setSelectedEventId("");
       setUtrNumber("");
+      setAttachments([]);
       setFormState({ name: "", email: "", department: "Computer Science & Engineering", subject: "", message: "" });
     } catch (err) {
       console.error("Contact form submission failed:", err);
@@ -405,16 +438,33 @@ export default function ContactPage() {
                   <h3 className="font-bold text-xl text-emerald-900">
                     Message Dispatched!
                   </h3>
+                  {submittedTicketCode && (
+                    <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white border border-emerald-200 text-xs font-mono font-bold text-emerald-800">
+                      Ticket ID: {submittedTicketCode}
+                    </div>
+                  )}
                   <p className="text-xs text-emerald-700 max-w-md mx-auto font-medium">
                     Thank you for reaching out. The SRC Secretariat team has received your query and will follow up shortly.
                   </p>
-                  <Button
-                    onClick={() => setSubmitted(false)}
-                    variant="outline"
-                    size="sm"
-                  >
-                    Send Another Message
-                  </Button>
+                  <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
+                    <Link
+                      href="/dashboard?tab=tickets"
+                      className="inline-flex items-center justify-center min-h-[44px] px-4 py-2 rounded-xl bg-[#17458F] hover:bg-[#0E2F66] text-white text-xs font-bold uppercase tracking-wider transition-colors"
+                    >
+                      Track in Student Dashboard
+                    </Link>
+                    <Button
+                      onClick={() => {
+                        setSubmitted(false);
+                        setSubmittedTicketCode(null);
+                      }}
+                      variant="outline"
+                      size="sm"
+                      className="min-h-[44px]"
+                    >
+                      Send Another Message
+                    </Button>
+                  </div>
                 </div>
               ) : (
                 <form onSubmit={handleSubmit} className="space-y-6">
@@ -577,6 +627,13 @@ export default function ContactPage() {
                       />
                     </div>
                   )}
+
+                  <TicketAttachmentUploader
+                    attachments={attachments}
+                    onChange={setAttachments}
+                    maxFiles={2}
+                    disabled={isSubmitting}
+                  />
 
                   {submitError && (
                     <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-700 font-medium">

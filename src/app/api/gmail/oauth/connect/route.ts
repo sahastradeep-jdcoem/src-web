@@ -16,17 +16,27 @@ export async function GET(req: NextRequest) {
     const origin = `${proto}://${host}`;
     const redirectUri = `${origin}/api/gmail/oauth/callback`;
 
-    // Encode redirectUri and anti-CSRF token in state to ensure identical redirectUri during code exchange
+    const purpose = req.nextUrl.searchParams.get("purpose") === "sender" ? "sender" : "payments";
+
+    // Encode redirectUri, purpose, and anti-CSRF token in state
     const state = Buffer.from(JSON.stringify({
       nonce: Math.random().toString(36).substring(2, 15),
-      redirectUri
+      redirectUri,
+      purpose,
     })).toString("base64");
 
-    const scopes = [
-      "https://www.googleapis.com/auth/gmail.readonly",
-      "https://www.googleapis.com/auth/gmail.modify",
-      "https://www.googleapis.com/auth/userinfo.email"
-    ].join(" ");
+    const scopes = (
+      purpose === "sender"
+        ? [
+            "https://www.googleapis.com/auth/gmail.send",
+            "https://www.googleapis.com/auth/userinfo.email",
+          ]
+        : [
+            "https://www.googleapis.com/auth/gmail.readonly",
+            "https://www.googleapis.com/auth/gmail.modify",
+            "https://www.googleapis.com/auth/userinfo.email",
+          ]
+    ).join(" ");
 
     const params = new URLSearchParams({
       client_id: config.clientId,
@@ -35,7 +45,8 @@ export async function GET(req: NextRequest) {
       scope: scopes,
       access_type: "offline",
       prompt: "consent",
-      state
+      state,
+      ...(purpose === "sender" ? { login_hint: "srcjdcoem@gmail.com" } : {}),
     });
 
     const authUrl = `https://accounts.google.com/o/oauth2/v2/auth?${params.toString()}`;

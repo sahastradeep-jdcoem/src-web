@@ -119,6 +119,8 @@ import {
 import { CertificateView } from "@/components/certificates/CertificateView";
 import { downloadCertificateAsImage } from "@/lib/certificateExport";
 import { MetricValueLoader, SectionCardSkeleton, SyncingPill } from "@/components/ui/LoadingPrimitives";
+import { StudentTicketsSection } from "@/components/support/StudentTicketsSection";
+import type { StudentTicketDTO } from "@/app/api/student/tickets/route";
 
 function findMatchingEvent(events: EventItem[], passOrTicket?: { eventSlug?: string; eventId?: string; eventName?: string } | null): EventItem | undefined {
   if (!passOrTicket || !events || events.length === 0) return undefined;
@@ -235,19 +237,20 @@ export default function StudentDashboardPage() {
       window.scrollTo({ top: 0, behavior: "smooth" });
     }
   };
-  const [studentTickets, setStudentTickets] = useState<Array<{
-    id: string;
-    subject: string;
-    message: string;
-    eventName?: string;
-    utrNumber?: string;
-    submittedAt: string;
-    status: string;
-    adminNotes?: string;
-    updatedAt?: string;
-  }>>([]);
+  const [studentTickets, setStudentTickets] = useState<StudentTicketDTO[]>([]);
   const [isTicketsLoading, setIsTicketsLoading] = useState(false);
   const [ticketsError, setTicketsError] = useState<string | null>(null);
+
+  // Deep-link support for /dashboard?tab=tickets (e.g., from /contact or email CTA)
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    const tabParam = params.get("tab");
+    if (tabParam === "tickets" || tabParam === "passes" || tabParam === "hub" || tabParam === "certificates" || tabParam === "src_portal") {
+      setActiveDashboardTab(tabParam);
+      if (tabParam === "tickets") setMobileView("detail");
+    }
+  }, []);
   const [certificates, setCertificates] = useState<CertificateRecord[]>([]);
   const [isCertificatesLoading, setIsCertificatesLoading] = useState(true);
   const [downloadingCert, setDownloadingCert] = useState<CertificateRecord | null>(null);
@@ -3993,174 +3996,16 @@ export default function StudentDashboardPage() {
         {/* TAB: SUPPORT TICKETS & QUERY STATUS */}
         {/* ------------------------------------------------------------- */}
         {activeDashboardTab === "tickets" && (
-          <div className="space-y-3.5">
-            {/* Mobile Compact Action Row */}
-            <div className="md:hidden flex items-center justify-between gap-2">
-              <button
-                type="button"
-                onClick={() => loadStudentTickets(true)}
-                disabled={isTicketsLoading}
-                className="min-h-[44px] px-4 rounded-xl bg-white border border-slate-200 text-slate-700 text-xs font-bold inline-flex items-center gap-1.5 shadow-2xs cursor-pointer disabled:opacity-60"
-              >
-                <RefreshCw className={cn("w-3.5 h-3.5", isTicketsLoading && "animate-spin")} />
-                <span>Refresh Status</span>
-              </button>
-              <Link
-                href="/contact"
-                className="min-h-[44px] px-4 rounded-xl bg-[#17458F] text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-2xs"
-              >
-                <span>Raise New Query</span>
-                <ExternalLink className="w-3.5 h-3.5" />
-              </Link>
-            </div>
-
-            {/* Desktop/Tablet Header Card */}
-            <div className="hidden md:flex p-5 rounded-2xl bg-white border border-slate-200 shadow-xs items-center justify-between gap-3">
-              <div>
-                <h3 className="font-heading font-bold text-sm text-slate-800 uppercase tracking-wider flex items-center gap-2">
-                  <LifeBuoy className="w-4 h-4 text-[#17458F]" />
-                  <span>Support Tickets & Query Status</span>
-                </h3>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  Track live resolution status and SRC Council responses for inquiries raised with your account.
-                </p>
-              </div>
-              <div className="flex items-center gap-2 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => loadStudentTickets(true)}
-                  disabled={isTicketsLoading}
-                  className="min-h-[44px] sm:min-h-[38px] px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-60"
-                >
-                  <RefreshCw className={cn("w-3.5 h-3.5", isTicketsLoading && "animate-spin")} />
-                  <span>Refresh</span>
-                </button>
-                <Link
-                  href="/contact"
-                  className="min-h-[44px] sm:min-h-[38px] inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#17458F] text-white text-xs font-bold hover:bg-[#123670] transition-all cursor-pointer"
-                >
-                  <span>Raise New Query</span>
-                  <ExternalLink className="w-3.5 h-3.5" />
-                </Link>
-              </div>
-            </div>
-
-            {ticketsError && (
-              <div className="p-3.5 rounded-2xl bg-amber-50 border border-amber-200 text-amber-900 text-xs font-medium">
-                {ticketsError}
-              </div>
-            )}
-
-            {isTicketsLoading && studentTickets.length === 0 ? (
-              <SectionCardSkeleton count={2} variant="row" />
-            ) : studentTickets.length === 0 ? (
-              <div className="p-10 sm:p-12 text-center rounded-3xl bg-white border border-dashed border-slate-200 space-y-3">
-                <div className="w-12 h-12 rounded-2xl bg-blue-50 text-[#17458F] flex items-center justify-center mx-auto">
-                  <LifeBuoy className="w-6 h-6" />
-                </div>
-                <h4 className="font-heading font-bold text-base text-slate-800">No Support Tickets Yet</h4>
-                <p className="text-xs text-slate-500 max-w-sm mx-auto">
-                  Need help with a registration, payment UTR verification, or certificate? Submit a query and track its resolution here.
-                </p>
-                <Link
-                  href="/contact"
-                  className="inline-flex items-center gap-2 min-h-[44px] px-5 py-2.5 rounded-xl bg-[#E78023] hover:bg-[#D26E17] text-white text-xs font-bold uppercase tracking-wider shadow-xs transition-colors"
-                >
-                  <span>Contact SRC Support</span>
-                  <ArrowRight className="w-3.5 h-3.5" />
-                </Link>
-              </div>
-            ) : (
-              <div className="space-y-3.5">
-                {studentTickets.map((ticket) => {
-                  const statusNorm = (ticket.status || "new").toLowerCase();
-                  const statusLabel =
-                    statusNorm === "resolved"
-                      ? "Resolved"
-                      : statusNorm === "in_progress"
-                      ? "In Progress"
-                      : statusNorm === "closed"
-                      ? "Closed"
-                      : "Open / Received";
-                  const statusClasses =
-                    statusNorm === "resolved"
-                      ? "bg-emerald-50 text-emerald-800 border-emerald-200"
-                      : statusNorm === "in_progress"
-                      ? "bg-amber-50 text-amber-800 border-amber-200"
-                      : statusNorm === "closed"
-                      ? "bg-slate-100 text-slate-600 border-slate-200"
-                      : "bg-blue-50 text-[#17458F] border-blue-200";
-
-                  return (
-                    <div
-                      key={ticket.id}
-                      className="rounded-2xl bg-white border border-slate-200 p-4 sm:p-5 shadow-xs space-y-3"
-                    >
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className={cn("text-[10px] font-extrabold uppercase tracking-wider px-2.5 py-1 rounded-full border", statusClasses)}>
-                            {statusLabel}
-                          </span>
-                          <span className="text-[11px] font-mono text-slate-400">
-                            #{ticket.id.slice(0, 12)}
-                          </span>
-                        </div>
-                        <span className="text-[11px] text-slate-400">
-                          {ticket.submittedAt
-                            ? new Date(ticket.submittedAt).toLocaleDateString("en-IN", {
-                                day: "numeric",
-                                month: "short",
-                                year: "numeric",
-                              })
-                            : "Recently submitted"}
-                        </span>
-                      </div>
-
-                      <div className="space-y-1">
-                        <h4 className="font-heading font-extrabold text-sm sm:text-base text-slate-900">
-                          {ticket.subject}
-                        </h4>
-                        {(ticket.eventName || ticket.utrNumber) && (
-                          <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-500">
-                            {ticket.eventName && (
-                              <span className="px-2 py-0.5 rounded-md bg-slate-100 font-semibold text-slate-700">
-                                Event: {ticket.eventName}
-                              </span>
-                            )}
-                            {ticket.utrNumber && (
-                              <span className="px-2 py-0.5 rounded-md bg-slate-100 font-mono font-semibold text-slate-700">
-                                UTR: {ticket.utrNumber}
-                              </span>
-                            )}
-                          </div>
-                        )}
-                      </div>
-
-                      <p className="text-xs sm:text-sm text-slate-600 leading-relaxed whitespace-pre-line">
-                        {ticket.message}
-                      </p>
-
-                      {ticket.adminNotes && (
-                        <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80 space-y-1">
-                          <div className="flex items-center justify-between text-[10px] font-extrabold uppercase tracking-wider text-[#17458F]">
-                            <span>SRC Council Response</span>
-                            {ticket.updatedAt && (
-                              <span className="font-normal text-slate-400">
-                                Updated {new Date(ticket.updatedAt).toLocaleDateString("en-IN", { day: "numeric", month: "short" })}
-                              </span>
-                            )}
-                          </div>
-                          <p className="text-xs text-slate-700 leading-relaxed whitespace-pre-line">
-                            {ticket.adminNotes}
-                          </p>
-                        </div>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </div>
+          <StudentTicketsSection
+            tickets={studentTickets}
+            isLoading={isTicketsLoading}
+            error={ticketsError}
+            onRefresh={() => loadStudentTickets(true)}
+            onTicketsChange={setStudentTickets}
+            user={user}
+            registrations={registrations}
+            events={events}
+          />
         )}
 
           </div>

@@ -27,7 +27,9 @@ import {
   ContactSubmissionRecord,
   ContactSubmissionStatus,
   updateContactSubmissionInFirestore,
+  appendTicketMessageInFirestore,
 } from "@/lib/firebase/firestore";
+import { TICKET_CANNED_REPLIES, TicketMessage } from "@/types/support";
 import { useAuth } from "@/context/AuthContext";
 import { toast } from "@/lib/toastStore";
 
@@ -36,7 +38,9 @@ type InquiryFilter = "ALL" | ContactSubmissionStatus;
 const STATUS_BADGE: Record<string, { label: string; cls: string }> = {
   new: { label: "New", cls: "bg-amber-100 text-amber-800" },
   in_progress: { label: "In Progress", cls: "bg-blue-50 text-[#17458F]" },
+  awaiting_student: { label: "Awaiting Student", cls: "bg-purple-50 text-purple-700" },
   resolved: { label: "Resolved", cls: "bg-emerald-50 text-emerald-700" },
+  closed: { label: "Closed", cls: "bg-slate-100 text-slate-600" },
   archived: { label: "Archived", cls: "bg-slate-100 text-slate-600" },
 };
 
@@ -66,6 +70,9 @@ export default function MobileInquiriesPage() {
 
   const [selectedInquiry, setSelectedInquiry] = useState<ContactSubmissionRecord | null>(null);
   const [notes, setNotes] = useState("");
+  const [replyText, setReplyText] = useState("");
+  const [isInternalReply, setIsInternalReply] = useState(false);
+  const [isSendingReply, setIsSendingReply] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [copiedEmail, setCopiedEmail] = useState(false);
   const [copiedUtr, setCopiedUtr] = useState(false);
@@ -121,7 +128,72 @@ export default function MobileInquiriesPage() {
   const openDetail = (item: ContactSubmissionRecord) => {
     setSelectedInquiry(item);
     setNotes(item.adminNotes || "");
+    setReplyText("");
+    setIsInternalReply(false);
     setCopiedEmail(false);
+    setCopiedUtr(false);
+  };
+
+  const handleSendMobileReply = async () => {
+    if (!selectedInquiry || !replyText.trim()) return;
+    setIsSendingReply(true);
+    try {
+      const now = new Date().toISOString();
+      const newMsg: TicketMessage = {
+        id: `msg_${Date.now()}`,
+        senderRole: "admin",
+        senderName: user?.displayName || user?.email || "Mobile Admin",
+        senderEmail: user?.email || undefined,
+        body: replyText.trim(),
+        internalOnly: isInternalReply,
+        createdAt: now,
+      };
+      const cur = (selectedInquiry.status || "new") as ContactSubmissionStatus;
+      const nextStatus: ContactSubmissionStatus =
+        !isInternalReply && cur === "new" ? "awaiting_student" : cur;
+
+      await appendTicketMessageInFirestore(selectedInquiry.id, newMsg, {
+        status: nextStatus,
+        unreadByAdmin: false,
+        unreadByStudent: !isInternalReply,
+        updatedBy: user?.email || "Mobile Admin",
+      });
+
+      if (!isInternalReply && selectedInquiry.email) {
+        const { getCurrentIdToken } = await import("@/lib/firebase/auth");
+        const token = await getCurrentIdToken(false).catch(() => null);
+        if (token) {
+          fetch("/api/admin/notifications/email", {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              Authorization: `Bearer ${token}`,
+            },
+            body: JSON.stringify({
+              type: "ticket_reply",
+              to: selectedInquiry.email,
+              studentName: selectedInquiry.name,
+              ticketCode: selectedInquiry.ticketCode || selectedInquiry.id.slice(0, 10),
+              subject: selectedInquiry.subject,
+              replyBody: replyText.trim(),
+              statusLabel: STATUS_BADGE[nextStatus]?.label || nextStatus,
+            }),
+          }).catch(() => {});
+        }
+      }
+
+      setSelectedInquiry({
+        ...selectedInquiry,
+        status: nextStatus,
+        messages: [...(selectedInquiry.messages || []), newMsg],
+      });
+      setReplyText("");
+      toast.success(isInternalReply ? "Internal note saved." : "Reply sent to student!");
+    } catch {
+      toast.error("Failed to send reply.");
+    } finally {
+      setIsSendingReply(false);
+    }
   };
 
   const handleUpdate = async (nextStatus?: ContactSubmissionStatus) => {
@@ -431,14 +503,112 @@ export default function MobileInquiriesPage() {
               </div>
             )}
 
-            {/* Full Message */}
-            <div className="space-y-1.5">
+            {/* Threaded Conversation */}
+            <div className="space-y-2">
               <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                Message
+                Conversation Thread
               </span>
-              <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 text-sm text-slate-800 leading-relaxed whitespace-pre-wrap">
-                {selectedInquiry.message}
+              <div className="space-y-2 max-h-60 overflow-y-auto">
+                {(Array.isArray(selectedInquiry.messages) && selectedInquiry.messages.length > 0
+                  ? selectedInquiry.messages
+                  : [
+                      {
+                        id: "initial",
+                        senderRole: "student" as const,
+                        senderName: selectedInquiry.name,
+                        body: selectedInquiry.message,
+                        attachments: selectedInquiry.attachments,
+                        createdAt: selectedInquiry.submittedAt,
+                      },
+                    ]
+                ).map((msg) => (
+                  <div
+                    key={msg.id}
+                    className={`p-3 rounded-2xl border text-xs space-y-1 ${
+                      msg.internalOnly
+                        ? "bg-amber-50 border-amber-200"
+                        : msg.senderRole === "admin"
+                        ? "bg-blue-50 border-blue-200"
+                        : "bg-slate-50 border-slate-200"
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-bold text-slate-800">
+                        {msg.senderRole === "admin" ? `SRC (${msg.senderName})` : msg.senderName}
+                        {msg.internalOnly ? " • Internal" : ""}
+                      </span>
+                      <span className="text-[10px] text-slate-400">{formatDateTime(msg.createdAt)}</span>
+                    </div>
+                    <p className="text-slate-700 whitespace-pre-wrap">{msg.body}</p>
+                    {Array.isArray(msg.attachments) && msg.attachments.length > 0 && (
+                      <div className="flex flex-wrap gap-2 pt-1">
+                        {msg.attachments.map((url, idx) => (
+                          <a
+                            key={url + idx}
+                            href={url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="block h-14 w-14 rounded-lg overflow-hidden border border-slate-200"
+                          >
+                            {/* eslint-disable-next-line @next/next/no-img-element */}
+                            <img src={url} alt="Attachment" className="h-full w-full object-cover" />
+                          </a>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                ))}
               </div>
+            </div>
+
+            {/* Mobile Reply Composer */}
+            <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <button
+                  type="button"
+                  onClick={() => setIsInternalReply((v) => !v)}
+                  className={`min-h-[36px] px-3 rounded-xl text-[11px] font-bold cursor-pointer ${
+                    isInternalReply
+                      ? "bg-amber-600 text-white"
+                      : "bg-[#17458F] text-white"
+                  }`}
+                >
+                  {isInternalReply ? "Mode: Internal Note" : "Mode: Reply to Student"}
+                </button>
+                <select
+                  value=""
+                  onChange={(e) => {
+                    const tpl = TICKET_CANNED_REPLIES.find((c) => c.id === e.target.value);
+                    if (tpl) {
+                      setReplyText(tpl.body);
+                      setIsInternalReply(false);
+                    }
+                  }}
+                  className="min-h-[36px] px-2.5 rounded-xl border border-slate-200 bg-white text-[11px] font-semibold text-slate-700 max-w-[160px]"
+                >
+                  <option value="">Templates...</option>
+                  {TICKET_CANNED_REPLIES.map((tpl) => (
+                    <option key={tpl.id} value={tpl.id}>
+                      {tpl.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <textarea
+                rows={3}
+                value={replyText}
+                onChange={(e) => setReplyText(e.target.value)}
+                placeholder={isInternalReply ? "Private note..." : "Reply to student (emailed via srcjdcoem@gmail.com)..."}
+                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-white text-base sm:text-sm text-slate-900 focus:outline-none focus:border-[#17458F]"
+              />
+              <button
+                type="button"
+                disabled={isSendingReply || !replyText.trim()}
+                onClick={handleSendMobileReply}
+                className="w-full min-h-[44px] rounded-xl bg-[#E78023] text-white text-xs font-bold disabled:opacity-50 cursor-pointer"
+              >
+                {isSendingReply ? "Sending..." : isInternalReply ? "Add Internal Note" : "Send Reply"}
+              </button>
             </div>
 
             {/* Internal Admin Notes */}

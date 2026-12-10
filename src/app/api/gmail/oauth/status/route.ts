@@ -1,5 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getGmailOAuthConfig, getStoredGmailConnection, saveGmailOAuthConfig } from "@/lib/payments/gmailOAuth";
+import {
+  clearGmailSenderConnection,
+  getGmailOAuthConfig,
+  getStoredGmailConnection,
+  getStoredGmailSenderConnection,
+  saveGmailOAuthConfig,
+} from "@/lib/payments/gmailOAuth";
 
 declare global {
   var _latestGmailAuthToken: any;
@@ -7,7 +13,28 @@ declare global {
 
 export async function GET(req: NextRequest) {
   try {
+    const purpose = req.nextUrl.searchParams.get("purpose");
     const config = await getGmailOAuthConfig();
+
+    if (purpose === "sender") {
+      const senderConn = await getStoredGmailSenderConnection();
+      const connected = Boolean(
+        senderConn?.connected &&
+          (senderConn.accessToken || senderConn.refreshToken)
+      );
+      return NextResponse.json({
+        success: true,
+        hasCredentials: Boolean(config?.clientId && config?.clientSecret),
+        connection: {
+          connected,
+          email: connected ? senderConn?.email || null : null,
+          name: connected ? senderConn?.name || null : null,
+          connectedAt: connected ? senderConn?.connectedAt || null : null,
+          hasTokens: Boolean(senderConn?.accessToken || senderConn?.refreshToken),
+        },
+      });
+    }
+
     const connection = await getStoredGmailConnection();
 
     const cookieConnected =
@@ -66,6 +93,19 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ success: false, error: result.error || "Failed to persist credentials" }, { status: 500 });
     }
     return NextResponse.json({ success: true });
+  } catch (err: any) {
+    return NextResponse.json({ success: false, error: err.message }, { status: 500 });
+  }
+}
+
+export async function DELETE(req: NextRequest) {
+  try {
+    const purpose = req.nextUrl.searchParams.get("purpose");
+    if (purpose === "sender") {
+      await clearGmailSenderConnection();
+      return NextResponse.json({ success: true });
+    }
+    return NextResponse.json({ success: false, error: "Unsupported disconnect target" }, { status: 400 });
   } catch (err: any) {
     return NextResponse.json({ success: false, error: err.message }, { status: 500 });
   }
