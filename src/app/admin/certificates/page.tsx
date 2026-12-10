@@ -2020,12 +2020,6 @@ function AdminCertificatesContent() {
                           </span>
                         )}
                       </div>
-                      <Badge 
-                        variant={isHighlighted ? "orange" : isCurrentActive ? "orange" : "slate"} 
-                        size="sm"
-                      >
-                        {opt.count}
-                      </Badge>
                     </button>
                   );
                 })}
