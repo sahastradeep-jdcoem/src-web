@@ -68,9 +68,14 @@ function formatDateTime(val?: string): string {
 }
 
 export default function MobilePaymentsPage() {
-  const { registrations, events, isSyncing, isRegsLoading } = useMobileAdmin();
+  const { registrations, events, isSyncing, isRegsLoading, hasFullRegsLoaded, setScopedEventSlug, requestAllRegistrations } = useMobileAdmin();
 
   const [selectedEventSlug, setSelectedEventSlug] = useState<string>("");
+
+  useEffect(() => {
+    setScopedEventSlug(selectedEventSlug);
+    return () => setScopedEventSlug("");
+  }, [selectedEventSlug, setScopedEventSlug]);
   const [isEventPickerOpen, setIsEventPickerOpen] = useState(false);
   const [eventSearch, setEventSearch] = useState("");
   const [activeTab, setActiveTab] = useState<PaymentTab>("pending");
@@ -377,6 +382,24 @@ export default function MobilePaymentsPage() {
           <ChevronDown className="w-4 h-4 text-slate-500 shrink-0" />
         </button>
 
+        {selectedEventSlug === "all" && !hasFullRegsLoaded && (
+          <div className="p-4 rounded-2xl bg-amber-50 border border-amber-200 space-y-2.5">
+            <p className="text-xs font-bold text-amber-950">
+              All-Events Payment Sync Paused to Save Reads
+            </p>
+            <p className="text-[11px] text-amber-800">
+              Select a specific event above for scoped loading, or tap below to load all payments.
+            </p>
+            <button
+              type="button"
+              onClick={requestAllRegistrations}
+              className="w-full py-2.5 rounded-xl bg-amber-600 text-white text-xs font-bold cursor-pointer"
+            >
+              Load All Events
+            </button>
+          </div>
+        )}
+
         {!selectedEventSlug ? (
           <MobileEmptyState
             title="Select an Event"
@@ -546,10 +569,8 @@ export default function MobilePaymentsPage() {
               }`}
             >
               <span>All Events</span>
-              <span className="text-xs font-bold tabular-nums">{allPayableRecords.length}</span>
             </button>
             {filteredEvents.map((ev) => {
-              const count = eventPayCounts.get((ev.slug || "").toLowerCase()) || 0;
               const isSelected = selectedEventSlug === ev.slug;
               return (
                 <button
@@ -564,9 +585,6 @@ export default function MobilePaymentsPage() {
                   }`}
                 >
                   <span className="text-sm font-semibold truncate">{ev.name}</span>
-                  <span className="text-xs font-bold tabular-nums px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 shrink-0">
-                    {count}
-                  </span>
                 </button>
               );
             })}

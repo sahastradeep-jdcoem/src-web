@@ -15,6 +15,7 @@ import { db } from "@/lib/firebase/config";
 import { useAuth } from "@/context/AuthContext";
 import {
   subscribeToRegistrationsFromFirestore,
+  subscribeToEventRegistrationsFromFirestore,
   subscribeToContactSubmissionsFromFirestore,
   isHubRecord,
   isTestPassRecord,
@@ -52,6 +53,9 @@ interface MobileAdminContextValue {
   isInquiriesLoading: boolean;
   isOffline: boolean;
   lastUpdated: Date | null;
+  hasFullRegsLoaded: boolean;
+  setScopedEventSlug: (slug: string) => void;
+  requestAllRegistrations: () => void;
 }
 
 const MobileAdminContext = createContext<MobileAdminContextValue>({
@@ -71,6 +75,9 @@ const MobileAdminContext = createContext<MobileAdminContextValue>({
   isInquiriesLoading: true,
   isOffline: false,
   lastUpdated: null,
+  hasFullRegsLoaded: false,
+  setScopedEventSlug: () => {},
+  requestAllRegistrations: () => {},
 });
 
 export function MobileAdminProvider({ children }: { children: React.ReactNode }) {
@@ -131,22 +138,27 @@ export function MobileAdminProvider({ children }: { children: React.ReactNode })
     };
   }, []);
 
-  const needsFullRegsRoute =
-    pathname.startsWith("/admin/mobile/registrations") ||
-    pathname.startsWith("/admin/mobile/payments") ||
-    pathname.startsWith("/admin/mobile/events");
+  const needsFullRegsRoute = pathname.startsWith("/admin/mobile/events");
   const needsFullInquiriesRoute =
     pathname.startsWith("/admin/mobile/tickets") ||
     pathname.startsWith("/admin/mobile/inquiries");
 
   const [enableFullRegs, setEnableFullRegs] = useState(false);
   const [enableFullInquiries, setEnableFullInquiries] = useState(false);
+  const [scopedEventSlug, setScopedEventSlug] = useState<string>("");
+  const [loadAllRegsConfirmed, setLoadAllRegsConfirmed] = useState(false);
 
   useEffect(() => {
-    if (needsFullRegsRoute || isScopedEventManager) {
+    if (scopedEventSlug !== "all" && loadAllRegsConfirmed) {
+      setLoadAllRegsConfirmed(false);
+    }
+  }, [scopedEventSlug, loadAllRegsConfirmed]);
+
+  useEffect(() => {
+    if (needsFullRegsRoute) {
       setEnableFullRegs(true);
     }
-  }, [needsFullRegsRoute, isScopedEventManager]);
+  }, [needsFullRegsRoute]);
 
   useEffect(() => {
     if (needsFullInquiriesRoute) {
@@ -301,6 +313,79 @@ export function MobileAdminProvider({ children }: { children: React.ReactNode })
     enableFullInquiries,
   ]);
 
+  // Dedicated event-scoped / explicit-all registrations listener for Mobile Registrations & Payments
+  useEffect(() => {
+    if (!isAuthReady || !isFirebaseAuthenticated || !user?.uid || !canReadRegsOrPayments) return;
+    if (enableFullRegs) return; // Already streaming full collection
+    if (!scopedEventSlug) return;
+    if (scopedEventSlug === "all" && !loadAllRegsConfirmed) return;
+
+    setIsSyncing(true);
+
+    const handleScopedRegs = (regs: any[]) => {
+      const clean = (regs || [])
+        .filter((r) => !isHubRecord(r) && !isTestPassRecord(r))
+        .map((r) => ({
+          ...r,
+          registrationId: (r as any).registrationId || r.id,
+        })) as unknown as RegistrationRecord[];
+      setRegistrations(clean);
+      if (scopedEventSlug === "all") setHasFullRegsLoaded(true);
+      setIsSyncing(false);
+      setLastUpdated(new Date());
+    };
+
+    if (scopedEventSlug === "all") {
+      const unsub = subscribeToRegistrationsFromFirestore(handleScopedRegs);
+      return () => unsub();
+    }
+
+    const targetLower = scopedEventSlug.toLowerCase();
+    const matchedEvt = events.find(
+      (e) =>
+        (e.slug && e.slug.toLowerCase() === targetLower) ||
+        (e.name && e.name.toLowerCase() === targetLower) ||
+        (e.id && e.id.toLowerCase() === targetLower)
+    );
+
+    const ids: string[] = [];
+    const slugs: string[] = [scopedEventSlug];
+    if (matchedEvt) {
+      if (matchedEvt.id) ids.push(matchedEvt.id);
+      if (matchedEvt.slug) slugs.push(matchedEvt.slug);
+      const pId = (matchedEvt.id || "").toLowerCase();
+      const pSlug = (matchedEvt.slug || "").toLowerCase();
+      const pName = (matchedEvt.name || "").toLowerCase().trim();
+      events.forEach((child) => {
+        const cParentId = (child.parentEventId || "").toLowerCase();
+        const cParentSlug = (child.parentEventSlug || "").toLowerCase();
+        const cParentName = (child.parentEventName || "").toLowerCase().trim();
+        if (
+          (cParentId && (cParentId === pId || cParentId === pSlug)) ||
+          (cParentSlug && (cParentSlug === pSlug || cParentSlug === pId)) ||
+          (cParentName && cParentName === pName)
+        ) {
+          if (child.id) ids.push(child.id);
+          if (child.slug) slugs.push(child.slug);
+        }
+      });
+    } else {
+      ids.push(scopedEventSlug);
+    }
+
+    const unsub = subscribeToEventRegistrationsFromFirestore({ ids, slugs }, handleScopedRegs);
+    return () => unsub();
+  }, [
+    isAuthReady,
+    isFirebaseAuthenticated,
+    user?.uid,
+    canReadRegsOrPayments,
+    enableFullRegs,
+    scopedEventSlug,
+    loadAllRegsConfirmed,
+    events,
+  ]);
+
   // Resolve current active tenure strictly
   const currentTenure = useMemo(() => {
     return (
@@ -403,6 +488,9 @@ export function MobileAdminProvider({ children }: { children: React.ReactNode })
         isInquiriesLoading,
         isOffline,
         lastUpdated,
+        hasFullRegsLoaded,
+        setScopedEventSlug,
+        requestAllRegistrations: () => setLoadAllRegsConfirmed(true),
       }}
     >
       {children}

@@ -33,7 +33,7 @@ import {
   syncListingsFromFirestore,
   getStoredListingResponses,
   syncListingResponsesFromFirestore,
-  subscribeToListingResponses,
+  subscribeToSingleListingResponses,
   saveStoredListingResponse,
   deleteStoredListingResponse,
   deleteListingPermanentlyFromFirestore,
@@ -122,11 +122,6 @@ export default function AdminListingsPage() {
       setIsCloudSyncing(false);
     });
 
-    // Single real-time listener on /hub_responses (initial snapshot + live updates)
-    const unsubResponses = subscribeToListingResponses((data) => {
-      if (data && Array.isArray(data)) setResponses(data);
-    });
-
     const unsubEvents = subscribeToEvents((data) => {
       if (data && Array.isArray(data)) setEventsList(data);
     });
@@ -175,7 +170,6 @@ export default function AdminListingsPage() {
     window.addEventListener("src_tenures_updated", handleTenureUpdate);
     return () => {
       unsubListings();
-      unsubResponses();
       unsubEvents();
       unsubTenures();
       window.removeEventListener("src_listing_responses_updated", handleResponsesUpdate);
@@ -186,6 +180,22 @@ export default function AdminListingsPage() {
       window.removeEventListener("src_tenures_updated", handleTenureUpdate);
     };
   }, [userSelectedTenure]);
+
+  // Scoped real-time /hub_responses listener (0 reads until an admin inspects a listing)
+  useEffect(() => {
+    if (!inspectingListing) {
+      setResponses([]);
+      return;
+    }
+    const unsub = subscribeToSingleListingResponses(
+      inspectingListing.id,
+      inspectingListing.slug,
+      (data) => {
+        if (Array.isArray(data)) setResponses(data);
+      }
+    );
+    return () => unsub();
+  }, [inspectingListing?.id, inspectingListing?.slug]);
 
   const showToast = (msg: string) => {
     setNotice(msg);
@@ -853,16 +863,6 @@ export default function AdminListingsPage() {
               </thead>
               <tbody className="divide-y divide-slate-100 font-medium text-slate-800">
                 {filteredListings.map((item) => {
-                  const pollBallots = responses.filter(
-                    (r) =>
-                      (Boolean(r.listingId && item.id) && r.listingId === item.id) ||
-                      (Boolean(r.listingSlug && item.slug) && r.listingSlug === item.slug)
-                  );
-                  const respCount = pollBallots.length;
-                  const voteCount = item.type === "poll"
-                    ? getPollStats(item, responses).totalVotes
-                    : respCount;
-
                   return (
                     <tr key={item.id} className="hover:bg-slate-50/80 transition-colors">
                       <td className="py-4 px-6">
@@ -885,15 +885,13 @@ export default function AdminListingsPage() {
                       </td>
 
                       <td className="py-4 px-6">
-                        {item.type === "poll" ? (
-                          <span className="font-bold text-[#17458F] font-mono">
-                            {voteCount} Votes
-                          </span>
-                        ) : (
-                          <span className="font-bold text-slate-700 font-mono">
-                            {respCount} Submissions
-                          </span>
-                        )}
+                        <button
+                          type="button"
+                          onClick={() => setInspectingListing(item)}
+                          className="px-2.5 py-1 rounded-lg bg-[#17458F]/10 hover:bg-[#17458F]/15 text-[#17458F] text-[11px] font-bold transition-colors cursor-pointer"
+                        >
+                          {item.type === "poll" ? "View Votes →" : "Inspect →"}
+                        </button>
                       </td>
 
                       <td className="py-4 px-6">

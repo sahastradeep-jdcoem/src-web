@@ -14,7 +14,7 @@ import {
   getStoredListings,
   subscribeToListings,
   getStoredListingResponses,
-  subscribeToListingResponses,
+  subscribeToSingleListingResponses,
   getPollStats,
 } from "@/lib/listingsStore";
 import { ListingItem, ListingPillar, ListingResponseRecord } from "@/types/listings";
@@ -50,15 +50,27 @@ export default function MobileEngagementPage() {
       if (Array.isArray(data)) setListings(data);
       setIsLoading(false);
     });
-    const unsubResponses = subscribeToListingResponses((data) => {
-      if (Array.isArray(data)) setResponses(data);
-    });
 
     return () => {
       unsubListings();
-      unsubResponses();
     };
   }, []);
+
+  // Scoped real-time /hub_responses listener (0 reads until a listing is tapped)
+  useEffect(() => {
+    if (!selectedListing) {
+      setResponses([]);
+      return;
+    }
+    const unsub = subscribeToSingleListingResponses(
+      selectedListing.id,
+      selectedListing.slug,
+      (data) => {
+        if (Array.isArray(data)) setResponses(data);
+      }
+    );
+    return () => unsub();
+  }, [selectedListing?.id, selectedListing?.slug]);
 
   const getListingResponses = (item: ListingItem) =>
     responses.filter(
@@ -215,7 +227,6 @@ export default function MobileEngagementPage() {
         ) : (
           <div className="space-y-2.5">
             {filteredListings.map((item) => {
-              const count = getCountForListing(item);
               const isActive =
                 item.status !== "closed" && item.isAcceptingResponses !== false;
               const isPoll = item.type === "poll";
@@ -254,8 +265,8 @@ export default function MobileEngagementPage() {
                   </div>
 
                   <div className="flex items-center justify-between gap-2 text-xs pt-1.5 border-t border-slate-100">
-                    <span className="font-bold text-[#17458F] tabular-nums">
-                      {count} {isPoll ? "Votes" : "Submissions"}
+                    <span className="font-bold text-[#17458F]">
+                      {isPoll ? "View Poll Results" : "Inspect Submissions"}
                     </span>
                     <span className="text-[11px] text-slate-400 flex items-center gap-1">
                       {item.publishedAt

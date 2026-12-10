@@ -982,6 +982,110 @@ export function subscribeToListingResponses(
   };
 }
 
+/**
+ * Subscribe to real-time responses in /hub_responses scoped strictly to ONE listing.
+ * Returns a no-op (0 Firestore reads) when no listingId or listingSlug is provided.
+ */
+export function subscribeToSingleListingResponses(
+  listingId: string | undefined,
+  listingSlug: string | undefined,
+  callback: (responses: ListingResponseRecord[]) => void
+): () => void {
+  const cleanId = String(listingId || "").trim();
+  const cleanSlug = String(listingSlug || "").trim();
+  if ((!cleanId && !cleanSlug) || !db || !process.env.NEXT_PUBLIC_FIREBASE_API_KEY) {
+    return () => {};
+  }
+
+  let isDisposed = false;
+  let unsubs: (() => void)[] = [];
+  let retryTimer: ReturnType<typeof setTimeout> | null = null;
+  let retryAttempt = 0;
+  const bucketDocs = new Map<string, Map<string, ListingResponseRecord>>();
+
+  const emitMerged = () => {
+    if (isDisposed) return;
+    const merged = new Map<string, ListingResponseRecord>();
+    bucketDocs.forEach((m) => {
+      m.forEach((val, key) => merged.set(key, val));
+    });
+    const sorted = Array.from(merged.values()).sort(
+      (a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime()
+    );
+    callback(sorted);
+  };
+
+  const attachAll = () => {
+    unsubs.forEach((u) => u());
+    unsubs = [];
+    if (isDisposed || !db) return;
+    if (auth && !auth.currentUser) return;
+
+    const colRef = collection(db, HUB_RESPONSES_COLLECTION);
+    const attachBucket = (key: string, q: ReturnType<typeof query>) => {
+      const unsub = onSnapshot(
+        q,
+        (snap) => {
+          retryAttempt = 0;
+          const map = new Map<string, ListingResponseRecord>();
+          snap.docs.forEach((d) => {
+            const raw = d.data() as ListingResponseRecord;
+            const resolved = resolveResponseWithUserProfile({ ...raw, id: raw?.id || d.id });
+            map.set(d.id, resolved);
+          });
+          bucketDocs.set(key, map);
+          emitMerged();
+        },
+        (err) => {
+          console.warn(`Scoped hub_responses listener notice (${key}):`, err);
+          if (!isDisposed && !retryTimer) {
+            const delay = Math.min(30000, 2000 * Math.pow(2, retryAttempt));
+            retryAttempt = Math.min(retryAttempt + 1, 5);
+            retryTimer = setTimeout(() => {
+              retryTimer = null;
+              attachAll();
+            }, delay);
+          }
+        }
+      );
+      unsubs.push(unsub);
+    };
+
+    if (cleanId) {
+      attachBucket("byId", query(colRef, where("listingId", "==", cleanId)));
+    }
+    if (cleanSlug) {
+      attachBucket("bySlug", query(colRef, where("listingSlug", "==", cleanSlug)));
+    }
+  };
+
+  attachAll();
+
+  const authUnsub = auth
+    ? onAuthStateChanged(auth, (fbUser) => {
+        if (fbUser && !isDisposed && unsubs.length === 0) attachAll();
+      })
+    : () => {};
+
+  const handleRecovery = () => {
+    if (!isDisposed) attachAll();
+  };
+
+  if (typeof window !== "undefined") {
+    window.addEventListener("online", handleRecovery);
+  }
+
+  return () => {
+    isDisposed = true;
+    if (retryTimer) clearTimeout(retryTimer);
+    authUnsub();
+    if (typeof window !== "undefined") {
+      window.removeEventListener("online", handleRecovery);
+    }
+    unsubs.forEach((u) => u());
+  };
+}
+
 export function deleteStoredListingResponse(responseId: string, _listingId: string): void {
   const current = getStoredListingResponses();
   const target = current.find((r) => r.id === responseId);
