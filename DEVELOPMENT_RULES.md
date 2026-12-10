@@ -240,3 +240,12 @@
    - Anonymous public catalog pages (`/`, `/events`, `/events/[slug]`, `/events/past`, `/clubs`, `/clubs/[slug]`, `/team`, `/archive`) must fetch from `/api/public/catalog` via `fetchPublicCatalog(scope)` (60s server/CDN cache + `localStorage` sync) instead of attaching live `onSnapshot` listeners.
    - Admin mutations to public catalog entities (`saveEventToFirestore`, `saveSiteContentToFirestore` for catalog `docId`s) must invalidate `/api/public/catalog` via `POST /api/public/catalog`.
    - SSR metadata helpers (`getHeroOgMetadata`, `getSEOLeadershipData`, `sitemap.ts`) must use a 5-minute server cache, and high-frequency session checks (`breakglass_owners`, `checkExistingStudentRegistration`) must use `sessionStorage` TTL memoization.
+
+8. **Zero-Read Admin Mounts & Event-Scoped Admin Listeners**:
+   - Desktop and mobile admin consoles (`/admin/registrations`, `/admin/payments`, `/admin/certificates`, `/admin/mobile/registrations`, `/admin/mobile/payments`) must never attach unbounded `subscribeToRegistrationsFromFirestore` or `subscribeToCertificates` on mount while no event is selected.
+   - Always scope to the selected event (+ child sub-events when `isParentFest === true`) via `subscribeToEventRegistrationsFromFirestore` and `subscribeToEventCertificates`.
+   - Do not include an `"All Events"` option on Registrations/Certificates or per-event count badges in event-picker dropdowns. On Payments, use `"All Pending Approvals"` via `subscribeToPendingRegistrationsFromFirestore` (`where("paymentStatus", "==", "PENDING")`).
+
+9. **Blurred Gate & Pagination for `/admin/users` and Inspect-Scoped `/hub_responses`**:
+   - `/admin/users` must never attach a full-collection `onSnapshot` on mount; gate behind an explicit **"Show Users"** action (**0 reads on mount**), paginate with `fetchUsersPageFromFirestore` (`limit(100)` + `startAfter`), and use `searchUsersInFirestore` for single-user lookups.
+   - Engagement Studio (`/admin/listings`, `/admin/mobile/engagement`) must never attach unbounded `subscribeToListingResponses` on mount just for card counts; use `subscribeToSingleListingResponses(listingId, listingSlug)` only when an admin inspects a specific listing.
