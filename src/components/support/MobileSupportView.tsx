@@ -299,35 +299,31 @@ export function MobileSupportView({
               </div>
             )}
 
-            {/* Tactile Topic Pills */}
-            <div className="space-y-2">
+            {/* Topic Dropdown */}
+            <div className="space-y-1.5">
               <label className="block text-xs font-bold uppercase tracking-wider text-slate-700">
                 Select Topic *
               </label>
               <div className="relative">
-                <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1 pr-6">
-                  {topicOptions.map((topic) => {
-                    const active = formState.subject === topic.value;
-                    return (
-                      <button
-                        key={topic.value}
-                        type="button"
-                        onClick={() => onSelectTopic(topic.value)}
-                        className={cn(
-                          "min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-bold whitespace-nowrap border transition-colors shrink-0 cursor-pointer",
-                          active
-                            ? "bg-[#17458F] text-white border-[#17458F]"
-                            : topic.isPriority
-                            ? "bg-amber-50 text-[#E78023] border-amber-200"
-                            : "bg-slate-50 text-slate-700 border-slate-200"
-                        )}
-                      >
-                        {topic.shortLabel}
-                      </button>
-                    );
-                  })}
-                </div>
-                <div className="pointer-events-none absolute top-0 right-0 bottom-1 w-8 bg-gradient-to-l from-white to-transparent" />
+                <select
+                  required
+                  value={formState.subject}
+                  onChange={(e) => onSelectTopic(e.target.value)}
+                  className={cn(
+                    "w-full min-h-[44px] appearance-none px-3.5 py-2.5 pr-10 rounded-xl bg-slate-50 border border-slate-200 text-base focus:outline-none focus:border-[#17458F]",
+                    formState.subject ? "text-slate-900 font-medium" : "text-slate-400"
+                  )}
+                >
+                  <option value="" disabled>
+                    Select a topic...
+                  </option>
+                  {topicOptions.map((topic) => (
+                    <option key={topic.value} value={topic.value} className="text-slate-900">
+                      {topic.value}
+                    </option>
+                  ))}
+                </select>
+                <ChevronDown className="w-4 h-4 text-slate-400 pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2" />
               </div>
             </div>
 

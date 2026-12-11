@@ -367,32 +367,31 @@ export function DesktopSupportView({
                     </div>
                   )}
 
-                  {/* Tactile Topic Selector Pills */}
-                  <div className="space-y-2.5">
+                  {/* Topic Dropdown */}
+                  <div className="space-y-1.5">
                     <label className="block text-xs font-bold uppercase tracking-wider text-slate-700">
                       Topic *
                     </label>
-                    <div className="flex flex-wrap gap-2">
-                      {topicOptions.map((topic) => {
-                        const active = formState.subject === topic.value;
-                        return (
-                          <button
-                            key={topic.value}
-                            type="button"
-                            onClick={() => onSelectTopic(topic.value)}
-                            className={cn(
-                              "px-3.5 py-2 rounded-xl text-xs font-bold border transition-colors cursor-pointer",
-                              active
-                                ? "bg-[#17458F] text-white border-[#17458F] shadow-xs"
-                                : topic.isPriority
-                                ? "bg-amber-50 text-[#E78023] border-amber-200 hover:bg-amber-100/70"
-                                : "bg-slate-50 text-slate-700 border-slate-200 hover:border-slate-300"
-                            )}
-                          >
+                    <div className="relative">
+                      <select
+                        required
+                        value={formState.subject}
+                        onChange={(e) => onSelectTopic(e.target.value)}
+                        className={cn(
+                          "w-full min-h-[44px] appearance-none px-4 py-3 pr-10 rounded-xl bg-slate-50 border border-slate-200 text-sm focus:outline-none focus:border-[#17458F]",
+                          formState.subject ? "text-slate-900 font-medium" : "text-slate-400"
+                        )}
+                      >
+                        <option value="" disabled>
+                          Select a topic...
+                        </option>
+                        {topicOptions.map((topic) => (
+                          <option key={topic.value} value={topic.value} className="text-slate-900">
                             {topic.value}
-                          </button>
-                        );
-                      })}
+                          </option>
+                        ))}
+                      </select>
+                      <ChevronDown className="w-4 h-4 text-slate-400 pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2" />
                     </div>
                   </div>
 
