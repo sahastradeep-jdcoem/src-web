@@ -137,7 +137,7 @@ export function MobileAdminProvider({ children }: { children: React.ReactNode })
     };
   }, []);
 
-  const needsFullRegsRoute = pathname.startsWith("/admin/mobile/events");
+  const needsFullRegsRoute = false;
   const needsFullInquiriesRoute =
     pathname.startsWith("/admin/mobile/tickets") ||
     pathname.startsWith("/admin/mobile/inquiries");

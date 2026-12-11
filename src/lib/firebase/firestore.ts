@@ -2908,11 +2908,11 @@ export async function submitContactFormToFirestore(submission: {
   }
 }
 
-export async function getContactSubmissionsFromFirestore(): Promise<ContactSubmissionRecord[]> {
+export async function getContactSubmissionsFromFirestore(maxLimit = 50): Promise<ContactSubmissionRecord[]> {
   if (!db || !process.env.NEXT_PUBLIC_FIREBASE_API_KEY) return [];
   trackFirestoreOp("read", "contact_submissions:list");
   const snap = await getDocs(
-    query(collection(db, CONTACT_SUBMISSIONS_COLLECTION), orderBy("createdAt", "desc"), limit(200))
+    query(collection(db, CONTACT_SUBMISSIONS_COLLECTION), orderBy("createdAt", "desc"), limit(maxLimit))
   );
   const items = snap.docs.map((d) => mapContactSubmissionDoc(d.id, d.data() as Record<string, any>));
   return sortContactSubmissionsDesc(items);
@@ -2920,7 +2920,8 @@ export async function getContactSubmissionsFromFirestore(): Promise<ContactSubmi
 
 export function subscribeToContactSubmissionsFromFirestore(
   callback: (items: ContactSubmissionRecord[]) => void,
-  onError?: (error: Error) => void
+  onError?: (error: Error) => void,
+  maxLimit = 50
 ): () => void {
   if (!db || !process.env.NEXT_PUBLIC_FIREBASE_API_KEY) {
     return () => {};
@@ -2928,7 +2929,7 @@ export function subscribeToContactSubmissionsFromFirestore(
   const colQuery = query(
     collection(db, CONTACT_SUBMISSIONS_COLLECTION),
     orderBy("createdAt", "desc"),
-    limit(200)
+    limit(maxLimit)
   );
   let isDisposed = false;
   let activeUnsub: (() => void) | null = null;

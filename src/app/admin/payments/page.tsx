@@ -797,22 +797,24 @@ export default function AdminPaymentsPage() {
             }
           );
 
-          unsubRecent = subscribeWithRecovery(
-            qRecent,
-            (snap) => {
-              recentDocs.clear();
-              snap.forEach((d) => {
-                const data = d.data();
-                if (data?.utr) {
-                  recentDocs.set(String(data.utr).trim(), normalizeSignal(data));
-                }
-              });
-              emitMergedMap();
-            },
-            {
-              onError: (err) => console.warn("Notice: recent verified_upi_payments subscription warning:", err),
-            }
-          );
+          if (selectedEventSlug) {
+            unsubRecent = subscribeWithRecovery(
+              qRecent,
+              (snap) => {
+                recentDocs.clear();
+                snap.forEach((d) => {
+                  const data = d.data();
+                  if (data?.utr) {
+                    recentDocs.set(String(data.utr).trim(), normalizeSignal(data));
+                  }
+                });
+                emitMergedMap();
+              },
+              {
+                onError: (err) => console.warn("Notice: recent verified_upi_payments subscription warning:", err),
+              }
+            );
+          }
         }
       } catch (e) {
         console.warn("Notice: verified_upi_payments init error:", e);
@@ -823,10 +825,11 @@ export default function AdminPaymentsPage() {
       if (unsubUnclaimed) unsubUnclaimed();
       if (unsubRecent) unsubRecent();
     };
-  }, []);
+  }, [selectedEventSlug]);
 
-  // Dual-Subscription for active checkout sessions (for zero-touch instant match across late webhooks)
+  // Dual-Subscription for active checkout sessions (0 reads on mount until an event or All Pending is selected)
   useEffect(() => {
+    if (!selectedEventSlug) return;
     let unsub: (() => void) | null = null;
     let cancelled = false;
     (async () => {
@@ -897,7 +900,7 @@ export default function AdminPaymentsPage() {
       cancelled = true;
       if (unsub) unsub();
     };
-  }, []);
+  }, [selectedEventSlug]);
 
   // Real-time subscription to student payment/pass inquiries for direct alignment with expired sessions
   useEffect(() => {

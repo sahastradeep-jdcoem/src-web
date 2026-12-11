@@ -29,7 +29,7 @@ import {
   isExternalUser, 
   RegisteredUserRecord 
 } from "@/lib/usersStore";
-import { subscribeToUsersFromFirestore, hasUsersLiveSnapshot } from "@/lib/firebase/firestore";
+// Removed eager users snapshot import — Roster Summary loads on demand
 import { useAuth } from "@/context/AuthContext";
 import { SyncingPill } from "@/components/ui/LoadingPrimitives";
 import { 
@@ -153,7 +153,8 @@ export default function AdminUsersSummaryPage() {
   const [users, setUsers] = useState<RegisteredUserRecord[]>([]);
   const [departments, setDepartments] = useState<string[]>(DEFAULT_DEPARTMENTS);
   const [isSyncing, setIsSyncing] = useState(false);
-  const [isCloudSyncing, setIsCloudSyncing] = useState(() => !hasUsersLiveSnapshot());
+  const [isCloudSyncing, setIsCloudSyncing] = useState(false);
+  const [isSummaryRevealed, setIsSummaryRevealed] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
 
   // Audience Filter: All active accounts vs JDCOEM students vs External delegates
@@ -216,22 +217,10 @@ export default function AdminUsersSummaryPage() {
     };
   }, []);
 
-  useEffect(() => {
-    if (!isAuthReady || !isFirebaseAuthenticated || !user?.uid) return;
-    if (!hasUsersLiveSnapshot()) setIsCloudSyncing(true);
-
-    const unsubscribeFirestore = subscribeToUsersFromFirestore((remoteUsers) => {
-      if (remoteUsers && remoteUsers.length > 0) {
-        const merged = mergeRemoteUsers(remoteUsers as RegisteredUserRecord[]);
-        setUsers(merged);
-      }
-      setIsCloudSyncing(false);
-    });
-
-    return () => {
-      unsubscribeFirestore();
-    };
-  }, [isAuthReady, isFirebaseAuthenticated, user?.uid]);
+  const handleRevealSummary = async () => {
+    setIsSummaryRevealed(true);
+    await handleManualSync();
+  };
 
   const handleManualSync = async () => {
     setIsSyncing(true);
@@ -565,6 +554,27 @@ export default function AdminUsersSummaryPage() {
         </div>
       )}
 
+      {!isSummaryRevealed ? (
+        <div className="p-8 rounded-3xl bg-white border border-slate-200 shadow-xs text-center space-y-4">
+          <div className="space-y-1 max-w-md mx-auto">
+            <h3 className="font-heading font-extrabold text-lg text-slate-900">
+              Roster Analytics Paused to Save Firestore Reads
+            </h3>
+            <p className="text-xs text-slate-500">
+              Generating full academic year and department charts reads the user directory. Click below when you want to load the summary.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={handleRevealSummary}
+            disabled={isSyncing}
+            className="px-5 py-2.5 rounded-xl bg-[#17458F] hover:bg-[#113570] text-white text-xs font-bold shadow-xs transition-all cursor-pointer disabled:opacity-60"
+          >
+            {isSyncing ? "Loading Summary..." : "Generate Roster Summary"}
+          </button>
+        </div>
+      ) : (
+        <>
       {/* KPI Overview Metric Cards */}
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3.5">
         <div className="p-4 rounded-2xl bg-white border border-slate-200 shadow-xs space-y-1">
@@ -1101,6 +1111,8 @@ export default function AdminUsersSummaryPage() {
           </p>
         </div>
       </div>
+        </>
+      )}
 
     </div>
   );

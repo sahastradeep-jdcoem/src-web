@@ -67,7 +67,8 @@ function getRegistrationWindowBadge(ev: EventItem): { label: string; cls: string
 }
 
 export default function MobileEventsPage() {
-  const { events, registrations, isSyncing, isEventsLoading } = useMobileAdmin();
+  const { events, isSyncing, isEventsLoading } = useMobileAdmin();
+  const [capacityMap, setCapacityMap] = useState<Record<string, number>>({});
 
   const [searchInput, setSearchInput] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
@@ -94,24 +95,23 @@ export default function MobileEventsPage() {
     return () => clearTimeout(t);
   }, [searchInput]);
 
-  const regCountsByEvent = useMemo(() => {
-    const map = new Map<string, number>();
-    registrations.forEach((r) => {
-      if (r.status === "CANCELLED" || r.paymentStatus === "FAILED") return;
-      if (r.eventId) map.set(r.eventId, (map.get(r.eventId) || 0) + 1);
-      if (r.eventSlug) {
-        const s = r.eventSlug.toLowerCase();
-        map.set(s, (map.get(s) || 0) + 1);
-      }
-    });
-    return map;
-  }, [registrations]);
+  useEffect(() => {
+    let active = true;
+    fetch("/api/events/capacity")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (active && data?.counts && typeof data.counts === "object") {
+          setCapacityMap(data.counts);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const getEventCount = (ev: EventItem) =>
-    Math.max(
-      regCountsByEvent.get(ev.id) || 0,
-      regCountsByEvent.get((ev.slug || "").toLowerCase()) || 0
-    );
+    capacityMap[ev.id] ?? capacityMap[(ev.slug || "").toLowerCase()] ?? 0;
 
   const filteredEvents = useMemo(() => {
     return events.filter(
