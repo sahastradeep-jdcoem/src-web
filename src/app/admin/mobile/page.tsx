@@ -1,21 +1,18 @@
 "use client";
 
-import React, { useMemo } from "react";
+import React from "react";
 import Link from "next/link";
 import {
   FileText,
   CreditCard,
   Inbox,
   ChevronRight,
-  Clock,
-  CheckCircle2,
   AlertCircle,
   Vote,
 } from "lucide-react";
 import { MobileAdminShell } from "@/components/admin/mobile/MobileAdminShell";
 import { useMobileAdmin } from "@/components/admin/mobile/MobileAdminContext";
-import { MobileLoadingSkeleton, MobileEmptyState } from "@/components/admin/mobile/MobilePrimitives";
-import { MetricValueLoader, SyncingPill } from "@/components/ui/LoadingPrimitives";
+import { MetricValueLoader } from "@/components/ui/LoadingPrimitives";
 import { useAuth } from "@/context/AuthContext";
 import { hasAdminCapability } from "@/types/rbac";
 
@@ -50,7 +47,6 @@ export default function MobileAdminDashboardPage() {
     totalInquiriesCount,
     pendingPaymentsCount,
     newInquiriesCount,
-    isSyncing,
     isCountsLoading,
     isInquiriesLoading,
     lastUpdated,
@@ -63,86 +59,6 @@ export default function MobileAdminDashboardPage() {
   const canPayments = isOwner || hasAdminCapability(adminAccess, "payments");
   const canInquiries = isOwner || hasAdminCapability(adminAccess, "inquiries_manage");
   const canEngagement = isOwner || hasAdminCapability(adminAccess, "engagement_manage");
-
-  const pendingPaymentsList = useMemo(
-    () =>
-      registrations
-        .filter((r) => r.paymentStatus === "PENDING" && r.status !== "CANCELLED")
-        .slice(0, 3),
-    [registrations]
-  );
-
-  const recentRegistrations = useMemo(() => {
-    return [...registrations]
-      .sort(
-        (a, b) =>
-          new Date(b.registeredAt || 0).getTime() -
-          new Date(a.registeredAt || 0).getTime()
-      )
-      .slice(0, 3);
-  }, [registrations]);
-
-  const newInquiriesList = useMemo(
-    () => inquiries.filter((i) => (i.status || "new") === "new").slice(0, 3),
-    [inquiries]
-  );
-
-  const recentActivity = useMemo(() => {
-    type ActivityItem = {
-      id: string;
-      title: string;
-      meta: string;
-      time: string;
-      ts: number;
-      tone: "blue" | "orange" | "emerald";
-      href: string;
-    };
-    const items: ActivityItem[] = [];
-
-    if (canRegistrations || canPayments) {
-      registrations.slice(0, 10).forEach((r) => {
-        const ts = new Date(r.verifiedAt || r.paidAt || r.registeredAt || 0).getTime() || 0;
-        if (r.paymentStatus === "PAID" && r.verifiedAt && canPayments) {
-          items.push({
-            id: `pay-${r.id}`,
-            title: `Payment verified for ${r.participantName}`,
-            meta: `${r.eventName} • ₹${r.amountPaid || 0}`,
-            time: formatRelativeTime(r.verifiedAt),
-            ts,
-            tone: "emerald",
-            href: "/admin/mobile/payments",
-          });
-        } else if (canRegistrations) {
-          items.push({
-            id: `reg-${r.id}`,
-            title: `${r.participantName} registered`,
-            meta: `${r.eventName} • ${r.paymentStatus || r.status}`,
-            time: formatRelativeTime(r.registeredAt),
-            ts,
-            tone: r.paymentStatus === "PENDING" ? "orange" : "blue",
-            href: "/admin/mobile/registrations",
-          });
-        }
-      });
-    }
-
-    if (canInquiries) {
-      inquiries.slice(0, 5).forEach((inq) => {
-        const ts = new Date(inq.submittedAt || 0).getTime() || 0;
-        items.push({
-          id: `inq-${inq.id}`,
-          title: `Ticket: ${inq.subject}`,
-          meta: `${inq.name} • ${(inq.status || "new").replace("_", " ")}`,
-          time: formatRelativeTime(inq.submittedAt),
-          ts,
-          tone: (inq.status || "new") === "new" ? "orange" : "blue",
-          href: "/admin/mobile/tickets",
-        });
-      });
-    }
-
-    return items.sort((a, b) => b.ts - a.ts).slice(0, 6);
-  }, [registrations, inquiries, canRegistrations, canPayments, canInquiries]);
 
   const summaryCards = [
     canRegistrations && {
@@ -264,185 +180,76 @@ export default function MobileAdminDashboardPage() {
           </Link>
         )}
 
-        {/* 2. Pending Actions */}
-        <section className="space-y-3">
-          <div className="flex items-center justify-between">
-            <h2 className="font-heading font-bold text-sm uppercase tracking-wider text-slate-700">
-              Pending Actions
-            </h2>
-            <span className="text-[11px] font-semibold text-slate-400">
-              Live Queue
-            </span>
-          </div>
-
-          {canPayments && pendingPaymentsList.length > 0 && (
-            <div className="rounded-2xl bg-white border border-slate-200/90 overflow-hidden">
-              <div className="px-4 py-2.5 bg-amber-50/70 border-b border-amber-200/60 flex items-center justify-between">
-                <span className="text-xs font-bold text-amber-900 flex items-center gap-1.5">
-                  <AlertCircle className="w-3.5 h-3.5 text-[#E78023]" />
-                  Payments Awaiting Approval ({pendingPaymentsCount})
-                </span>
-                <Link
-                  href="/admin/mobile/payments"
-                  className="text-xs font-bold text-[#17458F]"
-                >
-                  Review All
-                </Link>
-              </div>
-              <div className="divide-y divide-slate-100">
-                {pendingPaymentsList.map((p) => (
-                  <Link
-                    key={p.id}
-                    href={`/admin/mobile/payments?focus=${encodeURIComponent(p.id)}`}
-                    className="flex items-center justify-between gap-3 px-4 py-3 min-h-[52px] active:bg-slate-50"
-                  >
-                    <div className="min-w-0">
-                      <p className="text-sm font-semibold text-slate-900 truncate">
-                        {p.participantName}
-                      </p>
-                      <p className="text-xs text-slate-500 truncate">
-                        {p.eventName} • UTR: {p.paymentId || "Pending"}
-                      </p>
-                    </div>
-                    <span className="text-sm font-bold text-[#17458F] tabular-nums shrink-0">
-                      ₹{p.amountPaid || 0}
-                    </span>
-                  </Link>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {canInquiries && newInquiriesList.length > 0 && (
-            <div className="rounded-2xl bg-white border border-slate-200/90 overflow-hidden">
-              <div className="px-4 py-2.5 bg-slate-50 border-b border-slate-100 flex items-center justify-between">
-                <span className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
-                  <Inbox className="w-3.5 h-3.5 text-[#17458F]" />
-                  New Support Tickets ({newInquiriesCount})
-                </span>
-                <Link
-                  href="/admin/mobile/tickets"
-                  className="text-xs font-bold text-[#17458F]"
-                >
-                  Open Tickets
-                </Link>
-              </div>
-              <div className="divide-y divide-slate-100">
-                {newInquiriesList.map((inq) => (
-                  <Link
-                    key={inq.id}
-                    href={`/admin/mobile/tickets?focus=${encodeURIComponent(inq.id)}`}
-                    className="flex items-center justify-between gap-3 px-4 py-3 min-h-[52px] active:bg-slate-50"
-                  >
-                    <div className="min-w-0">
-                      <p className="text-sm font-semibold text-slate-900 truncate">
-                        {inq.subject}
-                      </p>
-                      <p className="text-xs text-slate-500 truncate">
-                        {inq.name} • {inq.email}
-                      </p>
-                    </div>
-                    <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
-                  </Link>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {canRegistrations && recentRegistrations.length > 0 && (
-            <div className="rounded-2xl bg-white border border-slate-200/90 overflow-hidden">
-              <div className="px-4 py-2.5 bg-slate-50 border-b border-slate-100 flex items-center justify-between">
-                <span className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
-                  <FileText className="w-3.5 h-3.5 text-[#17458F]" />
-                  Recent Registrations
-                </span>
-                <Link
-                  href="/admin/mobile/registrations"
-                  className="text-xs font-bold text-[#17458F]"
-                >
-                  View All
-                </Link>
-              </div>
-              <div className="divide-y divide-slate-100">
-                {recentRegistrations.map((reg) => (
-                  <Link
-                    key={reg.id}
-                    href={`/admin/mobile/registrations?focus=${encodeURIComponent(reg.id)}`}
-                    className="flex items-center justify-between gap-3 px-4 py-3 min-h-[52px] active:bg-slate-50"
-                  >
-                    <div className="min-w-0">
-                      <p className="text-sm font-semibold text-slate-900 truncate">
-                        {reg.participantName}
-                      </p>
-                      <p className="text-xs text-slate-500 truncate">
-                        {reg.eventName}
-                      </p>
-                    </div>
-                    <span className="text-[11px] font-semibold text-slate-500 shrink-0">
-                      {formatRelativeTime(reg.registeredAt)}
-                    </span>
-                  </Link>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {pendingPaymentsList.length === 0 &&
-            newInquiriesList.length === 0 &&
-            recentRegistrations.length === 0 &&
-            !isSyncing && (
-              <MobileEmptyState
-                title="No Pending Actions"
-                description="All payment approvals, inquiries, and recent registrations are up to date."
-                icon={CheckCircle2}
-              />
-            )}
-        </section>
-
-        {/* 3. Recent Activity */}
-        <section className="space-y-3">
+        {/* 2. Quick Operations (0 preview document reads; tap to open scoped console) */}
+        <section className="space-y-2.5">
           <h2 className="font-heading font-bold text-sm uppercase tracking-wider text-slate-700">
-            Recent Activity
+            Quick Actions
           </h2>
-          {recentActivity.length === 0 ? (
-            <MobileEmptyState
-              title="No Recent Activity"
-              description="Live administrative activity will appear here as registrations and payments arrive."
-              icon={Clock}
-            />
-          ) : (
-            <div className="rounded-2xl bg-white border border-slate-200/90 divide-y divide-slate-100 overflow-hidden">
-              {recentActivity.map((act) => (
-                <Link
-                  key={act.id}
-                  href={act.href}
-                  className="flex items-center justify-between gap-3 px-4 py-3 min-h-[52px] active:bg-slate-50"
-                >
-                  <div className="flex items-start gap-2.5 min-w-0">
-                    <span
-                      className={`mt-1.5 h-2 w-2 rounded-full shrink-0 ${
-                        act.tone === "emerald"
-                          ? "bg-emerald-500"
-                          : act.tone === "orange"
-                          ? "bg-[#E78023]"
-                          : "bg-[#17458F]"
-                      }`}
-                    />
-                    <div className="min-w-0">
-                      <p className="text-xs font-semibold text-slate-900 truncate">
-                        {act.title}
-                      </p>
-                      <p className="text-[11px] text-slate-500 truncate">
-                        {act.meta}
-                      </p>
-                    </div>
-                  </div>
-                  <span className="text-[11px] text-slate-400 font-medium shrink-0">
-                    {act.time}
-                  </span>
-                </Link>
-              ))}
-            </div>
+
+          {canPayments && (
+            <Link
+              href="/admin/mobile/payments"
+              className="flex items-center justify-between gap-3 rounded-2xl bg-white border border-slate-200/90 p-3.5 active:scale-[0.98] transition-transform"
+            >
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="h-9 w-9 rounded-xl bg-amber-50 text-[#E78023] flex items-center justify-center shrink-0">
+                  <AlertCircle className="w-4 h-4" />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-sm font-bold text-slate-900 truncate">
+                    Review Pending Payments ({pendingPaymentsCount})
+                  </p>
+                  <p className="text-xs text-slate-500 truncate">
+                    Approve UTRs or inspect event payment ledgers
+                  </p>
+                </div>
+              </div>
+              <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
+            </Link>
+          )}
+
+          {canRegistrations && (
+            <Link
+              href="/admin/mobile/registrations"
+              className="flex items-center justify-between gap-3 rounded-2xl bg-white border border-slate-200/90 p-3.5 active:scale-[0.98] transition-transform"
+            >
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="h-9 w-9 rounded-xl bg-blue-50 text-[#17458F] flex items-center justify-center shrink-0">
+                  <FileText className="w-4 h-4" />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-sm font-bold text-slate-900 truncate">
+                    Event Registrations &amp; Check-In
+                  </p>
+                  <p className="text-xs text-slate-500 truncate">
+                    Select an event to scan passes &amp; view delegates
+                  </p>
+                </div>
+              </div>
+              <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
+            </Link>
+          )}
+
+          {canInquiries && (
+            <Link
+              href="/admin/mobile/tickets"
+              className="flex items-center justify-between gap-3 rounded-2xl bg-white border border-slate-200/90 p-3.5 active:scale-[0.98] transition-transform"
+            >
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="h-9 w-9 rounded-xl bg-slate-100 text-slate-700 flex items-center justify-center shrink-0">
+                  <Inbox className="w-4 h-4" />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-sm font-bold text-slate-900 truncate">
+                    Support Tickets ({newInquiriesCount} new)
+                  </p>
+                  <p className="text-xs text-slate-500 truncate">
+                    Reply to student queries &amp; resolve passes
+                  </p>
+                </div>
+              </div>
+              <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
+            </Link>
           )}
         </section>
       </div>

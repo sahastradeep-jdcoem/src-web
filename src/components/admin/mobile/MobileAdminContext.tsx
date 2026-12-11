@@ -214,35 +214,15 @@ export function MobileAdminProvider({ children }: { children: React.ReactNode })
             .catch(() => getCountFromServer(regsCol).then((s) => s.data().count)),
           getCountFromServer(query(regsCol, where("paymentStatus", "==", "PENDING"))).then((s) => s.data().count),
           getCountFromServer(query(regsCol, where("status", "==", "PENDING"))).then((s) => s.data().count),
-          getDocs(query(regsCol, orderBy("registeredAt", "desc"), limit(12))),
-          getDocs(query(regsCol, where("paymentStatus", "==", "PENDING"), limit(5))),
         ]).then((results) => {
           if (!active) return;
-          const [totalRes, pendPayRes, pendRegRes, recentSnapRes, pendPaySnapRes] = results;
+          const [totalRes, pendPayRes, pendRegRes] = results;
           setHomeCounts((prev) => ({
             ...prev,
             totalRegs: totalRes.status === "fulfilled" ? Number(totalRes.value || 0) : prev.totalRegs,
             pendingPay: pendPayRes.status === "fulfilled" ? Number(pendPayRes.value || 0) : prev.pendingPay,
             pendingReg: pendRegRes.status === "fulfilled" ? Number(pendRegRes.value || 0) : prev.pendingReg,
           }));
-
-          const mergedMap = new Map<string, RegistrationRecord>();
-          const addDocs = (snap: any) => {
-            if (!snap?.docs) return;
-            snap.docs.forEach((d: any) => {
-              const raw = { id: d.id, ...d.data() };
-              if (!isHubRecord(raw) && !isTestPassRecord(raw)) {
-                mergedMap.set(d.id, {
-                  ...raw,
-                  registrationId: raw.registrationId || d.id,
-                } as unknown as RegistrationRecord);
-              }
-            });
-          };
-          if (recentSnapRes.status === "fulfilled") addDocs(recentSnapRes.value);
-          if (pendPaySnapRes.status === "fulfilled") addDocs(pendPaySnapRes.value);
-
-          setRegistrations(Array.from(mergedMap.values()));
           setIsSyncing(false);
           setLastUpdated(new Date());
         });
@@ -271,20 +251,14 @@ export function MobileAdminProvider({ children }: { children: React.ReactNode })
         Promise.allSettled([
           getCountFromServer(inqCol).then((s) => s.data().count),
           getCountFromServer(query(inqCol, where("status", "==", "new"))).then((s) => s.data().count),
-          getDocs(query(inqCol, where("status", "==", "new"), limit(5))),
         ]).then((results) => {
           if (!active) return;
-          const [totalRes, newRes, newSnapRes] = results;
+          const [totalRes, newRes] = results;
           setHomeCounts((prev) => ({
             ...prev,
             totalInquiries: totalRes.status === "fulfilled" ? Number(totalRes.value || 0) : prev.totalInquiries,
             newInquiries: newRes.status === "fulfilled" ? Number(newRes.value || 0) : prev.newInquiries,
           }));
-          if (newSnapRes.status === "fulfilled" && newSnapRes.value?.docs) {
-            setInquiries(
-              newSnapRes.value.docs.map((d) => ({ id: d.id, ...d.data() } as ContactSubmissionRecord))
-            );
-          }
           setLastUpdated(new Date());
           setIsInquiriesLoading(false);
         });
