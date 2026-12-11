@@ -13,7 +13,8 @@ import {
   ShieldCheck,
   Trophy,
   History,
-  Users
+  Users,
+  ChevronDown
 } from "lucide-react";
 import { 
   getPublicTenures, 
@@ -27,7 +28,7 @@ import { SyncingPill } from "@/components/ui/LoadingPrimitives";
 
 export default function ArchivePage() {
   const [tenures, setTenures] = useState<CouncilTenure[]>([]);
-  const [selectedTenureId, setSelectedTenureId] = useState<string>("ALL");
+  const [selectedTenureId, setSelectedTenureId] = useState<string>("");
   const [isCloudSyncing, setIsCloudSyncing] = useState(true);
 
   useEffect(() => {
@@ -68,12 +69,30 @@ export default function ArchivePage() {
     };
   }, []);
 
-  const activeTenure = tenures.find((t) => t.isCurrent) || tenures[0];
+  const publishedTenures = useMemo(() => {
+    const list = tenures.filter((t) => !t.isDraft);
+    return [...list].sort((a, b) => {
+      const aDate = Date.parse(a.endDate || a.startDate || a.createdAt || "") || 0;
+      const bDate = Date.parse(b.endDate || b.startDate || b.createdAt || "") || 0;
+      return bDate - aDate;
+    });
+  }, [tenures]);
+
+  // Default to the last (most recent past/archived) tenure, or fallback to latest tenure
+  useEffect(() => {
+    if (publishedTenures.length > 0) {
+      const stillValid = publishedTenures.some((t) => t.id === selectedTenureId);
+      if (!selectedTenureId || !stillValid) {
+        const lastPastTenure = publishedTenures.find((t) => !t.isCurrent) || publishedTenures[0];
+        setSelectedTenureId(lastPastTenure.id);
+      }
+    }
+  }, [publishedTenures, selectedTenureId]);
+
   const displayedTenures = useMemo(() => {
-    const publishedOnly = tenures.filter((t) => !t.isDraft);
-    if (selectedTenureId === "ALL") return publishedOnly;
-    return publishedOnly.filter((t) => t.id === selectedTenureId);
-  }, [tenures, selectedTenureId]);
+    if (!selectedTenureId) return publishedTenures;
+    return publishedTenures.filter((t) => t.id === selectedTenureId);
+  }, [publishedTenures, selectedTenureId]);
 
   return (
     <div className="min-h-screen bg-[#F8FAFC] text-[#0F172A] py-6 sm:py-12 px-4 sm:px-6 lg:px-8 space-y-10 sm:space-y-16 font-sans">
@@ -96,45 +115,42 @@ export default function ArchivePage() {
         </div>
 
         {/* Tenure Session Selector Bar */}
-        <div className="p-3 sm:p-6 rounded-3xl bg-white border border-slate-200 flex flex-col sm:flex-row sm:flex-wrap sm:items-center justify-between gap-3 sm:gap-4 shadow-sm">
-          <div className="flex items-center gap-2 overflow-x-auto no-scrollbar sm:flex-wrap pb-0.5 sm:pb-0">
-            <span className="text-xs font-bold uppercase tracking-wider text-slate-500 mr-1 sm:mr-2 flex items-center gap-1.5 font-sans shrink-0">
+        <div className="p-3 sm:p-4 rounded-2xl bg-white border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-sm">
+          <div className="flex flex-wrap items-center gap-2.5 w-full sm:w-auto">
+            <label
+              htmlFor="archive-tenure-select"
+              className="text-xs font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5 font-sans shrink-0 px-1"
+            >
               <History className="w-3.5 h-3.5 text-[#E78023]" />
               <span>Council Tenure:</span>
-            </span>
+            </label>
 
-            <button
-              onClick={() => setSelectedTenureId("ALL")}
-              className={cn(
-                "px-4 py-2 sm:py-1.5 min-h-[40px] sm:min-h-0 rounded-full text-xs font-bold uppercase tracking-wider transition-all cursor-pointer shrink-0 whitespace-nowrap",
-                selectedTenureId === "ALL"
-                  ? "bg-[#17458F] text-white shadow-xs"
-                  : "bg-slate-100 hover:bg-slate-200 text-slate-700"
-              )}
-            >
-              All Tenures ({tenures.length})
-            </button>
-
-            {tenures.map((t) => (
-              <button
-                key={t.id}
-                onClick={() => setSelectedTenureId(t.id)}
-                className={cn(
-                  "px-4 py-2 sm:py-1.5 min-h-[40px] sm:min-h-0 rounded-full text-xs font-bold uppercase tracking-wider transition-all cursor-pointer flex items-center gap-1.5 shrink-0 whitespace-nowrap",
-                  selectedTenureId === t.id
-                    ? "bg-[#E78023] text-white shadow-xs"
-                    : "bg-slate-100 hover:bg-slate-200 text-slate-700"
-                )}
+            <div className="relative flex-1 sm:flex-initial min-w-[240px]">
+              <select
+                id="archive-tenure-select"
+                value={selectedTenureId}
+                onChange={(e) => setSelectedTenureId(e.target.value)}
+                disabled={publishedTenures.length === 0}
+                className="w-full appearance-none pl-3.5 pr-9 py-2 rounded-xl bg-slate-50 hover:bg-slate-100/80 border border-slate-200 text-slate-800 text-sm sm:text-xs font-bold focus:outline-none focus:border-[#17458F] focus:ring-2 focus:ring-[#17458F]/10 transition-all cursor-pointer min-h-[40px]"
               >
-                <span>{t.tenureNumber ? `${t.tenureNumber} (${t.label})` : `Tenure ${t.label}`}</span>
-                {t.isCurrent && (
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+                {publishedTenures.length === 0 ? (
+                  <option value="">No Tenures Available</option>
+                ) : (
+                  publishedTenures.map((t) => {
+                    const label = t.tenureNumber ? `${t.tenureNumber} (${t.label})` : `Tenure ${t.label}`;
+                    return (
+                      <option key={t.id} value={t.id}>
+                        {label}{t.isCurrent ? " • Active" : " • Archived"}
+                      </option>
+                    );
+                  })
                 )}
-              </button>
-            ))}
+              </select>
+              <ChevronDown className="w-4 h-4 text-slate-500 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            </div>
           </div>
 
-          <span className="text-xs text-slate-500 font-medium font-sans">
+          <span className="text-xs text-slate-500 font-medium font-sans px-1">
             Serving students across all academic years
           </span>
         </div>
