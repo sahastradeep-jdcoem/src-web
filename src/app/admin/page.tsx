@@ -53,7 +53,7 @@ import { getStoredTenures, saveStoredTenures } from "@/lib/tenureStore";
 import { getStoredDepartments, saveStoredDepartments } from "@/lib/departmentsStore";
 import { getStoredGalleryPhotos, saveStoredGalleryPhotos } from "@/lib/galleryStore";
 import { getStoredHeroSettings, saveStoredHeroSettings } from "@/lib/heroStore";
-import { db, auth } from "@/lib/firebase/config";
+import { db } from "@/lib/firebase/config";
 import { collection, getCountFromServer, query, where } from "firebase/firestore";
 import { useAuth } from "@/context/AuthContext";
 import { MetricValueLoader, SyncingPill } from "@/components/ui/LoadingPrimitives";
@@ -66,8 +66,7 @@ import {
 import { toast } from "@/lib/toastStore";
 
 export default function AdminOverviewPage() {
-  const { user, isOwner, isAuthReady, isFirebaseAuthenticated } = useAuth();
-  const [isBackfillingDelta, setIsBackfillingDelta] = useState(false);
+  const { user, isAuthReady, isFirebaseAuthenticated } = useAuth();
   const [councilCount, setCouncilCount] = useState(0);
   const [clubsCount, setClubsCount] = useState(0);
   const [eventsCount, setEventsCount] = useState(0);
@@ -271,36 +270,6 @@ export default function AdminOverviewPage() {
     reader.readAsText(file);
   };
 
-  const handleRunDeltaBackfill = async () => {
-    if (isBackfillingDelta) return;
-    setIsBackfillingDelta(true);
-    try {
-      const idToken = auth?.currentUser ? await auth.currentUser.getIdToken() : "";
-      if (!idToken) {
-        toast.error("Sign in with Google first to run Delta Backfill.");
-        return;
-      }
-      const res = await fetch("/api/admin/delta-backfill", {
-        method: "POST",
-        headers: { Authorization: `Bearer ${idToken}` },
-      });
-      const data = await res.json();
-      if (!res.ok || !data?.success) {
-        toast.error(data?.error || "Delta backfill failed.");
-        return;
-      }
-      const totalStamped = Object.values(data.summary || {}).reduce(
-        (sum: number, item: any) => sum + Number(item?.stamped || 0),
-        0
-      );
-      toast.success(`Delta backfill complete! Stamped ${totalStamped} legacy docs.`);
-    } catch (err: any) {
-      toast.error(err?.message || "Delta backfill error.");
-    } finally {
-      setIsBackfillingDelta(false);
-    }
-  };
-
   const handleScanImages = async () => {
     setIsScanningImages(true);
     try {
@@ -407,17 +376,6 @@ export default function AdminOverviewPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
-          {isOwner && (
-            <button
-              type="button"
-              onClick={handleRunDeltaBackfill}
-              disabled={isBackfillingDelta}
-              className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-semibold uppercase tracking-wider transition-all flex items-center gap-1.5 shadow-xs cursor-pointer disabled:opacity-60"
-            >
-              <Database className="w-3.5 h-3.5" />
-              <span>{isBackfillingDelta ? "Backfilling..." : "Run Delta Backfill"}</span>
-            </button>
-          )}
           <Link
             href="/admin/users"
             className="px-4 py-2 rounded-xl bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 text-xs font-semibold uppercase tracking-wider transition-all flex items-center gap-1.5 shadow-xs"
