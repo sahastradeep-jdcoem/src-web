@@ -137,6 +137,10 @@ export function MobileAdminProvider({ children }: { children: React.ReactNode })
     };
   }, []);
 
+  const needsEventsRoute =
+    pathname.startsWith("/admin/mobile/events") ||
+    pathname.startsWith("/admin/mobile/registrations") ||
+    pathname.startsWith("/admin/mobile/payments");
   const needsFullRegsRoute = false;
   const needsFullInquiriesRoute =
     pathname.startsWith("/admin/mobile/tickets") ||
@@ -171,15 +175,19 @@ export function MobileAdminProvider({ children }: { children: React.ReactNode })
       })
     );
 
-    unsubs.push(
-      subscribeToEvents((evts) => {
-        if (Array.isArray(evts)) {
-          setEvents(evts);
-          setLastUpdated(new Date());
-        }
-        setIsEventsLoading(false);
-      })
-    );
+    if (needsEventsRoute) {
+      unsubs.push(
+        subscribeToEvents((evts) => {
+          if (Array.isArray(evts)) {
+            setEvents(evts);
+            setLastUpdated(new Date());
+          }
+          setIsEventsLoading(false);
+        })
+      );
+    } else {
+      setIsEventsLoading(false);
+    }
 
     if (canReadRegsOrPayments) {
       if (enableFullRegs) {
@@ -303,6 +311,7 @@ export function MobileAdminProvider({ children }: { children: React.ReactNode })
     canReadInquiries,
     enableFullRegs,
     enableFullInquiries,
+    needsEventsRoute,
   ]);
 
   // Dedicated event-scoped / pending-only registrations listener for Mobile Registrations & Payments

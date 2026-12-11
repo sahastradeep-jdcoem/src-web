@@ -5,7 +5,6 @@ import Link from "next/link";
 import {
   FileText,
   CreditCard,
-  Calendar,
   Inbox,
   ChevronRight,
   Clock,
@@ -46,7 +45,6 @@ export default function MobileAdminDashboardPage() {
   const { isOwner, adminAccess } = useAuth();
   const {
     registrations,
-    events,
     inquiries,
     totalRegistrationsCount,
     totalInquiriesCount,
@@ -54,7 +52,6 @@ export default function MobileAdminDashboardPage() {
     newInquiriesCount,
     isSyncing,
     isCountsLoading,
-    isEventsLoading,
     isInquiriesLoading,
     lastUpdated,
   } = useMobileAdmin();
@@ -64,22 +61,8 @@ export default function MobileAdminDashboardPage() {
     hasAdminCapability(adminAccess, "club_registrations") ||
     hasAdminCapability(adminAccess, "events_manage");
   const canPayments = isOwner || hasAdminCapability(adminAccess, "payments");
-  const canEvents = isOwner || hasAdminCapability(adminAccess, "events_manage");
   const canInquiries = isOwner || hasAdminCapability(adminAccess, "inquiries_manage");
   const canEngagement = isOwner || hasAdminCapability(adminAccess, "engagement_manage");
-
-  const activeEventsCount = useMemo(
-    () =>
-      events.filter(
-        (e) =>
-          e.isLive !== false &&
-          e.status !== "draft" &&
-          e.status !== "Completed" &&
-          e.status !== "Cancelled" &&
-          !e.isCancelled
-      ).length,
-    [events]
-  );
 
   const pendingPaymentsList = useMemo(
     () =>
@@ -185,16 +168,6 @@ export default function MobileAdminDashboardPage() {
           ? "text-[#E78023] bg-amber-50"
           : "text-emerald-700 bg-emerald-50",
     },
-    canEvents && {
-      label: "Active Events",
-      value: activeEventsCount,
-      isLoading: isEventsLoading,
-      hasCache: events.length > 0,
-      sub: `${events.length} total`,
-      icon: Calendar,
-      href: "/admin/mobile/events",
-      accent: "text-[#17458F] bg-blue-50",
-    },
     canInquiries && {
       label: "New Tickets",
       value: newInquiriesCount,
@@ -231,13 +204,16 @@ export default function MobileAdminDashboardPage() {
       <div className="space-y-6">
         {/* 1. Operational Summary Grid (renders immediately with per-card loading indicators) */}
         <section aria-label="Operational Summary" className="grid grid-cols-2 gap-3">
-            {summaryCards.map((card) => {
+            {summaryCards.map((card, idx) => {
               const Icon = card.icon;
+              const isTrailingOdd = summaryCards.length % 2 === 1 && idx === summaryCards.length - 1;
               return (
                 <Link
                   key={card.label}
                   href={card.href}
-                  className="rounded-2xl bg-white border border-slate-200/90 p-3.5 space-y-2.5 active:scale-[0.98] transition-transform"
+                  className={`rounded-2xl bg-white border border-slate-200/90 p-3.5 space-y-2.5 active:scale-[0.98] transition-transform ${
+                    isTrailingOdd ? "col-span-2" : ""
+                  }`}
                 >
                   <div className="flex items-center justify-between gap-2">
                     <div className={`h-8 w-8 rounded-xl flex items-center justify-center ${card.accent}`}>
