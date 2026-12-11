@@ -25,7 +25,7 @@ export function adminRouteCapabilities(pathname: string): AdminCapability[] {
   if (pathname.startsWith("/admin/events")) return ["events_manage"];
   if (pathname.startsWith("/admin/listings")) return ["engagement_manage"];
   if (pathname.startsWith("/admin/registrations")) return ["club_registrations", "events_manage"];
-  if (pathname.startsWith("/admin/certificates")) return ["certificates_manage", "club_registrations", "events_manage"];
+  if (pathname.startsWith("/admin/certificates")) return ["certificates_manage", "events_manage"];
   if (pathname.startsWith("/admin/tickets") || pathname.startsWith("/admin/inquiries")) return ["inquiries_manage"];
   return ["all"];
 }
