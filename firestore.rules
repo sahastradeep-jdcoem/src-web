@@ -360,18 +360,18 @@ service cloud.firestore {
     match /active_checkout_sessions/{orderId} {
       allow get: if true;
       allow list: if isAdmin() || hasCapability('payments');
-      allow create, update, delete: if isAdmin();
+      allow create, update, delete: if isAdmin() || hasCapability('payments');
     }
 
     match /verified_upi_payments/{utr} {
       allow get: if isAuthenticated() || isAdmin();
       allow list: if isAdmin() || hasCapability('payments');
-      allow create, update, delete: if isAdmin();
+      allow create, update, delete: if isAdmin() || hasCapability('payments');
     }
 
     match /upi_webhook_logs/{logId} {
       allow read: if isAdmin() || hasCapability('payments');
-      allow create, update, delete: if isAdmin();
+      allow create, update, delete: if isAdmin() || hasCapability('payments');
     }
 
     // =========================================================================
