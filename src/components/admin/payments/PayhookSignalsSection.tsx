@@ -27,6 +27,7 @@ import {
   onSnapshot, 
   query, 
   orderBy, 
+  where,
   limit,
   doc,
   deleteDoc,
@@ -152,6 +153,7 @@ export function PayhookSignalsSection({ onClose, userEmail, registrations = [] }
   const [isGmailModalOpen, setIsGmailModalOpen] = useState(false);
   const [groupDuplicates, setGroupDuplicates] = useState(true);
   const [signalSearch, setSignalSearch] = useState("");
+  const [daysWindow, setDaysWindow] = useState(1);
 
   // Fast lookup maps for resolving matched registration, event name, student name, and live PAID status
   const matchedRegLookupMaps = React.useMemo(() => {
@@ -386,7 +388,7 @@ export function PayhookSignalsSection({ onClose, userEmail, registrations = [] }
     ? `${window.location.origin}/api/upi/webhook?secret=SRC_UPI_2026_GATEWAY`
     : "https://www.srcjdcoem.in/api/upi/webhook?secret=SRC_UPI_2026_GATEWAY";
 
-  // 1. Subscribe to real-time upi_webhook_logs in Firestore with automatic auth & network recovery
+  // 1. Subscribe to real-time upi_webhook_logs scoped to recent daysWindow (defaults to 1 day to minimize reads)
   useEffect(() => {
     if (!db) {
       setLoading(false);
@@ -399,10 +401,12 @@ export function PayhookSignalsSection({ onClose, userEmail, registrations = [] }
       try {
         const { subscribeWithRecovery } = await import("@/lib/firebase/resilientSnapshot");
         if (cancelled) return;
+        const cutoffIso = new Date(Date.now() - daysWindow * 24 * 60 * 60 * 1000).toISOString();
         const q = query(
           collection(db, "upi_webhook_logs"),
+          where("receivedAt", ">=", cutoffIso),
           orderBy("receivedAt", "desc"),
-          limit(300)
+          limit(Math.min(500, daysWindow * 150))
         );
 
         unsubscribe = subscribeWithRecovery(
@@ -431,7 +435,7 @@ export function PayhookSignalsSection({ onClose, userEmail, registrations = [] }
       cancelled = true;
       if (unsubscribe) unsubscribe();
     };
-  }, []);
+  }, [daysWindow]);
 
   // Auto-prune signals for events completed > 7 days ago when admin opens PayHook Signals
   useEffect(() => {
@@ -973,6 +977,21 @@ export function PayhookSignalsSection({ onClose, userEmail, registrations = [] }
             </table>
           </div>
         )}
+
+        <div className="px-4 py-3 bg-slate-50/80 border-t border-slate-200 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs">
+          <span className="text-slate-500 font-medium">
+            Showing signals from the last <span className="font-bold text-slate-800">{daysWindow === 1 ? "24 hours (1 day)" : `${daysWindow} days`}</span>
+          </span>
+          {daysWindow < 30 && (
+            <button
+              type="button"
+              onClick={() => setDaysWindow((d) => (d === 1 ? 3 : d === 3 ? 7 : d === 7 ? 14 : 30))}
+              className="px-3.5 py-1.5 rounded-xl bg-white hover:bg-slate-100 border border-slate-200 text-[#17458F] font-bold transition-colors cursor-pointer"
+            >
+              Load More ({daysWindow === 1 ? "+2 Days" : daysWindow === 3 ? "Last 7 Days" : daysWindow === 7 ? "Last 14 Days" : "Last 30 Days"})
+            </button>
+          )}
+        </div>
       </div>
 
       {/* ── Modal to Inspect Specific Log Entry ── */}
