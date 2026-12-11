@@ -188,7 +188,7 @@ service cloud.firestore {
         (hasCapability('payments') && (docId == 'payment_config' || docId == 'gmail_oauth_config' || docId == 'gmail_oauth_connection' || docId == 'gmail_sender_connection')) ||
         (hasCapability('gallery_manage') && (docId == 'gallery_photos' || docId == 'gallery_categories')) ||
         (hasCapability('club_manage') && (docId == 'clubs' || docId == 'listings' || docId == 'certificates_registry')) ||
-        ((hasCapability('certificates_manage') || isTreasurer()) && (docId == 'certificates_registry' || docId.matches('^cert_logo_.*')));
+        ((hasCapability('certificates_manage') || hasCapability('events_manage')) && (docId == 'certificates_registry' || docId.matches('^cert_logo_.*')));
     }
 
     // System Settings & OAuth Configuration
@@ -420,20 +420,20 @@ service cloud.firestore {
       allow get: if true;
 
       allow list: if isAdmin() ||
-        isTreasurer() ||
         hasCapability('certificates_manage') ||
+        hasCapability('events_manage') ||
         (isAuthenticated() && request.query.limit <= 100);
 
-      allow create, update: if isAdmin() || isTreasurer() || (
-        hasCapability('certificates_manage') &&
+      allow create, update: if isAdmin() || (
+        (hasCapability('certificates_manage') || hasCapability('events_manage')) &&
         (
           hasClubAccess(request.resource.data.get('organizerClubSlug', null)) ||
           hasEventAccess(request.resource.data.get('eventId', null))
         )
       );
 
-      allow delete: if isAdmin() || isTreasurer() || (
-        hasCapability('certificates_manage') &&
+      allow delete: if isAdmin() || (
+        (hasCapability('certificates_manage') || hasCapability('events_manage')) &&
         (
           hasClubAccess(resource.data.get('organizerClubSlug', null)) ||
           hasEventAccess(resource.data.get('eventId', null))

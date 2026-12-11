@@ -79,6 +79,7 @@ export const ADMIN_ROLE_CAPABILITIES: Record<AdminAccessRole, AdminCapability[]>
   EVENT_COORDINATOR: [
     "events_manage",
     "club_registrations",
+    "certificates_manage",
     "payments",
     "inquiries_manage",
   ],
