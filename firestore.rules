@@ -243,7 +243,7 @@ service cloud.firestore {
           resource.data.userId == request.auth.uid
         ));
 
-      allow create: if isAdmin() || (
+      allow create: if isAdmin() || hasCapability('payments') || (
         hasCapability('club_registrations') &&
         (
           hasClubAccess(request.resource.data.get('organizerClubSlug', null)) ||
@@ -316,7 +316,7 @@ service cloud.firestore {
           resource.data.userId == request.auth.uid
         ));
 
-      allow create: if isAdmin() || (
+      allow create: if isAdmin() || hasCapability('payments') || (
         hasCapability('club_registrations') &&
         (
           hasClubAccess(request.resource.data.get('organizerClubSlug', null)) ||

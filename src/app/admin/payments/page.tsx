@@ -2276,9 +2276,9 @@ export default function AdminPaymentsPage() {
       }
 
       setApproveTargetRecord(null);
-    } catch (err) {
+    } catch (err: any) {
       console.error("Failed to approve payment:", err);
-      alert("Error approving payment. Please check your connection.");
+      alert(err?.message ? `Error approving payment: ${err.message}` : "Error approving payment. Please check your connection.");
     } finally {
       setIsApproving(false);
     }
