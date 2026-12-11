@@ -60,6 +60,10 @@ service cloud.firestore {
       return isAdmin();
     }
 
+    function isTreasurer() {
+      return hasActiveAccessControl() && getAccessControl().role == 'TREASURER';
+    }
+
     function hasCapability(cap) {
       return isAuthenticated() &&
         exists(/databases/$(database)/documents/access_control/$(request.auth.uid)) &&
@@ -178,13 +182,13 @@ service cloud.firestore {
     // 3. Public Site Content (Block public reads of legacy admin_access doc)
     // =========================================================================
     match /site_content/{docId} {
-      allow read: if docId != 'admin_access' && (docId != 'gmail_sender_connection' || isAdmin());
+      allow read: if docId != 'admin_access' && (docId != 'gmail_sender_connection' || isAdmin() || isTreasurer() || hasCapability('payments'));
       allow write: if isAdmin() ||
         (hasCapability('src_operations') && (docId == 'src_dispatches' || docId == 'src_dispatch_responses')) ||
-        (hasCapability('payments') && (docId == 'payment_config' || docId == 'gmail_oauth_config' || docId == 'gmail_oauth_connection')) ||
+        (hasCapability('payments') && (docId == 'payment_config' || docId == 'gmail_oauth_config' || docId == 'gmail_oauth_connection' || docId == 'gmail_sender_connection')) ||
         (hasCapability('gallery_manage') && (docId == 'gallery_photos' || docId == 'gallery_categories')) ||
         (hasCapability('club_manage') && (docId == 'clubs' || docId == 'listings' || docId == 'certificates_registry')) ||
-        (hasCapability('certificates_manage') && docId.matches('^cert_logo_.*'));
+        ((hasCapability('certificates_manage') || isTreasurer()) && (docId == 'certificates_registry' || docId.matches('^cert_logo_.*')));
     }
 
     // System Settings & OAuth Configuration
@@ -294,7 +298,7 @@ service cloud.firestore {
         (!('status' in request.resource.data) || !('status' in resource.data) || request.resource.data.status == resource.data.status)
       ) || isVerifiedPaidRegistration(regId);
 
-      allow delete: if isAdmin();
+      allow delete: if isAdmin() || isTreasurer();
     }
 
     match /student_registrations/{regId} {
@@ -351,7 +355,7 @@ service cloud.firestore {
         (!('status' in request.resource.data) || !('status' in resource.data) || request.resource.data.status == resource.data.status)
       ) || isVerifiedPaidRegistration(regId);
 
-      allow delete: if isAdmin();
+      allow delete: if isAdmin() || isTreasurer();
     }
 
     // =========================================================================
@@ -372,6 +376,11 @@ service cloud.firestore {
     match /upi_webhook_logs/{logId} {
       allow read: if isAdmin() || hasCapability('payments');
       allow create, update, delete: if isAdmin() || hasCapability('payments');
+    }
+
+    match /payment_audit_trail/{auditId} {
+      allow read, create: if isAdmin() || hasCapability('payments');
+      allow update, delete: if isAdmin();
     }
 
     // =========================================================================
@@ -411,10 +420,11 @@ service cloud.firestore {
       allow get: if true;
 
       allow list: if isAdmin() ||
+        isTreasurer() ||
         hasCapability('certificates_manage') ||
         (isAuthenticated() && request.query.limit <= 100);
 
-      allow create, update: if isAdmin() || (
+      allow create, update: if isAdmin() || isTreasurer() || (
         hasCapability('certificates_manage') &&
         (
           hasClubAccess(request.resource.data.get('organizerClubSlug', null)) ||
@@ -422,7 +432,7 @@ service cloud.firestore {
         )
       );
 
-      allow delete: if isAdmin() || (
+      allow delete: if isAdmin() || isTreasurer() || (
         hasCapability('certificates_manage') &&
         (
           hasClubAccess(resource.data.get('organizerClubSlug', null)) ||

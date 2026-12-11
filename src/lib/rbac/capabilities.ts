@@ -63,7 +63,7 @@ export const ADMIN_ROLE_CAPABILITIES: Record<AdminAccessRole, AdminCapability[]>
     "certificates_manage",
     "inquiries_manage",
   ],
-  TREASURER: ["payments", "club_registrations", "inquiries_manage"],
+  TREASURER: ["payments", "club_registrations", "inquiries_manage", "certificates_manage"],
   PROTOCOL_OFFICER: ["src_operations"],
   CHIEF_EDITOR: ["gallery_manage"],
   PUBLIC_RELATIONS_OFFICER: ["users_manage", "inquiries_manage"],
