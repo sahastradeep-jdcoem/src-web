@@ -6,6 +6,7 @@ import {
   History,
   ChevronLeft,
   ChevronRight,
+  ChevronDown,
   Archive,
   ArrowLeft,
   ArrowRight,
@@ -32,7 +33,7 @@ import { EventItem } from "@/types";
 
 export default function PastTenureEventsPage() {
   const [tenuresList, setTenuresList] = useState<CouncilTenure[]>([]);
-  const [selectedTenureId, setSelectedTenureId] = useState<string>("all");
+  const [selectedTenureId, setSelectedTenureId] = useState<string>("");
   const [page, setPage] = useState<number>(1);
   const [itemsPerPage, setItemsPerPage] = useState<number>(6);
   const [isLoading, setIsLoading] = useState(true);
@@ -164,24 +165,39 @@ export default function PastTenureEventsPage() {
     return list;
   }, [tenuresList]);
 
-  // Past tenures that have at least 1 event
+  // Past tenures that have at least 1 event, ordered from most recent (last tenure) to oldest
   const archivedTenuresWithEvents = useMemo(() => {
-    return tenuresList.filter((t) => {
+    const list = tenuresList.filter((t) => {
       if (t.isDraft || t.isCurrent) return false;
       const count = allPastEvents.filter(
         (e) => e.tenureLabel === t.label || (e as any).tenureId === t.id
       ).length;
       return count > 0;
     });
+    return [...list].sort((a, b) => {
+      const aDate = Date.parse(a.endDate || a.startDate || a.createdAt || "") || 0;
+      const bDate = Date.parse(b.endDate || b.startDate || b.createdAt || "") || 0;
+      return bDate - aDate;
+    });
   }, [tenuresList, allPastEvents]);
+
+  // Default to the last (most recent) past tenure
+  useEffect(() => {
+    if (archivedTenuresWithEvents.length > 0) {
+      const stillValid = archivedTenuresWithEvents.some((t) => t.id === selectedTenureId);
+      if (!selectedTenureId || !stillValid) {
+        setSelectedTenureId(archivedTenuresWithEvents[0].id);
+      }
+    }
+  }, [archivedTenuresWithEvents, selectedTenureId]);
 
   // Filtered by selected tenure
   const filteredEvents = useMemo(() => {
-    if (selectedTenureId === "all") return allPastEvents;
+    if (!selectedTenureId) return allPastEvents;
+    const selectedTenure = tenuresList.find((t) => t.id === selectedTenureId);
     return allPastEvents.filter(
       (e) =>
-        e.tenureLabel ===
-          (tenuresList.find((t) => t.id === selectedTenureId)?.label ?? "") ||
+        (selectedTenure && e.tenureLabel === selectedTenure.label) ||
         (e as any).tenureId === selectedTenureId
     );
   }, [allPastEvents, selectedTenureId, tenuresList]);
@@ -269,46 +285,43 @@ export default function PastTenureEventsPage() {
 
         {/* ---- Tenure Filter Bar ---- */}
         <div className="flex flex-wrap items-center justify-between gap-3 bg-white p-3 sm:p-4 rounded-2xl border border-slate-200 shadow-xs">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-xs font-bold text-slate-400 uppercase tracking-wider px-2">
-              Filter by Session:
-            </span>
-
-            {/* All Sessions */}
-            <button
-              onClick={() => setSelectedTenureId("all")}
-              className={cn(
-                "px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all min-h-[36px]",
-                selectedTenureId === "all"
-                  ? "bg-[#17458F] text-white shadow-xs"
-                  : "bg-slate-100 text-slate-700 hover:bg-slate-200"
-              )}
+          <div className="flex flex-wrap items-center gap-2.5 w-full sm:w-auto">
+            <label
+              htmlFor="past-tenure-select"
+              className="text-xs font-bold text-slate-400 uppercase tracking-wider px-1 sm:px-2 shrink-0"
             >
-              All Past Sessions ({allPastEvents.length})
-            </button>
+              Session:
+            </label>
 
-            {/* Per-tenure filter buttons */}
-            {archivedTenuresWithEvents.map((tenure) => {
-              const count = allPastEvents.filter(
-                (e) => e.tenureLabel === tenure.label || (e as any).tenureId === tenure.id
-              ).length;
-              const isSelected = selectedTenureId === tenure.id;
-              return (
-                <button
-                  key={tenure.id}
-                  onClick={() => setSelectedTenureId(tenure.id)}
-                  className={cn(
-                    "px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 min-h-[36px]",
-                    isSelected
-                      ? "bg-[#17458F] text-white shadow-xs"
-                      : "bg-slate-100 text-slate-700 hover:bg-slate-200"
-                  )}
-                >
-                  <span>{tenure.tenureNumber || tenure.label}</span>
-                  <span className="opacity-70 text-[11px]">({count})</span>
-                </button>
-              );
-            })}
+            <div className="relative flex-1 sm:flex-initial min-w-[220px]">
+              <select
+                id="past-tenure-select"
+                value={selectedTenureId}
+                onChange={(e) => setSelectedTenureId(e.target.value)}
+                disabled={archivedTenuresWithEvents.length === 0}
+                className="w-full appearance-none pl-3.5 pr-9 py-2 rounded-xl bg-slate-50 hover:bg-slate-100/80 border border-slate-200 text-slate-800 text-sm sm:text-xs font-bold focus:outline-none focus:border-[#17458F] focus:ring-2 focus:ring-[#17458F]/10 transition-all cursor-pointer min-h-[40px]"
+              >
+                {archivedTenuresWithEvents.length === 0 ? (
+                  <option value="">No Past Sessions</option>
+                ) : (
+                  archivedTenuresWithEvents.map((tenure) => {
+                    const count = allPastEvents.filter(
+                      (e) => e.tenureLabel === tenure.label || (e as any).tenureId === tenure.id
+                    ).length;
+                    const labelText =
+                      tenure.tenureNumber && tenure.label && !tenure.label.includes(tenure.tenureNumber)
+                        ? `${tenure.tenureNumber} (${tenure.label})`
+                        : (tenure.tenureNumber || tenure.label);
+                    return (
+                      <option key={tenure.id} value={tenure.id}>
+                        {labelText} ({count} {count === 1 ? "Event" : "Events"})
+                      </option>
+                    );
+                  })
+                )}
+              </select>
+              <ChevronDown className="w-4 h-4 text-slate-500 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            </div>
           </div>
 
           {/* Items per page */}
