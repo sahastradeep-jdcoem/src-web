@@ -1,7 +1,7 @@
 import { safeStorageSet } from "@/lib/safeStorage";
 import { markSessionSynced } from "@/lib/dataSyncEngine";
 
-export type PublicCatalogScope = "home" | "events" | "clubs" | "team" | "gallery" | "founding" | "all";
+export type PublicCatalogScope = "home" | "events" | "past_events" | "clubs" | "team" | "gallery" | "founding" | "all";
 
 export interface PublicCatalogPayload {
   hero?: any;
@@ -20,7 +20,7 @@ const clientInFlight = new Map<string, Promise<PublicCatalogPayload>>();
 const clientMemoryCache = new Map<string, { data: PublicCatalogPayload; expiresAt: number }>();
 const CLIENT_TTL_MS = 300_000;
 
-function persistCatalogToLocalStorage(data: PublicCatalogPayload) {
+function persistCatalogToLocalStorage(data: PublicCatalogPayload, options?: { skipEventsPersist?: boolean }) {
   if (typeof window === "undefined" || !data) return;
 
   if (data.hero && typeof data.hero === "object") {
@@ -31,7 +31,7 @@ function persistCatalogToLocalStorage(data: PublicCatalogPayload) {
     } catch {}
   }
 
-  if (Array.isArray(data.events) && data.events.length > 0) {
+  if (!options?.skipEventsPersist && Array.isArray(data.events) && data.events.length > 0) {
     try {
       safeStorageSet("src_events", data.events);
       markSessionSynced("events");
@@ -108,39 +108,48 @@ function persistCatalogToLocalStorage(data: PublicCatalogPayload) {
  * Fetches public catalog data from the server-cached `/api/public/catalog` endpoint.
  * Deduplicates concurrent calls from sibling components on the same page (e.g. Hero + Events + Clubs on `/`).
  */
-export async function fetchPublicCatalog(scope: PublicCatalogScope = "all"): Promise<PublicCatalogPayload> {
+export async function fetchPublicCatalog(
+  scope: PublicCatalogScope = "all",
+  options?: { tenureId?: string }
+): Promise<PublicCatalogPayload> {
+  const tenureId = options?.tenureId?.trim() || "";
+  const cacheKey = `${scope}:${tenureId}`;
   const now = Date.now();
-  const cached = clientMemoryCache.get(scope);
+  const cached = clientMemoryCache.get(cacheKey);
   if (cached && cached.expiresAt > now) {
     return cached.data;
   }
 
-  // If "home" or "all" is already in-flight or cached, reuse it for narrower scopes
-  const allCached = clientMemoryCache.get("all");
-  if (allCached && allCached.expiresAt > now) {
-    return allCached.data;
+  // If "home" or "all" is already in-flight or cached, reuse it for narrower scopes (except past_events)
+  if (scope !== "past_events") {
+    const allCached = clientMemoryCache.get("all:");
+    if (allCached && allCached.expiresAt > now) {
+      return allCached.data;
+    }
   }
 
-  if (clientInFlight.has(scope)) {
-    return clientInFlight.get(scope)!;
+  if (clientInFlight.has(cacheKey)) {
+    return clientInFlight.get(cacheKey)!;
   }
 
   const promise = (async () => {
     try {
-      const res = await fetch(`/api/public/catalog?scope=${encodeURIComponent(scope)}`);
+      const qs = new URLSearchParams({ scope });
+      if (tenureId) qs.set("tenureId", tenureId);
+      const res = await fetch(`/api/public/catalog?${qs.toString()}`);
       if (!res.ok) return {};
       const json = (await res.json()) as PublicCatalogPayload;
-      clientMemoryCache.set(scope, { data: json, expiresAt: Date.now() + CLIENT_TTL_MS });
-      persistCatalogToLocalStorage(json);
+      clientMemoryCache.set(cacheKey, { data: json, expiresAt: Date.now() + CLIENT_TTL_MS });
+      persistCatalogToLocalStorage(json, { skipEventsPersist: scope === "past_events" });
       return json;
     } catch {
       return {};
     } finally {
-      clientInFlight.delete(scope);
+      clientInFlight.delete(cacheKey);
     }
   })();
 
-  clientInFlight.set(scope, promise);
+  clientInFlight.set(cacheKey, promise);
   return promise;
 }
 

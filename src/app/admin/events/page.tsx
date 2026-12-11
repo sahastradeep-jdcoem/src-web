@@ -47,6 +47,7 @@ import {
   saveStoredEvents, 
   syncEventsFromFirestore,
   subscribeToEvents,
+  subscribeToTenureEvents,
   sortEventsByDate,
   isRegistrationDeadlinePassed,
   isEventRegistrationFull,
@@ -231,12 +232,6 @@ export default function AdminEventsPage() {
       if (latest) setSelectedTenureId(latest.id);
     }
 
-    const unsubscribeEvents = subscribeToEvents((remoteEvents) => {
-      if (Array.isArray(remoteEvents)) {
-        setEventsList(remoteEvents);
-      }
-    });
-
     const unsubscribeTenures = subscribeToTenures((cloudTenures) => {
       if (cloudTenures && Array.isArray(cloudTenures) && cloudTenures.length > 0) {
         setTenuresList(cloudTenures);
@@ -272,7 +267,6 @@ export default function AdminEventsPage() {
     window.addEventListener("storage", handleUpdate);
 
     return () => {
-      unsubscribeEvents();
       unsubscribeTenures();
       window.removeEventListener("src_events_updated", handleUpdate);
       window.removeEventListener("src_tenure_changed", handleUpdate);
@@ -281,6 +275,19 @@ export default function AdminEventsPage() {
       window.removeEventListener("storage", handleUpdate);
     };
   }, [userSelectedTenure]);
+
+  // Tenure-scoped real-time events subscription (reads ONLY selectedTenureId events, not past tenures)
+  useEffect(() => {
+    if (!selectedTenureId) return;
+    const unsubscribeEvents = subscribeToTenureEvents(selectedTenureId, (remoteEvents) => {
+      if (Array.isArray(remoteEvents)) {
+        setEventsList(remoteEvents);
+      }
+    });
+    return () => {
+      unsubscribeEvents();
+    };
+  }, [selectedTenureId]);
 
   // Events available in selected tenure
   const tenureFilteredEvents = useMemo(() => {

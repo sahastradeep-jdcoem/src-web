@@ -3554,6 +3554,92 @@ export function subscribeToEventsFromFirestore(
   };
 }
 
+/**
+ * Subscribe to real-time updates of events scoped to a single tenureId (`where("tenureId", "==", tenureId)`).
+ * Falls back to full `subscribeToEventsFromFirestore` only if `tenureId === "all"`.
+ */
+export function subscribeToTenureEventsFromFirestore(
+  tenureId: string,
+  callback: (events: EventItem[]) => void
+): () => void {
+  const cleanTenureId = String(tenureId || "").trim();
+  if (!cleanTenureId || !db || !process.env.NEXT_PUBLIC_FIREBASE_API_KEY) {
+    return () => {};
+  }
+  if (cleanTenureId === "all") {
+    return subscribeToEventsFromFirestore(callback);
+  }
+
+  let isDisposed = false;
+  let unsub: (() => void) | null = null;
+  let retryTimer: NodeJS.Timeout | null = null;
+  let retryAttempt = 0;
+
+  const attach = () => {
+    if (unsub) {
+      unsub();
+      unsub = null;
+    }
+    if (isDisposed || !db) return;
+    if (auth && !auth.currentUser) return;
+
+    const q = query(collection(db, EVENTS_COLLECTION), where("tenureId", "==", cleanTenureId));
+    unsub = onSnapshot(
+      q,
+      (snapshot) => {
+        retryAttempt = 0;
+        const list: EventItem[] = [];
+        snapshot.docs.forEach((d) => {
+          const data = d.data();
+          const name = typeof data?.name === "string" ? data.name.trim() : "";
+          if (!name) return;
+          list.push({ id: d.id, ...data, name } as EventItem);
+        });
+        trackFirestoreOp("read", "tenure_events_snapshot", snapshot.size);
+        callback(list);
+      },
+      (error) => {
+        console.warn(`Tenure events listener notice (${cleanTenureId}):`, error);
+        unsub = null;
+        if (!isDisposed && !retryTimer) {
+          const delay = Math.min(30000, 2000 * Math.pow(2, retryAttempt));
+          retryAttempt = Math.min(retryAttempt + 1, 5);
+          retryTimer = setTimeout(() => {
+            retryTimer = null;
+            attach();
+          }, delay);
+        }
+      }
+    );
+  };
+
+  attach();
+
+  const authUnsub = auth
+    ? onAuthStateChanged(auth, (fbUser) => {
+        if (fbUser && !isDisposed && !unsub) attach();
+      })
+    : () => {};
+
+  const handleRecovery = () => {
+    if (!isDisposed) attach();
+  };
+
+  if (typeof window !== "undefined") {
+    window.addEventListener("online", handleRecovery);
+  }
+
+  return () => {
+    isDisposed = true;
+    if (retryTimer) clearTimeout(retryTimer);
+    authUnsub();
+    if (typeof window !== "undefined") {
+      window.removeEventListener("online", handleRecovery);
+    }
+    if (unsub) unsub();
+  };
+}
+
 // -----------------------------------------------------------------------------
 // GLOBAL AUTH & NETWORK RECOVERY FOR MULTIPLEXED LISTENERS
 // -----------------------------------------------------------------------------

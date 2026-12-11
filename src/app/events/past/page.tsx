@@ -34,6 +34,7 @@ import { EventItem } from "@/types";
 export default function PastTenureEventsPage() {
   const [tenuresList, setTenuresList] = useState<CouncilTenure[]>([]);
   const [selectedTenureId, setSelectedTenureId] = useState<string>("");
+  const [fetchedTenureEvents, setFetchedTenureEvents] = useState<EventItem[]>([]);
   const [page, setPage] = useState<number>(1);
   const [itemsPerPage, setItemsPerPage] = useState<number>(6);
   const [isLoading, setIsLoading] = useState(true);
@@ -48,9 +49,14 @@ export default function PastTenureEventsPage() {
     let active = true;
     refreshTenures();
 
-    fetchPublicCatalog("events")
-      .then(() => {
-        if (active) refreshTenures();
+    fetchPublicCatalog("past_events")
+      .then((res) => {
+        if (active) {
+          if (Array.isArray(res?.tenures) && res.tenures.length > 0) {
+            setTenuresList(res.tenures);
+          }
+          refreshTenures();
+        }
       })
       .catch(() => {})
       .finally(() => {
@@ -67,10 +73,29 @@ export default function PastTenureEventsPage() {
     };
   }, []);
 
-  // Aggregate ALL past tenure events from archived tenures
+  // Fetch ONLY the selected past tenure's events when a tenure is selected in the filter
+  useEffect(() => {
+    if (!selectedTenureId) {
+      setFetchedTenureEvents([]);
+      return;
+    }
+    let active = true;
+    fetchPublicCatalog("past_events", { tenureId: selectedTenureId })
+      .then((res) => {
+        if (active && Array.isArray(res?.events)) {
+          setFetchedTenureEvents(res.events as EventItem[]);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [selectedTenureId]);
+
+  // Aggregate past tenure events from archived tenures + fetched events for the selected tenure
   const allPastEvents = useMemo(() => {
     const map = new Map<string, EventItem & { tenureLabel?: string; tenureNumber?: string; tenureId?: string }>();
-    const storedEvents = getStoredEvents();
+    const storedEvents = fetchedTenureEvents.length > 0 ? fetchedTenureEvents : getStoredEvents();
 
     const archivedTenures = tenuresList.filter((t) => !t.isDraft && !t.isCurrent);
     archivedTenures.forEach((t) => {
@@ -163,7 +188,7 @@ export default function PastTenureEventsPage() {
     });
 
     return list;
-  }, [tenuresList]);
+  }, [tenuresList, fetchedTenureEvents]);
 
   // Past tenures that have at least 1 event, ordered from most recent (last tenure) to oldest
   const archivedTenuresWithEvents = useMemo(() => {

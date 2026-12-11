@@ -3,9 +3,9 @@ export const dynamic = "force-dynamic";
 
 import { NextRequest, NextResponse } from "next/server";
 import { unstable_cache, revalidateTag } from "next/cache";
-import { db, collection, doc, getDoc, getDocs } from "@/lib/firebase/serverDb";
+import { db, collection, doc, getDoc, getDocs, query, where } from "@/lib/firebase/serverDb";
 
-type CatalogScope = "home" | "events" | "clubs" | "team" | "gallery" | "founding" | "all";
+type CatalogScope = "home" | "events" | "past_events" | "clubs" | "team" | "gallery" | "founding" | "all";
 
 interface CacheEntry {
   data: Record<string, any>;
@@ -33,11 +33,14 @@ async function readSiteContentDoc<T>(docId: string): Promise<T | null> {
   return null;
 }
 
-async function fetchPublicEvents(): Promise<any[]> {
+async function fetchPublicEvents(tenureId?: string): Promise<any[]> {
   if (!db) return [];
   try {
+    const eventsQuery = tenureId
+      ? query(collection(db, "events"), where("tenureId", "==", tenureId))
+      : collection(db, "events");
     const [eventsSnapRes, tombRes] = await Promise.allSettled([
-      getDocs(collection(db, "events")),
+      getDocs(eventsQuery),
       getDoc(doc(db, "site_content", "deleted_events_tombstones")),
     ]);
 
@@ -109,14 +112,15 @@ async function fetchPublicClubs(includeLeaders = true): Promise<any[]> {
   });
 }
 
-async function buildScopePayload(scope: CatalogScope): Promise<Record<string, any>> {
+async function buildScopePayload(scope: CatalogScope, tenureId?: string): Promise<Record<string, any>> {
   const out: Record<string, any> = {};
 
   if (scope === "home") {
-    const [hero, events, tenures, clubs] = await Promise.all([
+    const tenures = await fetchPublicTenures();
+    const currentTenure = tenures.find((t) => t.isCurrent) || tenures.find((t) => t.status === "active") || tenures[0];
+    const [hero, events, clubs] = await Promise.all([
       readSiteContentDoc("hero_settings"),
-      fetchPublicEvents(),
-      fetchPublicTenures(),
+      fetchPublicEvents(currentTenure?.id),
       fetchPublicClubs(false),
     ]);
     if (hero) out.hero = hero;
@@ -127,12 +131,22 @@ async function buildScopePayload(scope: CatalogScope): Promise<Record<string, an
   }
 
   if (scope === "events") {
-    const [events, tenures] = await Promise.all([
-      fetchPublicEvents(),
-      fetchPublicTenures(),
-    ]);
+    const tenures = await fetchPublicTenures();
+    const currentTenure = tenures.find((t) => t.isCurrent) || tenures.find((t) => t.status === "active") || tenures[0];
+    const events = await fetchPublicEvents(currentTenure?.id);
     out.events = events;
     out.tenures = tenures;
+    return out;
+  }
+
+  if (scope === "past_events") {
+    const tenures = await fetchPublicTenures();
+    out.tenures = tenures;
+    if (tenureId) {
+      out.events = await fetchPublicEvents(tenureId);
+    } else {
+      out.events = [];
+    }
     return out;
   }
 
@@ -201,17 +215,19 @@ async function buildScopePayload(scope: CatalogScope): Promise<Record<string, an
 }
 
 const getCachedScopePayload = unstable_cache(
-  async (scope: CatalogScope) => buildScopePayload(scope),
-  ["public-catalog-v1"],
+  async (scope: CatalogScope, tenureId?: string) => buildScopePayload(scope, tenureId),
+  ["public-catalog-v2"],
   { revalidate: 300, tags: ["public-catalog"] }
 );
 
 export async function GET(req: NextRequest) {
   try {
     const scopeParam = (req.nextUrl.searchParams.get("scope") || "all").toLowerCase();
+    const tenureIdParam = (req.nextUrl.searchParams.get("tenureId") || "").trim() || undefined;
     const scope: CatalogScope =
       scopeParam === "home" ||
       scopeParam === "events" ||
+      scopeParam === "past_events" ||
       scopeParam === "clubs" ||
       scopeParam === "team" ||
       scopeParam === "gallery" ||
@@ -219,7 +235,8 @@ export async function GET(req: NextRequest) {
         ? scopeParam
         : "all";
 
-    const cached = serverCatalogCache.get(scope);
+    const cacheKey = `${scope}:${tenureIdParam || ""}`;
+    const cached = serverCatalogCache.get(cacheKey);
     if (cached && cached.expiresAt > Date.now()) {
       return NextResponse.json(cached.data, {
         headers: {
@@ -228,8 +245,8 @@ export async function GET(req: NextRequest) {
       });
     }
 
-    const data = await getCachedScopePayload(scope);
-    serverCatalogCache.set(scope, {
+    const data = await getCachedScopePayload(scope, tenureIdParam);
+    serverCatalogCache.set(cacheKey, {
       data,
       expiresAt: Date.now() + CATALOG_TTL_MS,
     });

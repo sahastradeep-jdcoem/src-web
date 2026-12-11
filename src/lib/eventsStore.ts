@@ -7,6 +7,7 @@ import {
   deleteEventPermanentlyFromFirestore,
   getAllEventsFromFirestore,
   subscribeToEventsFromFirestore,
+  subscribeToTenureEventsFromFirestore,
   getEventDocId,
   cleanUndefined
 } from "./firebase/firestore";
@@ -1476,6 +1477,22 @@ export function subscribeToEvents(callback: (events: EventItem[]) => void): () =
         safeWriteEventsToLocalStorage(sanitized);
         window.dispatchEvent(new CustomEvent("src_events_updated", { detail: sanitized }));
       }
+      callback(sanitized);
+    }
+  });
+}
+
+export function subscribeToTenureEvents(
+  tenureId: string,
+  callback: (events: EventItem[]) => void
+): () => void {
+  if (!tenureId || tenureId === "all") {
+    return subscribeToEvents(callback);
+  }
+  return subscribeToTenureEventsFromFirestore(tenureId, (remote) => {
+    if (remote !== null && Array.isArray(remote)) {
+      if (hasPendingWritesFor("events")) return;
+      const sanitized = sanitizeEventsList(remote);
       callback(sanitized);
     }
   });
