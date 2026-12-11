@@ -43,7 +43,7 @@ import {
 } from "@/lib/listingsStore";
 import { saveSiteContentToFirestore } from "@/lib/firebase/firestore";
 import { db } from "@/lib/firebase/config";
-import { doc, deleteDoc } from "firebase/firestore";
+import { doc, setDoc, serverTimestamp, Timestamp } from "firebase/firestore";
 import { ListingItem, ListingType, ListingPillar, ListingStatus, ListingResponseRecord, TargetAudience } from "@/types/listings";
 import { CreateListingModal } from "@/components/admin/listings/CreateListingModal";
 import { ListingResponsesView } from "@/components/admin/listings/ListingResponsesView";
@@ -501,7 +501,15 @@ export default function AdminListingsPage() {
           (r.listingType === "poll" || r.id?.startsWith("hub_poll_"))
       );
       pollBallotsToDelete.forEach((b) => {
-        deleteDoc(doc(firestoreDb, "hub_responses", b.id)).catch(() => {});
+        setDoc(
+          doc(firestoreDb, "hub_responses", b.id),
+          {
+            isDeleted: true,
+            deltaServerAt: serverTimestamp(),
+            purgeAt: Timestamp.fromMillis(Date.now() + 14 * 24 * 60 * 60 * 1000),
+          },
+          { merge: true }
+        ).catch(() => {});
       });
     }
 

@@ -69,7 +69,7 @@ import { getStoredTenures, syncTenuresFromFirestore, subscribeToTenures, getCurr
 import { getActiveTenure } from "@/lib/tenureEngine";
 import { ScannableQRCode } from "@/components/ui/ScannableQRCode";
 import { db, auth } from "@/lib/firebase/config";
-import { doc, updateDoc, setDoc } from "firebase/firestore";
+import { doc, updateDoc, setDoc, serverTimestamp } from "firebase/firestore";
 import { 
   checkInStudentPass, 
   getAllRegistrationsFromFirestore, 
@@ -352,6 +352,7 @@ export default function AdminRegistrationsPage() {
         updateDoc(doc(db, "registrations", r.id), {
           department: canonicalDept,
           updatedAt: new Date().toISOString(),
+          deltaServerAt: serverTimestamp(),
         }).catch(() => {});
       }
 
@@ -599,7 +600,7 @@ export default function AdminRegistrationsPage() {
           },
         })
       );
-      await setDoc(doc(db, "registrations", regId), cleanPayload, { merge: true });
+      await setDoc(doc(db, "registrations", regId), { ...cleanPayload, deltaServerAt: serverTimestamp() }, { merge: true });
       await setDoc(doc(db, "active_checkout_sessions", session.orderId), { registrationId: regId }, { merge: true });
       setCheckInNotice(`Recovered paid pass for ${cleanPayload.participantName || "Student"} (${regId}).`);
       setTimeout(() => setCheckInNotice(null), 5000);
@@ -644,11 +645,12 @@ export default function AdminRegistrationsPage() {
           (async () => {
             try {
               const { db } = await import("@/lib/firebase/config");
-              const { doc, updateDoc } = await import("firebase/firestore");
+              const { doc, updateDoc, serverTimestamp: fsServerTimestamp } = await import("firebase/firestore");
               if (db && r.id) {
                 await updateDoc(doc(db, "registrations", r.id), {
                   amountPaid: sessionAmt,
                   "paymentDetails.amount": sessionAmt,
+                  deltaServerAt: fsServerTimestamp(),
                 });
               }
             } catch {}

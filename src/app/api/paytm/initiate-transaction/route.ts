@@ -5,6 +5,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { mockEvents } from "@/data/events";
 import { getEventFromFirestore, getSiteContentFromFirestore } from "@/lib/firebase/firestore";
 import { PublicPaymentConfig } from "@/lib/paymentConfigStore";
+import { serverTimestamp } from "@/lib/firebase/serverDb";
 
 const MAX_CONCURRENT_CHECKOUTS = 3;
 const CHECKOUT_SESSION_TTL_MS = 4 * 60 * 1000; // 4 minutes per slot
@@ -269,6 +270,7 @@ export async function POST(req: NextRequest) {
                     await updateDoc(doc(db, "events", evDocId), {
                       status: "Registration Closed",
                       updatedAt: new Date().toISOString(),
+                      deltaServerAt: serverTimestamp(),
                     });
                   }
                 } catch {}

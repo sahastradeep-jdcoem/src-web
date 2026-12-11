@@ -13,6 +13,7 @@ import {
   where,
   limit,
   updateDoc,
+  serverTimestamp,
 } from "@/lib/firebase/serverDb";
 
 const capacityCache = new Map<string, { payload: any; expiresAt: number }>();
@@ -179,6 +180,7 @@ export async function GET(req: NextRequest) {
         await updateDoc(doc(db, "events", eventDocSnap.id), {
           status: "Registration Closed",
           updatedAt: new Date().toISOString(),
+          deltaServerAt: serverTimestamp(),
         });
       } catch (err) {
         console.warn("[capacity] Could not auto-close event status:", err);

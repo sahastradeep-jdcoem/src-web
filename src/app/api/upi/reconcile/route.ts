@@ -12,6 +12,7 @@ import {
   updateDoc,
   where,
   writeBatch,
+  serverTimestamp,
 } from "@/lib/firebase/serverDb";
 import {
   findAutoApprovableMatch,
@@ -350,6 +351,7 @@ export async function POST(req: NextRequest) {
             amountPaid: payAmt,
             verifiedBy: verifiedByStr,
             verifiedAt: nowIso,
+            deltaServerAt: serverTimestamp(),
             payerName: best.payerName || null,
             "paymentDetails.paymentStatus": "PAID",
             "paymentDetails.utr": best.utr,

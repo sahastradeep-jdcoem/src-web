@@ -3,7 +3,7 @@ export const dynamic = "force-dynamic";
 
 import { NextRequest, NextResponse } from "next/server";
 import { verifyCallerAuth, checkRateLimit } from "@/lib/firebase/authServer";
-import { db, collection, doc, getDoc, getDocs, limit, query, setDoc, updateDoc, where } from "@/lib/firebase/serverDb";
+import { db, collection, doc, getDoc, getDocs, limit, query, setDoc, updateDoc, where, serverTimestamp } from "@/lib/firebase/serverDb";
 import { classifyTicketSubject, generateTicketCode, getDisplayTicketCode, TicketMessage } from "@/types/support";
 
 export interface StudentTicketDTO {
@@ -98,7 +98,9 @@ export async function GET(req: NextRequest) {
     for (const res of results) {
       if (res.status !== "fulfilled" || !res.value?.docs) continue;
       for (const d of res.value.docs) {
-        ticketMap.set(d.id, mapDocToStudentDTO(d.id, d.data() as Record<string, any>));
+        const raw = d.data() as Record<string, any>;
+        if (raw.isDeleted === true || raw.status === "deleted") continue;
+        ticketMap.set(d.id, mapDocToStudentDTO(d.id, raw));
       }
     }
 
@@ -190,6 +192,7 @@ export async function POST(req: NextRequest) {
       lastMessageAt: now,
       submittedAt: now,
       createdAt: new Date(),
+      deltaServerAt: serverTimestamp(),
       status: "new",
     };
 
@@ -289,6 +292,7 @@ export async function PATCH(req: NextRequest) {
         unreadByStudent: false,
         lastMessageAt: now,
         updatedAt: now,
+        deltaServerAt: serverTimestamp(),
       });
 
       const updatedSnap = await getDoc(docRef);
@@ -314,6 +318,7 @@ export async function PATCH(req: NextRequest) {
         unreadByStudent: false,
         lastMessageAt: now,
         updatedAt: now,
+        deltaServerAt: serverTimestamp(),
       });
 
       const updatedSnap = await getDoc(docRef);

@@ -11,6 +11,7 @@ import {
   where,
   writeBatch,
   db,
+  serverTimestamp,
 } from "@/lib/firebase/serverDb";
 import { verifyCallerAuth } from "@/lib/firebase/authServer";
 import { isValidFirestoreId, logPaymentAuditEvent } from "@/lib/payments";
@@ -155,6 +156,7 @@ export async function POST(req: NextRequest) {
         revertedByAdminAt: nowIso,
         revertedFromUtr: targetUtr || null,
         revertedReason: `Signal ${targetUtr || rawLogId} unlinked by ${caller.email || "Admin"}`,
+        deltaServerAt: serverTimestamp(),
         "paymentDetails.paymentStatus": "PENDING",
         "paymentDetails.boundSignal": null,
       });

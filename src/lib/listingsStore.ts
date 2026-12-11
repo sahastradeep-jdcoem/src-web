@@ -22,8 +22,10 @@ import {
   where,
   limit,
   documentId,
-  writeBatch 
+  writeBatch,
+  Timestamp
 } from "firebase/firestore";
+import { getDeltaBucket, mergeDeltaDocs, DELTA_OVERLAP_MS } from "./deltaCache";
 import { getStoredUsers, RegisteredUserRecord } from "./usersStore";
 import { resolveTenureForEvent } from "./eventsStore";
 import { CouncilTenure } from "./tenureStore";
@@ -703,6 +705,7 @@ export async function saveStoredListingResponse(record: ListingResponseRecord): 
       ...finalRecord,
       userEmail: finalRecord.userEmail ? finalRecord.userEmail.trim().toLowerCase() : undefined,
       updatedAt: finalRecord.updatedAt || new Date().toISOString(),
+      deltaServerAt: serverTimestamp(),
     });
 
     try {
@@ -997,17 +1000,32 @@ export function subscribeToSingleListingResponses(
     return () => {};
   }
 
+  const keysHash = `${cleanId}::${cleanSlug}`;
+  const deltaBucketKey = `hub:${keysHash}`;
+  let cachedDocsMap: Record<string, ListingResponseRecord> = {};
+  let lastSyncedMillis: number | null = null;
+  let deltaFallback = false;
   let isDisposed = false;
   let unsubs: (() => void)[] = [];
   let retryTimer: ReturnType<typeof setTimeout> | null = null;
   let retryAttempt = 0;
   const bucketDocs = new Map<string, Map<string, ListingResponseRecord>>();
 
-  const emitMerged = () => {
+  const emitMerged = (overrideDocs?: ListingResponseRecord[]) => {
     if (isDisposed) return;
+    if (overrideDocs) {
+      const sorted = overrideDocs
+        .filter((d) => d && !(d as any).isDeleted)
+        .map((d) => resolveResponseWithUserProfile(d))
+        .sort((a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime());
+      callback(sorted);
+      return;
+    }
     const merged = new Map<string, ListingResponseRecord>();
     bucketDocs.forEach((m) => {
-      m.forEach((val, key) => merged.set(key, val));
+      m.forEach((val, key) => {
+        if (!(val as any).isDeleted) merged.set(key, val);
+      });
     });
     const sorted = Array.from(merged.values()).sort(
       (a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime()
@@ -1022,21 +1040,51 @@ export function subscribeToSingleListingResponses(
     if (auth && !auth.currentUser) return;
 
     const colRef = collection(db, HUB_RESPONSES_COLLECTION);
+    const useDelta = !deltaFallback && lastSyncedMillis !== null;
+    const cursorTs = useDelta
+      ? Timestamp.fromMillis(Math.max(0, lastSyncedMillis! - DELTA_OVERLAP_MS))
+      : null;
+
     const attachBucket = (key: string, q: ReturnType<typeof query>) => {
       const unsub = onSnapshot(
         q,
-        (snap) => {
+        async (snap) => {
           retryAttempt = 0;
+          const rawItems: ListingResponseRecord[] = [];
           const map = new Map<string, ListingResponseRecord>();
           snap.docs.forEach((d) => {
             const raw = d.data() as ListingResponseRecord;
             const resolved = resolveResponseWithUserProfile({ ...raw, id: raw?.id || d.id });
-            map.set(d.id, resolved);
+            rawItems.push(resolved);
+            if (!(resolved as any).isDeleted) {
+              map.set(d.id, resolved);
+            }
           });
-          bucketDocs.set(key, map);
-          emitMerged();
+
+          if (!deltaFallback) {
+            const isFullSeed = !useDelta && !(cleanId && cleanSlug && cleanSlug !== cleanId);
+            const res = await mergeDeltaDocs(deltaBucketKey, rawItems, {
+              isConfirmedServer: !snap.metadata.hasPendingWrites,
+              isFullSeed,
+              keysHash,
+              currentDocsMap: cachedDocsMap,
+              currentLastSyncedMillis: lastSyncedMillis,
+            });
+            cachedDocsMap = res.docsMap;
+            lastSyncedMillis = res.lastSyncedMillis;
+            emitMerged(res.docs);
+          } else {
+            bucketDocs.set(key, map);
+            emitMerged();
+          }
         },
-        (err) => {
+        (err: any) => {
+          if (useDelta && (err?.code === "failed-precondition" || String(err?.message || "").includes("index"))) {
+            console.warn("Delta index missing for hub_responses, falling back to full scoped query.");
+            deltaFallback = true;
+            attachAll();
+            return;
+          }
           console.warn(`Scoped hub_responses listener notice (${key}):`, err);
           if (!isDisposed && !retryTimer) {
             const delay = Math.min(30000, 2000 * Math.pow(2, retryAttempt));
@@ -1052,14 +1100,30 @@ export function subscribeToSingleListingResponses(
     };
 
     if (cleanId) {
-      attachBucket("byId", query(colRef, where("listingId", "==", cleanId)));
+      const qId = cursorTs
+        ? query(colRef, where("listingId", "==", cleanId), where("deltaServerAt", ">", cursorTs))
+        : query(colRef, where("listingId", "==", cleanId));
+      attachBucket("byId", qId);
     }
-    if (cleanSlug) {
-      attachBucket("bySlug", query(colRef, where("listingSlug", "==", cleanSlug)));
+    if (cleanSlug && cleanSlug !== cleanId) {
+      const qSlug = cursorTs
+        ? query(colRef, where("listingSlug", "==", cleanSlug), where("deltaServerAt", ">", cursorTs))
+        : query(colRef, where("listingSlug", "==", cleanSlug));
+      attachBucket("bySlug", qSlug);
     }
   };
 
-  attachAll();
+  void (async () => {
+    const bucket = await getDeltaBucket<ListingResponseRecord>(deltaBucketKey, keysHash);
+    if (isDisposed) return;
+    cachedDocsMap = bucket.docsMap;
+    lastSyncedMillis = bucket.lastSyncedMillis;
+    const initialDocs = Object.values(cachedDocsMap).filter((d: any) => d && d.isDeleted !== true);
+    if (initialDocs.length > 0) {
+      emitMerged(initialDocs);
+    }
+    attachAll();
+  })();
 
   const authUnsub = auth
     ? onAuthStateChanged(auth, (fbUser) => {
@@ -1107,9 +1171,14 @@ export function deleteStoredListingResponse(responseId: string, _listingId: stri
 
   const firestoreDb = db;
   if (firestoreDb && process.env.NEXT_PUBLIC_FIREBASE_API_KEY) {
-    deleteDoc(doc(firestoreDb, HUB_RESPONSES_COLLECTION, responseId)).catch(() => {});
+    const softDeletePayload = {
+      isDeleted: true,
+      deltaServerAt: serverTimestamp(),
+      purgeAt: Timestamp.fromMillis(Date.now() + 14 * 24 * 60 * 60 * 1000),
+    };
+    setDoc(doc(firestoreDb, HUB_RESPONSES_COLLECTION, responseId), softDeletePayload, { merge: true }).catch(() => {});
     if (target?.ticketCode) {
-      deleteDoc(doc(firestoreDb, HUB_RESPONSES_COLLECTION, `hub_sub_${target.ticketCode}`)).catch(() => {});
+      setDoc(doc(firestoreDb, HUB_RESPONSES_COLLECTION, `hub_sub_${target.ticketCode}`), softDeletePayload, { merge: true }).catch(() => {});
     }
   }
 }

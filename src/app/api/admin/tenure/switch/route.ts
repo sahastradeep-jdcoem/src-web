@@ -6,6 +6,7 @@ import {
   collection,
   getDocs,
   writeBatch,
+  serverTimestamp,
 } from "@/lib/firebase/serverDb";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { requireOwner } from "@/lib/rbac/authorization";
@@ -237,7 +238,7 @@ export async function POST(req: NextRequest) {
       const docId = getEventDocId(evt);
       batch.set(
         doc(db, "events", docId),
-        { ...cleanUndefined(evt), updatedAt: nowIso },
+        { ...cleanUndefined(evt), updatedAt: nowIso, deltaServerAt: serverTimestamp() },
         { merge: true }
       );
     }

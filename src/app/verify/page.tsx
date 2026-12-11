@@ -104,7 +104,7 @@ export default function GateScannerHubPage() {
         const checkedIn = Number(checkedInSnap.data().count || 0);
         const recent = recentSnap.docs
           .map((d) => ({ id: d.id, ...d.data() } as StudentRegistrationRecord))
-          .filter((r) => !isTestPassRecord(r) && !isHubRecord(r));
+          .filter((r) => !(r as any).isDeleted && !isTestPassRecord(r) && !isHubRecord(r));
 
         if (isCurrent) {
           setStats({

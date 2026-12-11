@@ -60,7 +60,7 @@ import {
   appendTicketMessageInFirestore,
 } from "@/lib/firebase/firestore";
 import { db, auth } from "@/lib/firebase/config";
-import { doc, updateDoc, setDoc, deleteDoc, runTransaction, collection, getDocs, query, where, limit } from "firebase/firestore";
+import { doc, updateDoc, setDoc, deleteDoc, runTransaction, collection, getDocs, query, where, limit, serverTimestamp } from "firebase/firestore";
 import { PaymentConfigModal } from "@/components/admin/registrations/PaymentConfigModal";
 import { SyncingPill } from "@/components/ui/LoadingPrimitives";
 import { 
@@ -1661,6 +1661,7 @@ export default function AdminPaymentsPage() {
           } else if (!isSynth && /^\d{12}$/.test(finalUtr)) {
             updatePayload["paymentDetails.bankUtr"] = finalUtr;
           }
+          updatePayload.deltaServerAt = serverTimestamp();
           await updateDoc(doc(db, "registrations", docId), updatePayload);
         } catch (e) {
           console.warn("Direct doc update warning:", e);
@@ -1792,6 +1793,7 @@ export default function AdminPaymentsPage() {
             "Manual Admin Audit Revert",
           "paymentDetails.paymentStatus": "PENDING",
           "paymentDetails.boundSignal": null,
+          deltaServerAt: serverTimestamp(),
         });
 
         // Unlock verified_upi_payments ledger entry if it was claimed by this reverted registration
@@ -2133,7 +2135,7 @@ export default function AdminPaymentsPage() {
           },
         };
 
-        await setDoc(doc(db, "registrations", finalRegId), regPayload, { merge: true });
+        await setDoc(doc(db, "registrations", finalRegId), { ...regPayload, deltaServerAt: serverTimestamp() }, { merge: true });
         await setDoc(
           doc(db, "active_checkout_sessions", sessionDraft.orderId),
           {

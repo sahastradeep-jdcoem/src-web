@@ -17,6 +17,7 @@ import {
   query,
   updateDoc,
   where,
+  serverTimestamp,
 } from "@/lib/firebase/serverDb";
 
 const ALLOWED_EVENT_STATUSES = new Set([
@@ -321,6 +322,7 @@ export async function PATCH(req: NextRequest) {
           }
         : {}),
       updatedAt: new Date().toISOString(),
+      deltaServerAt: serverTimestamp(),
       updatedBy: caller.email || caller.uid,
     };
 

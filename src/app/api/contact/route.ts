@@ -3,7 +3,7 @@ export const dynamic = "force-dynamic";
 
 import { NextRequest, NextResponse } from "next/server";
 import { verifyCallerAuth, checkRateLimit } from "@/lib/firebase/authServer";
-import { db, doc, setDoc } from "@/lib/firebase/serverDb";
+import { db, doc, setDoc, serverTimestamp } from "@/lib/firebase/serverDb";
 import { classifyTicketSubject, generateTicketCode, TicketMessage } from "@/types/support";
 
 const PAYMENT_PASS_ISSUE_SUBJECT = "Payment Done, Pass Not Received";
@@ -102,6 +102,7 @@ export async function POST(req: NextRequest) {
       lastMessageAt: now,
       submittedAt: now,
       createdAt: new Date(),
+      deltaServerAt: serverTimestamp(),
       status: "new",
     };
 

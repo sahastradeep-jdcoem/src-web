@@ -20,6 +20,7 @@ import {
   runTransaction,
   setDoc,
   where,
+  serverTimestamp,
 } from "@/lib/firebase/serverDb";
 
 /**
@@ -364,6 +365,7 @@ export async function POST(req: NextRequest) {
         verifiedAt: nowIso,
         verifiedByServerConfirmPass: true,
       },
+      deltaServerAt: serverTimestamp(),
     };
 
     await setDoc(regRef, updatePayload, { merge: true });

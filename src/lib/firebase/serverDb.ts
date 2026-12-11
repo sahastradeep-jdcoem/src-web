@@ -9,6 +9,7 @@
  * crashes in Node.js serverless runtime (Vercel). All client SDK imports are lazy.
  */
 import { getAdminDb } from "./admin";
+import { FieldValue } from "firebase-admin/firestore";
 import * as ClientFS from "firebase/firestore";
 
 /** Lazily import client db only when needed (avoids firebase/auth crash on server) */
@@ -193,4 +194,10 @@ export async function runTransaction<T>(_db: any, updateFunction: (tx: any) => P
     });
   }
   return ClientFS.runTransaction(_db || (getClientDb() as any), updateFunction);
+}
+
+export function serverTimestamp(): any {
+  const adminDb = getAdminDb();
+  if (adminDb) return FieldValue.serverTimestamp();
+  return ClientFS.serverTimestamp();
 }

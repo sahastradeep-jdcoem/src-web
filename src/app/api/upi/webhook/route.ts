@@ -18,7 +18,8 @@ import {
   updateDoc,
   deleteDoc,
   writeBatch,
-  runTransaction
+  runTransaction,
+  serverTimestamp
 } from "@/lib/firebase/serverDb";
 import {
   extractUtrFromText,
@@ -860,6 +861,7 @@ export async function POST(req: NextRequest) {
                     regMergePayload.isManualUtr = true;
                     regMergePayload["paymentDetails.isManualUtr"] = true;
                   }
+                  regMergePayload.deltaServerAt = serverTimestamp();
                   await setDoc(doc(db, "registrations", matchedRegistrationId), regMergePayload, { merge: true }).catch(() => {});
                 }
 
@@ -1543,6 +1545,7 @@ export async function POST(req: NextRequest) {
                 if (matchedRegistrationId) {
                   await setDoc(doc(db, "registrations", matchedRegistrationId), {
                     paymentId: utr,
+                    deltaServerAt: serverTimestamp(),
                     "paymentDetails.utr": utr,
                     "paymentDetails.bankUtr": utr,
                     "paymentDetails.reconciledFromBankSms": true,
@@ -2037,7 +2040,7 @@ export async function POST(req: NextRequest) {
                     },
                   })
                 );
-                await setDoc(doc(db, "registrations", regId), cleanPayload, { merge: true });
+                await setDoc(doc(db, "registrations", regId), { ...cleanPayload, deltaServerAt: serverTimestamp() }, { merge: true });
                 await setDoc(
                   doc(db, "active_checkout_sessions", matchedOrderId),
                   { registrationId: regId },

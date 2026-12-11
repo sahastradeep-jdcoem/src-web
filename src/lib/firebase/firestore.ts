@@ -27,6 +27,12 @@ import { UserProfile } from "@/types/auth";
 import { AdminAccessAssignment, AdminAccessRole, normalizeBtId } from "@/types/rbac";
 import { EventItem } from "@/types";
 import { safeStorageSet } from "@/lib/safeStorage";
+import { getDeltaBucket, mergeDeltaDocs, DELTA_OVERLAP_MS } from "@/lib/deltaCache";
+
+const SOFT_DELETE_TTL_MS = 14 * 24 * 60 * 60 * 1000;
+function getPurgeAtTimestamp() {
+  return Timestamp.fromMillis(Date.now() + SOFT_DELETE_TTL_MS);
+}
 
 export interface StudentRegistrationRecord {
   id: string; // Accreditation Registration ID (e.g. SRC-PRA-8291)
@@ -47,6 +53,8 @@ export interface StudentRegistrationRecord {
   btId?: string; // Replaced rollNo with btId
   teamSize: number;
   registeredAt?: string;
+  deltaServerAt?: any;
+  isDeleted?: boolean;
   members?: Array<{
     name: string;
     email?: string;
@@ -1039,6 +1047,7 @@ export async function saveRegistrationToFirestore(
     registeredAt: cleanData.registeredAt || nowIso,
     status: "CONFIRMED",
     createdAt: serverTimestamp(),
+    deltaServerAt: serverTimestamp(),
   };
 
   try {
@@ -1305,6 +1314,7 @@ export async function checkInStudentPass(id: string): Promise<boolean> {
       await updateDoc(docRef, {
         status: "CHECKED_IN",
         checkInTimestamp: serverTimestamp(),
+        deltaServerAt: serverTimestamp(),
       });
     }
 
@@ -1445,7 +1455,7 @@ export async function getStudentRegistrationsFromFirestore(
       if (res.status === "fulfilled" && res.value?.docs) {
         for (const d of res.value.docs) {
           const data = { id: d.id, ...d.data() } as StudentRegistrationRecord;
-          if (!isHubRecord(data) && !isTestPassRecord(data)) {
+          if (!(data as any).isDeleted && !isHubRecord(data) && !isTestPassRecord(data)) {
             recordsMap.set(d.id, data);
           }
         }
@@ -1746,19 +1756,28 @@ export function subscribeToEventRegistrationsFromFirestore(
   const colRef = collection(db, REGISTRATIONS_COLLECTION);
   const idChunks = chunkArray(uniqueIds, 30);
   const slugChunks = chunkArray(uniqueSlugs, 30);
+  const keysHash = `${[...uniqueIds].sort().join(",")}::${[...uniqueSlugs].sort().join(",")}`;
+  const deltaBucketKey = `regs:event:${keysHash}`;
 
   const bucketDocs = new Map<string, Map<string, StudentRegistrationRecord>>();
+  let cachedDocsMap: Record<string, StudentRegistrationRecord> = {};
+  let lastSyncedMillis: number | null = null;
+  let deltaFallback = false;
   let isDisposed = false;
   let unsubs: (() => void)[] = [];
   let retryTimer: NodeJS.Timeout | null = null;
   let retryAttempt = 0;
 
-  const emitMerged = () => {
+  const emitMerged = (docsOverride?: StudentRegistrationRecord[]) => {
     if (isDisposed) return;
+    if (docsOverride) {
+      callback(docsOverride);
+      return;
+    }
     const merged = new Map<string, StudentRegistrationRecord>();
     bucketDocs.forEach((docsMap) => {
       docsMap.forEach((docItem, docId) => {
-        merged.set(docId, docItem);
+        if (!(docItem as any).isDeleted) merged.set(docId, docItem);
       });
     });
     callback(Array.from(merged.values()));
@@ -1770,23 +1789,55 @@ export function subscribeToEventRegistrationsFromFirestore(
     if (isDisposed || !db) return;
     if (auth && !auth.currentUser) return;
 
+    const useDelta = !deltaFallback && lastSyncedMillis !== null;
+    const cursorTs = useDelta
+      ? Timestamp.fromMillis(Math.max(0, lastSyncedMillis! - DELTA_OVERLAP_MS))
+      : null;
+
     const attachBucket = (bucketKey: string, q: ReturnType<typeof query>) => {
       const unsub = onSnapshot(
         q,
-        (snapshot) => {
+        async (snapshot) => {
           retryAttempt = 0;
-          const map = new Map<string, StudentRegistrationRecord>();
+          const rawItems: StudentRegistrationRecord[] = [];
+          const activeMap = new Map<string, StudentRegistrationRecord>();
+
           snapshot.docs.forEach((d) => {
             const item = { id: d.id, ...(d.data() as Record<string, any>) } as StudentRegistrationRecord;
             if (!isHubRecord(item) && !isTestPassRecord(item)) {
-              map.set(d.id, item);
+              rawItems.push(item);
+              if (!(item as any).isDeleted) {
+                activeMap.set(d.id, item);
+              }
             }
           });
-          bucketDocs.set(bucketKey, map);
-          trackFirestoreOp("read", "event_registrations_snapshot", snapshot.size);
-          emitMerged();
+
+          trackFirestoreOp("read", useDelta ? "event_regs_delta" : "event_registrations_snapshot", snapshot.size);
+
+          if (!deltaFallback) {
+            const isFullSeed = !useDelta && idChunks.length + slugChunks.length === 1;
+            const mergedRes = await mergeDeltaDocs(deltaBucketKey, rawItems, {
+              isConfirmedServer: !snapshot.metadata.hasPendingWrites,
+              isFullSeed,
+              keysHash,
+              currentDocsMap: cachedDocsMap,
+              currentLastSyncedMillis: lastSyncedMillis,
+            });
+            cachedDocsMap = mergedRes.docsMap;
+            lastSyncedMillis = mergedRes.lastSyncedMillis;
+            emitMerged(mergedRes.docs);
+          } else {
+            bucketDocs.set(bucketKey, activeMap);
+            emitMerged();
+          }
         },
-        (error) => {
+        (error: any) => {
+          if (useDelta && (error?.code === "failed-precondition" || String(error?.message || "").includes("index"))) {
+            console.warn("Delta index missing for registrations, falling back to full scoped query.");
+            deltaFallback = true;
+            attachAll();
+            return;
+          }
           console.warn(`Scoped registrations listener notice (${bucketKey}):`, error);
           if (!isDisposed && !retryTimer) {
             const delay = Math.min(30000, 2000 * Math.pow(2, retryAttempt));
@@ -1802,14 +1853,30 @@ export function subscribeToEventRegistrationsFromFirestore(
     };
 
     idChunks.forEach((chunk, idx) => {
-      attachBucket(`id_${idx}`, query(colRef, where("eventId", "in", chunk)));
+      const q = cursorTs
+        ? query(colRef, where("eventId", "in", chunk), where("deltaServerAt", ">", cursorTs))
+        : query(colRef, where("eventId", "in", chunk));
+      attachBucket(`id_${idx}`, q);
     });
     slugChunks.forEach((chunk, idx) => {
-      attachBucket(`slug_${idx}`, query(colRef, where("eventSlug", "in", chunk)));
+      const q = cursorTs
+        ? query(colRef, where("eventSlug", "in", chunk), where("deltaServerAt", ">", cursorTs))
+        : query(colRef, where("eventSlug", "in", chunk));
+      attachBucket(`slug_${idx}`, q);
     });
   };
 
-  attachAll();
+  void (async () => {
+    const bucket = await getDeltaBucket<StudentRegistrationRecord>(deltaBucketKey, keysHash);
+    if (isDisposed) return;
+    cachedDocsMap = bucket.docsMap;
+    lastSyncedMillis = bucket.lastSyncedMillis;
+    const initialDocs = Object.values(cachedDocsMap).filter((d: any) => d && d.isDeleted !== true);
+    if (initialDocs.length > 0) {
+      callback(initialDocs);
+    }
+    attachAll();
+  })();
 
   const authUnsub = auth
     ? onAuthStateChanged(auth, (fbUser) => {
@@ -1867,7 +1934,7 @@ export function subscribeToPendingRegistrationsFromFirestore(
         retryAttempt = 0;
         const list = snapshot.docs
           .map((d) => ({ id: d.id, ...(d.data() as Record<string, any>) } as StudentRegistrationRecord))
-          .filter((item) => !isHubRecord(item) && !isTestPassRecord(item));
+          .filter((item) => !(item as any).isDeleted && !isHubRecord(item) && !isTestPassRecord(item));
         trackFirestoreOp("read", "pending_registrations_snapshot", snapshot.size);
         callback(list);
       },
@@ -2076,8 +2143,15 @@ export async function deleteRegistrationFromFirestore(id: string): Promise<boole
           linkedOrderId = snap.data()?.orderId || null;
         }
       } catch {}
-      await deleteDoc(docRef);
-      await deleteDoc(doc(db, "student_registrations", id)).catch(() => {});
+      const softDeletePayload = {
+        isDeleted: true,
+        status: "CANCELLED",
+        paymentStatus: "DELETED",
+        deltaServerAt: serverTimestamp(),
+        purgeAt: getPurgeAtTimestamp(),
+      };
+      await setDoc(docRef, softDeletePayload, { merge: true });
+      await setDoc(doc(db, "student_registrations", id), softDeletePayload, { merge: true }).catch(() => {});
       if (linkedOrderId) {
         await deleteDoc(doc(db, "active_checkout_sessions", linkedOrderId)).catch(() => {});
       }
@@ -2270,6 +2344,7 @@ export async function cancelEventRegistrations(
             cancellationReason: reasonText,
             cancelledAt: serverTimestamp(),
             cancelledBy: "SRC Council Administration",
+            deltaServerAt: serverTimestamp(),
           });
         });
         await batch.commit();
@@ -2447,6 +2522,7 @@ export async function updateRegistrationRefundInFirestore(
     cancellationReason,
     cancelledAt: finalRefundedAt,
     cancelledBy,
+    deltaServerAt: serverTimestamp(),
   };
 
   if (refundDetails.refundArn) refundPayload.refundArn = refundDetails.refundArn;
@@ -2510,6 +2586,7 @@ export async function updateRegistrationPaymentStatus(
         paidAt: paymentStatus === "PAID" ? now : null,
         verifiedBy,
         verifiedAt: now,
+        deltaServerAt: serverTimestamp(),
       };
       if (paymentStatus === "PAID") {
         updateData.status = "CONFIRMED";
@@ -2926,33 +3003,69 @@ export function subscribeToContactSubmissionsFromFirestore(
   if (!db || !process.env.NEXT_PUBLIC_FIREBASE_API_KEY) {
     return () => {};
   }
-  const colQuery = query(
-    collection(db, CONTACT_SUBMISSIONS_COLLECTION),
-    orderBy("createdAt", "desc"),
-    limit(maxLimit)
-  );
+  const colRef = collection(db, CONTACT_SUBMISSIONS_COLLECTION);
+  const deltaBucketKey = `tickets:recent:${maxLimit}`;
+  let cachedDocsMap: Record<string, any> = {};
+  let lastSyncedMillis: number | null = null;
+  let deltaFallback = false;
   let isDisposed = false;
   let activeUnsub: (() => void) | null = null;
   let retryTimer: ReturnType<typeof setTimeout> | null = null;
   let retryAttempt = 0;
 
+  const emitList = (docs: any[]) => {
+    const mapped = docs
+      .filter((d) => d && d.isDeleted !== true && d.status !== "deleted")
+      .map((d) => mapContactSubmissionDoc(d.id, d));
+    callback(sortContactSubmissionsDesc(mapped));
+  };
+
   const attach = () => {
-    if (isDisposed || activeUnsub) return;
+    if (isDisposed || activeUnsub || !db) return;
     if (auth && !auth.currentUser) return;
     if (retryTimer) {
       clearTimeout(retryTimer);
       retryTimer = null;
     }
+
+    const useDelta = !deltaFallback && lastSyncedMillis !== null;
+    const colQuery = useDelta
+      ? query(
+          colRef,
+          where("deltaServerAt", ">", Timestamp.fromMillis(Math.max(0, lastSyncedMillis! - DELTA_OVERLAP_MS))),
+          orderBy("deltaServerAt", "asc"),
+          limit(maxLimit)
+        )
+      : query(colRef, orderBy("createdAt", "desc"), limit(maxLimit));
+
     trackFirestoreOp("listener_attach", "contact_submissions");
     activeUnsub = onSnapshot(
       colQuery,
-      (snap) => {
+      async (snap) => {
         retryAttempt = 0;
-        trackFirestoreOp("listener_emit", "contact_submissions", snap.docs.length);
-        const items = snap.docs.map((d) => mapContactSubmissionDoc(d.id, d.data() as Record<string, any>));
-        callback(sortContactSubmissionsDesc(items));
+        trackFirestoreOp("listener_emit", useDelta ? "contact_submissions_delta" : "contact_submissions", snap.docs.length);
+        const rawDocs = snap.docs.map((d) => ({ id: d.id, ...(d.data() as Record<string, any>) }));
+        if (!deltaFallback) {
+          const res = await mergeDeltaDocs(deltaBucketKey, rawDocs, {
+            isConfirmedServer: !snap.metadata.hasPendingWrites,
+            isFullSeed: !useDelta,
+            currentDocsMap: cachedDocsMap,
+            currentLastSyncedMillis: lastSyncedMillis,
+          });
+          cachedDocsMap = res.docsMap;
+          lastSyncedMillis = res.lastSyncedMillis;
+          emitList(res.docs);
+        } else {
+          emitList(rawDocs);
+        }
       },
-      (error) => {
+      (error: any) => {
+        if (useDelta && (error?.code === "failed-precondition" || String(error?.message || "").includes("index"))) {
+          deltaFallback = true;
+          activeUnsub = null;
+          attach();
+          return;
+        }
         console.error("Firestore subscribeToContactSubmissions error (will auto-recover):", error);
         activeUnsub = null;
         onError?.(error);
@@ -2968,7 +3081,17 @@ export function subscribeToContactSubmissionsFromFirestore(
     );
   };
 
-  attach();
+  void (async () => {
+    const bucket = await getDeltaBucket(deltaBucketKey);
+    if (isDisposed) return;
+    cachedDocsMap = bucket.docsMap;
+    lastSyncedMillis = bucket.lastSyncedMillis;
+    const initialDocs = Object.values(cachedDocsMap);
+    if (initialDocs.length > 0) {
+      emitList(initialDocs);
+    }
+    attach();
+  })();
 
   const authUnsub = auth ? onAuthStateChanged(auth, (fbUser) => {
     if (fbUser && !isDisposed) attach();
@@ -3004,6 +3127,7 @@ export async function updateContactSubmissionInFirestore(
   const sanitized = cleanUndefined({
     ...updates,
     updatedAt: new Date().toISOString(),
+    deltaServerAt: serverTimestamp(),
   });
   await updateDoc(docRef, sanitized);
 }
@@ -3020,6 +3144,7 @@ export async function appendTicketMessageInFirestore(
     ...(updates || {}),
     lastMessageAt: now,
     updatedAt: now,
+    deltaServerAt: serverTimestamp(),
   });
   await updateDoc(docRef, {
     ...sanitizedUpdates,
@@ -3030,7 +3155,16 @@ export async function appendTicketMessageInFirestore(
 export async function deleteContactSubmissionFromFirestore(id: string): Promise<void> {
   if (!db || !process.env.NEXT_PUBLIC_FIREBASE_API_KEY) return;
   const docRef = doc(db, CONTACT_SUBMISSIONS_COLLECTION, id);
-  await deleteDoc(docRef);
+  await setDoc(
+    docRef,
+    {
+      isDeleted: true,
+      status: "deleted",
+      deltaServerAt: serverTimestamp(),
+      purgeAt: getPurgeAtTimestamp(),
+    },
+    { merge: true }
+  );
 }
 
 // -----------------------------------------------------------------------------
@@ -3083,6 +3217,7 @@ export async function saveEventToFirestore(event: EventItem): Promise<void> {
       const firestorePayload: Record<string, any> = {
         ...sanitized,
         updatedAt: serverTimestamp(),
+        deltaServerAt: serverTimestamp(),
       };
 
       // Explicitly delete stale team/fee fields in Firestore when switched to Individual, Umbrella, or Free
@@ -3570,6 +3705,10 @@ export function subscribeToTenureEventsFromFirestore(
     return subscribeToEventsFromFirestore(callback);
   }
 
+  const deltaBucketKey = `events:tenure:${cleanTenureId}`;
+  let cachedDocsMap: Record<string, EventItem> = {};
+  let lastSyncedMillis: number | null = null;
+  let deltaFallback = false;
   let isDisposed = false;
   let unsub: (() => void) | null = null;
   let retryTimer: NodeJS.Timeout | null = null;
@@ -3583,10 +3722,18 @@ export function subscribeToTenureEventsFromFirestore(
     if (isDisposed || !db) return;
     if (auth && !auth.currentUser) return;
 
-    const q = query(collection(db, EVENTS_COLLECTION), where("tenureId", "==", cleanTenureId));
+    const useDelta = !deltaFallback && lastSyncedMillis !== null;
+    const q = useDelta
+      ? query(
+          collection(db, EVENTS_COLLECTION),
+          where("tenureId", "==", cleanTenureId),
+          where("deltaServerAt", ">", Timestamp.fromMillis(Math.max(0, lastSyncedMillis! - DELTA_OVERLAP_MS)))
+        )
+      : query(collection(db, EVENTS_COLLECTION), where("tenureId", "==", cleanTenureId));
+
     unsub = onSnapshot(
       q,
-      (snapshot) => {
+      async (snapshot) => {
         retryAttempt = 0;
         const list: EventItem[] = [];
         snapshot.docs.forEach((d) => {
@@ -3595,10 +3742,27 @@ export function subscribeToTenureEventsFromFirestore(
           if (!name) return;
           list.push({ id: d.id, ...data, name } as EventItem);
         });
-        trackFirestoreOp("read", "tenure_events_snapshot", snapshot.size);
-        callback(list);
+        trackFirestoreOp("read", useDelta ? "tenure_events_delta" : "tenure_events_snapshot", snapshot.size);
+        if (!deltaFallback) {
+          const res = await mergeDeltaDocs(deltaBucketKey, list, {
+            isConfirmedServer: !snapshot.metadata.hasPendingWrites,
+            isFullSeed: !useDelta,
+            currentDocsMap: cachedDocsMap,
+            currentLastSyncedMillis: lastSyncedMillis,
+          });
+          cachedDocsMap = res.docsMap;
+          lastSyncedMillis = res.lastSyncedMillis;
+          callback(res.docs);
+        } else {
+          callback(list);
+        }
       },
-      (error) => {
+      (error: any) => {
+        if (useDelta && (error?.code === "failed-precondition" || String(error?.message || "").includes("index"))) {
+          deltaFallback = true;
+          attach();
+          return;
+        }
         console.warn(`Tenure events listener notice (${cleanTenureId}):`, error);
         unsub = null;
         if (!isDisposed && !retryTimer) {
@@ -3613,7 +3777,17 @@ export function subscribeToTenureEventsFromFirestore(
     );
   };
 
-  attach();
+  void (async () => {
+    const bucket = await getDeltaBucket<EventItem>(deltaBucketKey);
+    if (isDisposed) return;
+    cachedDocsMap = bucket.docsMap;
+    lastSyncedMillis = bucket.lastSyncedMillis;
+    const initialDocs = Object.values(cachedDocsMap);
+    if (initialDocs.length > 0) {
+      callback(initialDocs);
+    }
+    attach();
+  })();
 
   const authUnsub = auth
     ? onAuthStateChanged(auth, (fbUser) => {

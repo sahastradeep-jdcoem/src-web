@@ -13,9 +13,12 @@ import {
   writeBatch,
   limit,
   documentId,
+  Timestamp,
+  serverTimestamp,
 } from "firebase/firestore";
 import { db, auth } from "@/lib/firebase/config";
 import { onAuthStateChanged } from "firebase/auth";
+import { getDeltaBucket, mergeDeltaDocs, DELTA_OVERLAP_MS } from "@/lib/deltaCache";
 import {
   CertificateRecord,
   CertificateSettings,
@@ -400,7 +403,7 @@ export async function getStudentCertificatesFromFirestore(
   if (emailSnapRes.status === "fulfilled" && emailSnapRes.value) {
     emailSnapRes.value.forEach((d) => {
       const cert = d.data() as CertificateRecord;
-      if (cert.id !== "preview-cert" && cert.status === "PUBLISHED") {
+      if (!(cert as any).isDeleted && cert.id !== "preview-cert" && cert.status === "PUBLISHED") {
         resultsMap.set(cert.id, cert);
       }
     });
@@ -409,7 +412,7 @@ export async function getStudentCertificatesFromFirestore(
   if (btIdSnapRes.status === "fulfilled" && btIdSnapRes.value) {
     btIdSnapRes.value.forEach((d) => {
       const cert = d.data() as CertificateRecord;
-      if (cert.id !== "preview-cert" && cert.status === "PUBLISHED") {
+      if (!(cert as any).isDeleted && cert.id !== "preview-cert" && cert.status === "PUBLISHED") {
         resultsMap.set(cert.id, cert);
       }
     });
@@ -837,7 +840,7 @@ export async function saveCertificateToFirestore(cert: CertificateRecord): Promi
   if (db) {
     try {
       const docRef = doc(db, CERTIFICATES_COLLECTION, cert.id);
-      await setDoc(docRef, compactCert, { merge: true });
+      await setDoc(docRef, { ...compactCert, deltaServerAt: serverTimestamp() }, { merge: true });
       directWriteSucceeded = true;
     } catch (err) {
       console.warn("Direct save to /certificates failed, saving to site_content fallback:", err);
@@ -895,7 +898,7 @@ export async function batchSaveCertificatesToFirestore(
 
       for (const cert of chunk) {
         const docRef = doc(db, CERTIFICATES_COLLECTION, cert.id);
-        batch.set(docRef, cert, { merge: true });
+        batch.set(docRef, { ...cert, deltaServerAt: serverTimestamp() }, { merge: true });
       }
 
       commitPromises.push(batch.commit());
@@ -1015,6 +1018,7 @@ export async function revokeCertificateInFirestore(
         status: "REVOKED",
         revokedAt: now,
         revocationReason: reason || "Revoked by administrative authority",
+        deltaServerAt: serverTimestamp(),
       });
     } catch (err) {
       console.warn("Direct revoke failed, updating site_content registry fallback:", err);
@@ -1060,7 +1064,16 @@ export async function deleteCertificateFromFirestore(certId: string): Promise<bo
   if (db) {
     try {
       const docRef = doc(db, CERTIFICATES_COLLECTION, certId);
-      await deleteDoc(docRef);
+      await setDoc(
+        docRef,
+        {
+          isDeleted: true,
+          status: "DELETED",
+          deltaServerAt: serverTimestamp(),
+          purgeAt: Timestamp.fromMillis(Date.now() + 14 * 24 * 60 * 60 * 1000),
+        },
+        { merge: true }
+      );
     } catch (error) {
       console.warn(`Direct delete failed for ${certId}, updating registry fallback:`, error);
     }
@@ -1282,17 +1295,36 @@ export function subscribeToEventCertificates(
   }
 
   const colRef = collection(db, CERTIFICATES_COLLECTION);
+  const keysHash = `${cleanId}::${cleanSlug}`;
+  const deltaBucketKey = `certs:event:${keysHash}`;
+  let cachedDocsMap: Record<string, CertificateRecord> = {};
+  let lastSyncedMillis: number | null = null;
+  let deltaFallback = false;
   const idMap = new Map<string, CertificateRecord>();
   const slugMap = new Map<string, CertificateRecord>();
   const registryMap = new Map<string, CertificateRecord>();
   const partitionedMap = new Map<string, CertificateRecord>();
 
-  const emitMerged = () => {
+  const emitMerged = (deltaDocsOverride?: CertificateRecord[]) => {
     const merged = new Map<string, CertificateRecord>();
-    partitionedMap.forEach((v, k) => merged.set(k, v));
-    registryMap.forEach((v, k) => merged.set(k, v));
-    idMap.forEach((v, k) => merged.set(k, v));
-    slugMap.forEach((v, k) => merged.set(k, v));
+    partitionedMap.forEach((v, k) => {
+      if (!(v as any).isDeleted) merged.set(k, v);
+    });
+    registryMap.forEach((v, k) => {
+      if (!(v as any).isDeleted) merged.set(k, v);
+    });
+    if (deltaDocsOverride) {
+      deltaDocsOverride.forEach((v) => {
+        if (v && v.id !== "preview-cert" && !(v as any).isDeleted) merged.set(v.id, v);
+      });
+    } else {
+      idMap.forEach((v, k) => {
+        if (!(v as any).isDeleted) merged.set(k, v);
+      });
+      slugMap.forEach((v, k) => {
+        if (!(v as any).isDeleted) merged.set(k, v);
+      });
+    }
     const list = Array.from(merged.values()).sort(
       (a, b) => new Date(b.issuedAt || 0).getTime() - new Date(a.issuedAt || 0).getTime()
     );
@@ -1363,56 +1395,95 @@ export function subscribeToEventCertificates(
     }
     const localUnsubs: (() => void)[] = [];
 
+    const useDelta = !deltaFallback && lastSyncedMillis !== null;
+    const cursorTs = useDelta
+      ? Timestamp.fromMillis(Math.max(0, lastSyncedMillis! - DELTA_OVERLAP_MS))
+      : null;
+
+    const handleSnapshot = async (snapshot: any, targetMap: Map<string, CertificateRecord>) => {
+      retryAttempt = 0;
+      const rawItems: CertificateRecord[] = [];
+      targetMap.clear();
+      snapshot.forEach((docSnap: any) => {
+        const data = { id: docSnap.id, ...(docSnap.data() as Record<string, any>) } as CertificateRecord;
+        if (data && data.id !== "preview-cert") {
+          rawItems.push(data);
+          if (!(data as any).isDeleted) {
+            targetMap.set(data.id, data);
+          }
+        }
+      });
+
+      if (!deltaFallback) {
+        const isFullSeed = !useDelta && !(cleanId && cleanSlug && cleanSlug !== cleanId);
+        const res = await mergeDeltaDocs(deltaBucketKey, rawItems, {
+          isConfirmedServer: !snapshot.metadata.hasPendingWrites,
+          isFullSeed,
+          keysHash,
+          currentDocsMap: cachedDocsMap,
+          currentLastSyncedMillis: lastSyncedMillis,
+        });
+        cachedDocsMap = res.docsMap;
+        lastSyncedMillis = res.lastSyncedMillis;
+        emitMerged(res.docs);
+      } else {
+        emitMerged();
+      }
+    };
+
+    const handleErr = (err: any, label: string) => {
+      if (useDelta && (err?.code === "failed-precondition" || String(err?.message || "").includes("index"))) {
+        console.warn("Delta index missing for certificates, falling back to full scoped query.");
+        deltaFallback = true;
+        attachEventListeners();
+        return;
+      }
+      console.warn(`Event certificates (${label}) stream notice (will auto-recover):`, err);
+      scheduleRetry();
+    };
+
     if (cleanId) {
-      const qId = query(colRef, where("eventId", "==", cleanId));
+      const qId = cursorTs
+        ? query(colRef, where("eventId", "==", cleanId), where("deltaServerAt", ">", cursorTs))
+        : query(colRef, where("eventId", "==", cleanId));
       localUnsubs.push(
         onSnapshot(
           qId,
-          (snapshot) => {
-            retryAttempt = 0;
-            idMap.clear();
-            snapshot.forEach((docSnap) => {
-              const data = docSnap.data() as CertificateRecord;
-              if (data && data.id !== "preview-cert") {
-                idMap.set(data.id, data);
-              }
-            });
-            emitMerged();
-          },
-          (err) => {
-            console.warn("Event certificates (eventId) stream notice (will auto-recover):", err);
-            scheduleRetry();
-          }
+          (snapshot) => void handleSnapshot(snapshot, idMap),
+          (err) => handleErr(err, "eventId")
         )
       );
     }
 
     if (cleanSlug && cleanSlug !== cleanId) {
-      const qSlug = query(colRef, where("eventSlug", "==", cleanSlug));
+      const qSlug = cursorTs
+        ? query(colRef, where("eventSlug", "==", cleanSlug), where("deltaServerAt", ">", cursorTs))
+        : query(colRef, where("eventSlug", "==", cleanSlug));
       localUnsubs.push(
         onSnapshot(
           qSlug,
-          (snapshot) => {
-            retryAttempt = 0;
-            slugMap.clear();
-            snapshot.forEach((docSnap) => {
-              const data = docSnap.data() as CertificateRecord;
-              if (data && data.id !== "preview-cert") {
-                slugMap.set(data.id, data);
-              }
-            });
-            emitMerged();
-          },
-          (err) => {
-            console.warn("Event certificates (eventSlug) stream notice (will auto-recover):", err);
-            scheduleRetry();
-          }
+          (snapshot) => void handleSnapshot(snapshot, slugMap),
+          (err) => handleErr(err, "eventSlug")
         )
       );
     }
 
     attachUnsub = () => localUnsubs.forEach((u) => u());
   };
+
+  void (async () => {
+    const bucket = await getDeltaBucket<CertificateRecord>(deltaBucketKey, keysHash);
+    if (isDisposed) return;
+    cachedDocsMap = bucket.docsMap;
+    lastSyncedMillis = bucket.lastSyncedMillis;
+    const initialDocs = Object.values(cachedDocsMap).filter((d: any) => d && d.isDeleted !== true);
+    if (initialDocs.length > 0) {
+      emitMerged(initialDocs);
+    }
+    if (!auth || auth.currentUser) {
+      attachEventListeners();
+    }
+  })();
 
   const handleRecovery = () => {
     if (!isDisposed && (!auth || auth.currentUser)) {
