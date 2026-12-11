@@ -23,7 +23,7 @@ import {
 } from "@/lib/firebase/firestore";
 import { hasAdminCapability } from "@/types/rbac";
 import {
-  subscribeToEvents,
+  subscribeToTenureEvents,
   canUserManageEvent,
   getStoredEvents,
   resolveTenureForEvent,
@@ -175,20 +175,6 @@ export function MobileAdminProvider({ children }: { children: React.ReactNode })
       })
     );
 
-    if (needsEventsRoute) {
-      unsubs.push(
-        subscribeToEvents((evts) => {
-          if (Array.isArray(evts)) {
-            setEvents(evts);
-            setLastUpdated(new Date());
-          }
-          setIsEventsLoading(false);
-        })
-      );
-    } else {
-      setIsEventsLoading(false);
-    }
-
     if (canReadRegsOrPayments) {
       if (enableFullRegs) {
         unsubs.push(
@@ -285,8 +271,32 @@ export function MobileAdminProvider({ children }: { children: React.ReactNode })
     canReadInquiries,
     enableFullRegs,
     enableFullInquiries,
-    needsEventsRoute,
   ]);
+
+  const activeTenureId =
+    tenures.find((t) => t.isCurrent)?.id ||
+    tenures.find((t) => t.status === "active")?.id ||
+    getActiveTenure()?.id ||
+    "";
+
+  // Tenure-scoped Delta Sync listener for events on Mobile /events, /registrations, /payments
+  useEffect(() => {
+    if (!isAuthReady || !isFirebaseAuthenticated || !user?.uid) return;
+    if (!needsEventsRoute) {
+      setIsEventsLoading(false);
+      return;
+    }
+    if (!activeTenureId) return;
+
+    const unsub = subscribeToTenureEvents(activeTenureId, (evts) => {
+      if (Array.isArray(evts)) {
+        setEvents(evts);
+        setLastUpdated(new Date());
+      }
+      setIsEventsLoading(false);
+    });
+    return () => unsub();
+  }, [isAuthReady, isFirebaseAuthenticated, user?.uid, needsEventsRoute, activeTenureId]);
 
   // Dedicated event-scoped / pending-only registrations listener for Mobile Registrations & Payments
   useEffect(() => {
