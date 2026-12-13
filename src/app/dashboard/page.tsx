@@ -3767,6 +3767,10 @@ export default function StudentDashboardPage() {
                     const isEventCancelled = Boolean(matchedEvent?.isCancelled || matchedEvent?.status === "Cancelled");
                     const isCancelled = pass.status === "CANCELLED" || isEventCancelled;
                     const isRefunded = pass.refundStatus === "PROCESSED" || pass.paymentStatus === "REFUNDED";
+                    const isPendingReview =
+                      pass.paymentStatus === "PENDING" ||
+                      String(pass.paymentStatus || "") === "PENDING_VERIFICATION" ||
+                      pass.status === "PENDING";
 
                     return (
                       <div
@@ -3778,6 +3782,8 @@ export default function StudentDashboardPage() {
                             ? "border-purple-200 bg-purple-50/20"
                             : isCancelled 
                             ? "border-rose-200 bg-rose-50/20" 
+                            : isPendingReview
+                            ? "border-amber-200 bg-amber-50/10"
                             : "border-slate-200"
                         }`}
                       >
@@ -3813,9 +3819,11 @@ export default function StudentDashboardPage() {
                                     ? "bg-emerald-100 text-emerald-800 border border-emerald-300"
                                     : isCancelled
                                     ? "bg-rose-100 text-rose-800"
+                                    : isPendingReview
+                                    ? "bg-amber-100 text-amber-800 border border-amber-300"
                                     : "bg-orange-100 text-orange-900 border border-orange-300"
                                 }`}>
-                                  {isRefunded ? "Refund Completed" : isCheckedIn ? "Attended & Checked In" : isEventCancelled ? "Event Cancelled" : isCancelled ? "Cancelled" : "Confirmed Pass"}
+                                  {isRefunded ? "Refund Completed" : isCheckedIn ? "Attended & Checked In" : isEventCancelled ? "Event Cancelled" : isCancelled ? "Cancelled" : isPendingReview ? "Pending Review" : "Confirmed Pass"}
                                 </span>
 
                                 <span className="text-[10px] font-bold uppercase text-slate-500 bg-slate-100 px-2 py-0.5 rounded">
