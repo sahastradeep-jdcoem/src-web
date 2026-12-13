@@ -3247,7 +3247,11 @@ export async function saveEventToFirestore(event: EventItem): Promise<void> {
       const eventDocRef = doc(db, EVENTS_COLLECTION, docId);
       await setDoc(eventDocRef, firestorePayload, { merge: true });
       if (typeof window !== "undefined") {
-        fetch("/api/public/catalog", { method: "POST" }).catch(() => {});
+        fetch("/api/public/catalog", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ scope: "events" }),
+        }).catch(() => {});
       }
     }
   } catch (error: any) {
@@ -3344,6 +3348,14 @@ export async function deleteEventPermanentlyFromFirestore(
         await deleteActiveCheckoutSessionsForEvent(cleanId, cleanSlug, cleanName);
       } catch (err) {
         console.warn("Notice cascade-deleting checkout sessions:", err);
+      }
+
+      if (typeof window !== "undefined") {
+        fetch("/api/public/catalog", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ scope: "events" }),
+        }).catch(() => {});
       }
     }
   } catch (error) {

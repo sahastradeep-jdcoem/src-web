@@ -23,6 +23,7 @@ import {
   markSessionSynced
 } from "./dataSyncEngine";
 import { safeStorageSet } from "@/lib/safeStorage";
+import { invalidatePublicCatalogOnServer } from "@/lib/publicCatalog";
 
 const EVENTS_STORAGE_KEY = "src_events";
 
@@ -1293,6 +1294,7 @@ export async function saveStoredEvent(event: EventItem): Promise<void> {
   let cloudWriteError: any = null;
   try {
     await saveEventToFirestore(sanitized);
+    invalidatePublicCatalogOnServer("events");
   } catch (err) {
     console.warn(`Firestore direct write failed for event [${docId}], enqueuing:`, err);
     cloudWriteError = err;
@@ -1356,6 +1358,10 @@ export async function saveStoredEvents(events: EventItem[]): Promise<void> {
 
     const writeResults = await Promise.allSettled(writePromises);
     await Promise.allSettled(deletePromises);
+
+    if (changedEvents.length > 0 || deletedEvents.length > 0) {
+      invalidatePublicCatalogOnServer("events");
+    }
 
     const firstRejected = writeResults.find((r) => r.status === "rejected");
     if (firstRejected && firstRejected.status === "rejected") {

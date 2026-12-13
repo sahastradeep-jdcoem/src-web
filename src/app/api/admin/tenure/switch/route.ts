@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { invalidatePublicCatalogTags } from "@/lib/publicCatalogTags";
 import {
   db,
   doc,
@@ -244,6 +245,7 @@ export async function POST(req: NextRequest) {
     }
 
     await batch.commit();
+    invalidatePublicCatalogTags("all");
 
     await writeAdminAuditLog({
       actorUid: caller.uid,

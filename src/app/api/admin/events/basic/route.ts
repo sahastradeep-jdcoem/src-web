@@ -2,6 +2,7 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 import { NextRequest, NextResponse } from "next/server";
+import { invalidatePublicCatalogTags } from "@/lib/publicCatalogTags";
 import { verifyCallerSession } from "@/lib/rbac/authorization";
 import { checkRateLimit } from "@/lib/firebase/authServer";
 import { isEntityOwnedByClub, normalizeBtId } from "@/lib/rbac/scopeValidation";
@@ -327,6 +328,7 @@ export async function PATCH(req: NextRequest) {
     };
 
     await updateDoc(eventRef, patchPayload);
+    invalidatePublicCatalogTags("events");
 
     return NextResponse.json({
       success: true,

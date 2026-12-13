@@ -95,7 +95,7 @@ export default function EventsPage() {
     fetchPublicCatalog("events")
       .then((cat) => {
         if (!active) return;
-        if (Array.isArray(cat?.events) && cat.events.length > 0) {
+        if (Array.isArray(cat?.events)) {
           hasSynced.current = true;
           setEventsList(cat.events);
         }

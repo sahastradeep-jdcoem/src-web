@@ -237,8 +237,9 @@
    - Operation tracking (`devMetrics.ts` / `trackFirestoreOp`) must remain strictly gated to `NODE_ENV === "development"`, log zero PII, and never trigger additional Firebase operations.
 
 7. **Server-Cached Public Catalog & SSR/Auth Memoization**:
-   - Anonymous public catalog pages (`/`, `/events`, `/events/[slug]`, `/events/past`, `/clubs`, `/clubs/[slug]`, `/team`, `/archive`) must fetch from `/api/public/catalog` via `fetchPublicCatalog(scope)` (60s server/CDN cache + `localStorage` sync) instead of attaching live `onSnapshot` listeners.
-   - Admin mutations to public catalog entities (`saveEventToFirestore`, `saveSiteContentToFirestore` for catalog `docId`s) must invalidate `/api/public/catalog` via `POST /api/public/catalog`.
+   - Anonymous public catalog pages (`/`, `/events`, `/events/[slug]`, `/events/past`, `/clubs`, `/clubs/[slug]`, `/team`, `/archive`) must fetch from `/api/public/catalog` via `fetchPublicCatalog(scope)` instead of attaching live `onSnapshot` listeners.
+   - Live event scopes (`events`, `home`) use `Cache-Control: no-store` + shared `unstable_cache` (`revalidate: 900`, tag `public-catalog-events`) and a 5s client burst TTL so updates appear instantly across all devices without extra Firestore reads; archive/static scopes (`past_events`, `clubs`, `team`, `gallery`, `founding`) keep `s-maxage=300, stale-while-revalidate=3600`.
+   - All client mutations (`saveEventToFirestore`, `deleteEventPermanentlyFromFirestore`, `saveStoredEvents`, `saveSiteContentToFirestore` for catalog `docId`s) must call `invalidatePublicCatalogOnServer(...)` / `POST /api/public/catalog`, and all server-side event/tenure mutations (`PATCH /api/admin/events/basic`, `GET /api/events/capacity` auto-close, `POST /api/admin/tenure/switch`) must call `invalidatePublicCatalogTags(...)` directly.
    - SSR metadata helpers (`getHeroOgMetadata`, `getSEOLeadershipData`, `sitemap.ts`) must use a 5-minute server cache, and high-frequency session checks (`breakglass_owners`, `checkExistingStudentRegistration`) must use `sessionStorage` TTL memoization.
 
 8. **Zero-Read Admin Mounts & Event-Scoped Admin Listeners**:

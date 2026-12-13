@@ -19,6 +19,7 @@ export interface PublicCatalogPayload {
 const clientInFlight = new Map<string, Promise<PublicCatalogPayload>>();
 const clientMemoryCache = new Map<string, { data: PublicCatalogPayload; expiresAt: number }>();
 const CLIENT_TTL_MS = 300_000;
+const LIVE_EVENTS_CLIENT_TTL_MS = 5_000;
 
 function persistCatalogToLocalStorage(data: PublicCatalogPayload, options?: { skipEventsPersist?: boolean }) {
   if (typeof window === "undefined" || !data) return;
@@ -31,7 +32,7 @@ function persistCatalogToLocalStorage(data: PublicCatalogPayload, options?: { sk
     } catch {}
   }
 
-  if (!options?.skipEventsPersist && Array.isArray(data.events) && data.events.length > 0) {
+  if (!options?.skipEventsPersist && Array.isArray(data.events)) {
     try {
       safeStorageSet("src_events", data.events);
       markSessionSynced("events");
@@ -110,21 +111,24 @@ function persistCatalogToLocalStorage(data: PublicCatalogPayload, options?: { sk
  */
 export async function fetchPublicCatalog(
   scope: PublicCatalogScope = "all",
-  options?: { tenureId?: string }
+  options?: { tenureId?: string; force?: boolean }
 ): Promise<PublicCatalogPayload> {
   const tenureId = options?.tenureId?.trim() || "";
   const cacheKey = `${scope}:${tenureId}`;
+  const isLiveEventsScope = scope === "events" || scope === "home";
   const now = Date.now();
-  const cached = clientMemoryCache.get(cacheKey);
-  if (cached && cached.expiresAt > now) {
-    return cached.data;
-  }
+  if (!options?.force) {
+    const cached = clientMemoryCache.get(cacheKey);
+    if (cached && cached.expiresAt > now) {
+      return cached.data;
+    }
 
-  // If "home" or "all" is already in-flight or cached, reuse it for narrower scopes (except past_events)
-  if (scope !== "past_events") {
-    const allCached = clientMemoryCache.get("all:");
-    if (allCached && allCached.expiresAt > now) {
-      return allCached.data;
+    // If "all" is cached, reuse it for static narrower scopes (never for live events/home or past_events)
+    if (scope !== "past_events" && !isLiveEventsScope) {
+      const allCached = clientMemoryCache.get("all:");
+      if (allCached && allCached.expiresAt > now) {
+        return allCached.data;
+      }
     }
   }
 
@@ -136,10 +140,13 @@ export async function fetchPublicCatalog(
     try {
       const qs = new URLSearchParams({ scope });
       if (tenureId) qs.set("tenureId", tenureId);
-      const res = await fetch(`/api/public/catalog?${qs.toString()}`);
+      const res = await fetch(`/api/public/catalog?${qs.toString()}`, {
+        cache: isLiveEventsScope ? "no-store" : "default",
+      });
       if (!res.ok) return {};
       const json = (await res.json()) as PublicCatalogPayload;
-      clientMemoryCache.set(cacheKey, { data: json, expiresAt: Date.now() + CLIENT_TTL_MS });
+      const ttl = isLiveEventsScope ? LIVE_EVENTS_CLIENT_TTL_MS : CLIENT_TTL_MS;
+      clientMemoryCache.set(cacheKey, { data: json, expiresAt: Date.now() + ttl });
       persistCatalogToLocalStorage(json, { skipEventsPersist: scope === "past_events" });
       return json;
     } catch {
@@ -156,8 +163,20 @@ export async function fetchPublicCatalog(
 /**
  * Invalidates the server-side public catalog cache after an admin save.
  */
-export function invalidatePublicCatalogOnServer(): void {
-  clientMemoryCache.clear();
+export function invalidatePublicCatalogOnServer(scope: "events" | "all" = "all"): void {
+  if (scope === "events") {
+    for (const key of Array.from(clientMemoryCache.keys())) {
+      if (key.startsWith("events:") || key.startsWith("home:") || key === "all:") {
+        clientMemoryCache.delete(key);
+      }
+    }
+  } else {
+    clientMemoryCache.clear();
+  }
   if (typeof window === "undefined") return;
-  fetch("/api/public/catalog", { method: "POST" }).catch(() => {});
+  fetch("/api/public/catalog", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ scope }),
+  }).catch(() => {});
 }

@@ -2,6 +2,7 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 import { NextRequest, NextResponse } from "next/server";
+import { invalidatePublicCatalogTags } from "@/lib/publicCatalogTags";
 import { db } from "@/lib/firebase/config";
 import {
   collection,
@@ -182,6 +183,7 @@ export async function GET(req: NextRequest) {
           updatedAt: new Date().toISOString(),
           deltaServerAt: serverTimestamp(),
         });
+        invalidatePublicCatalogTags("events");
       } catch (err) {
         console.warn("[capacity] Could not auto-close event status:", err);
       }

@@ -2,25 +2,17 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 import { NextRequest, NextResponse } from "next/server";
-import { unstable_cache, revalidateTag } from "next/cache";
+import { unstable_cache } from "next/cache";
 import { db, collection, doc, getDoc, getDocs, query, where } from "@/lib/firebase/serverDb";
+import {
+  PUBLIC_CATALOG_TAG,
+  PUBLIC_CATALOG_EVENTS_TAG,
+  invalidatePublicCatalogTags,
+} from "@/lib/publicCatalogTags";
 
 type CatalogScope = "home" | "events" | "past_events" | "clubs" | "team" | "gallery" | "founding" | "all";
 
-interface CacheEntry {
-  data: Record<string, any>;
-  expiresAt: number;
-}
-
-const CATALOG_TTL_MS = 300_000;
-const serverCatalogCache = new Map<string, CacheEntry>();
-
-function invalidatePublicCatalogCache(): void {
-  serverCatalogCache.clear();
-  try {
-    revalidateTag("public-catalog");
-  } catch {}
-}
+const inFlightBuilds = new Map<string, Promise<Record<string, any>>>();
 
 async function readSiteContentDoc<T>(docId: string): Promise<T | null> {
   if (!db) return null;
@@ -214,10 +206,16 @@ async function buildScopePayload(scope: CatalogScope, tenureId?: string): Promis
   return out;
 }
 
-const getCachedScopePayload = unstable_cache(
+const getCachedLiveEventsScope = unstable_cache(
+  async (scope: "home" | "events") => buildScopePayload(scope),
+  ["public-catalog-events-v2"],
+  { revalidate: 900, tags: [PUBLIC_CATALOG_TAG, PUBLIC_CATALOG_EVENTS_TAG] }
+);
+
+const getCachedStaticScope = unstable_cache(
   async (scope: CatalogScope, tenureId?: string) => buildScopePayload(scope, tenureId),
   ["public-catalog-v2"],
-  { revalidate: 300, tags: ["public-catalog"] }
+  { revalidate: 300, tags: [PUBLIC_CATALOG_TAG] }
 );
 
 export async function GET(req: NextRequest) {
@@ -235,25 +233,28 @@ export async function GET(req: NextRequest) {
         ? scopeParam
         : "all";
 
+    const isLiveEventsScope = scope === "events" || scope === "home";
     const cacheKey = `${scope}:${tenureIdParam || ""}`;
-    const cached = serverCatalogCache.get(cacheKey);
-    if (cached && cached.expiresAt > Date.now()) {
-      return NextResponse.json(cached.data, {
-        headers: {
-          "Cache-Control": "public, s-maxage=300, stale-while-revalidate=3600",
-        },
+
+    let pending = inFlightBuilds.get(cacheKey);
+    if (!pending) {
+      pending = (
+        isLiveEventsScope
+          ? getCachedLiveEventsScope(scope)
+          : getCachedStaticScope(scope, tenureIdParam)
+      ).finally(() => {
+        inFlightBuilds.delete(cacheKey);
       });
+      inFlightBuilds.set(cacheKey, pending);
     }
 
-    const data = await getCachedScopePayload(scope, tenureIdParam);
-    serverCatalogCache.set(cacheKey, {
-      data,
-      expiresAt: Date.now() + CATALOG_TTL_MS,
-    });
+    const data = await pending;
 
     return NextResponse.json(data, {
       headers: {
-        "Cache-Control": "public, s-maxage=300, stale-while-revalidate=3600",
+        "Cache-Control": isLiveEventsScope
+          ? "no-store"
+          : "public, s-maxage=300, stale-while-revalidate=3600",
       },
     });
   } catch (err) {
@@ -262,7 +263,16 @@ export async function GET(req: NextRequest) {
   }
 }
 
-export async function POST() {
-  invalidatePublicCatalogCache();
-  return NextResponse.json({ ok: true, invalidated: true });
+export async function POST(req: NextRequest) {
+  let scope: "events" | "all" = "all";
+  try {
+    const body = await req.json();
+    if (body?.scope === "events") {
+      scope = "events";
+    }
+  } catch {
+    // Empty or non-JSON body defaults to "all"
+  }
+  invalidatePublicCatalogTags(scope);
+  return NextResponse.json({ ok: true, invalidated: scope });
 }

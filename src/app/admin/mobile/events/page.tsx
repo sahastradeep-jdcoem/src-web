@@ -23,6 +23,7 @@ import {
   MobileSearchBar,
 } from "@/components/admin/mobile/MobilePrimitives";
 import { auth } from "@/lib/firebase/config";
+import { invalidatePublicCatalogOnServer } from "@/lib/publicCatalog";
 import { EventItem, EventStatus, TargetAudience } from "@/types";
 import { toast } from "@/lib/toastStore";
 
@@ -229,6 +230,7 @@ export default function MobileEventsPage() {
         return;
       }
 
+      invalidatePublicCatalogOnServer("events");
       setSelectedEvent(data.event);
       setIsEditing(false);
       setConfirmSave(false);
