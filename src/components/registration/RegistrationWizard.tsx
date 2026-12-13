@@ -1114,6 +1114,29 @@ export function RegistrationWizard({ event }: RegistrationWizardProps) {
     }, 500);
   };
 
+  const savePendingCheckoutHint = (orderId: string, amount: number) => {
+    try {
+      if (typeof window === "undefined") return;
+      const hint = {
+        orderId,
+        eventId: event.id,
+        eventSlug: event.slug,
+        eventName: event.name,
+        amount,
+        email: (formData.email || "").trim().toLowerCase(),
+        createdAt: new Date().toISOString(),
+      };
+      localStorage.setItem("src_pending_checkout_hint", JSON.stringify(hint));
+    } catch {}
+  };
+
+  const clearPendingCheckoutHint = () => {
+    try {
+      if (typeof window === "undefined") return;
+      localStorage.removeItem("src_pending_checkout_hint");
+    } catch {}
+  };
+
   const handleRegenerateQR = async () => {
     if (!paytmCheckoutData) return;
     setIsRegeneratingQR(true);
@@ -1160,6 +1183,7 @@ export function RegistrationWizard({ event }: RegistrationWizardProps) {
       setShowManualUtr(false);
       setPaytmUtr("");
       autoDetectCompletedRef.current = false;
+      savePendingCheckoutHint(orderData.orderId, actualPayableAmount);
       setPaytmCheckoutData({
         orderId: orderData.orderId,
         amount: actualPayableAmount,
@@ -1259,6 +1283,7 @@ export function RegistrationWizard({ event }: RegistrationWizardProps) {
           }).catch(() => {});
         }
         setPaytmCheckoutData(null);
+        clearPendingCheckoutHint();
       } else {
         autoDetectCompletedRef.current = false;
         alert(verifyData.error || "Payment verification failed. Please check your transaction details.");
@@ -1300,6 +1325,7 @@ export function RegistrationWizard({ event }: RegistrationWizardProps) {
         ...(userEnteredManualUtr ? { isManualUtr: true, submittedUtr: typedUtr } : {}),
       });
       setPaytmCheckoutData(null);
+      clearPendingCheckoutHint();
     };
 
     let unsubscribeSnapshot: (() => void) | null = null;
@@ -1711,6 +1737,7 @@ export function RegistrationWizard({ event }: RegistrationWizardProps) {
       setShowManualUtr(false);
       setPaytmUtr("");
       autoDetectCompletedRef.current = false;
+      savePendingCheckoutHint(orderData.orderId, actualPayableAmount);
       setPaytmCheckoutData({
         orderId: orderData.orderId,
         amount: actualPayableAmount,

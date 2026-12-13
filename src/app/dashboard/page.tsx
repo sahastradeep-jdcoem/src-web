@@ -60,6 +60,8 @@ import {
   formatWhatsAppUrl
 } from "@/lib/srcFormsHelper";
 import { CancelRegistrationModal } from "@/components/registration/CancelRegistrationModal";
+import { ClaimExpiredPassBanner } from "@/components/dashboard/ClaimExpiredPassBanner";
+import type { ClaimableCheckoutSessionDTO } from "@/app/api/student/pending-sessions/route";
 import { Badge } from "@/components/ui/Badge";
 import { 
   getDepartmentShortName, 
@@ -280,6 +282,14 @@ export default function StudentDashboardPage() {
   const [passSearch, setPassSearch] = useState("");
   const [srcFilter, setSrcFilter] = useState<"ALL" | "DIRECT" | "UPDATE" | "EVENT" | "PAYMENT" | "FORM">("ALL");
 
+  // Self-Service UTR Claim state (0 Firestore reads on mount via localStorage hint; on-demand lookup on click)
+  const [localHintSession, setLocalHintSession] = useState<ClaimableCheckoutSessionDTO | null>(null);
+  const [remoteClaimSessions, setRemoteClaimSessions] = useState<ClaimableCheckoutSessionDTO[]>([]);
+  const [dismissedOrderIds, setDismissedOrderIds] = useState<string[]>([]);
+  const [isCheckingIncomplete, setIsCheckingIncomplete] = useState(false);
+  const [incompleteCheckFeedback, setIncompleteCheckFeedback] = useState<string | null>(null);
+  const [claimSuccessBanner, setClaimSuccessBanner] = useState<{ status: "PAID" | "PENDING"; message: string } | null>(null);
+
   // Interaction Modals
   const [selectedTicket, setSelectedTicket] = useState<RegistrationRecord | null>(null);
   const [cancellingTicket, setCancellingTicket] = useState<RegistrationRecord | null>(null);
@@ -308,6 +318,106 @@ export default function StudentDashboardPage() {
   }, [user?.btId, user?.displayName]);
 
   const isVerifiedSrcMember = srcVerification.isSrcMember || Boolean(user?.isCouncilOfficer);
+
+  // Load localStorage pending checkout hint on mount (0 Firestore reads)
+  useEffect(() => {
+    if (typeof window === "undefined" || !user?.email) return;
+    try {
+      const raw = localStorage.getItem("src_pending_checkout_hint");
+      if (!raw) return;
+      const hint = JSON.parse(raw);
+      const hintEmail = String(hint?.email || "").trim().toLowerCase();
+      const currentEmail = user.email.trim().toLowerCase();
+      const createdMs = hint?.createdAt ? new Date(hint.createdAt).getTime() : 0;
+      const isFresh = createdMs > 0 && Date.now() - createdMs < 24 * 60 * 60 * 1000;
+      if (hint?.orderId && isFresh && (!hintEmail || hintEmail === currentEmail)) {
+        setLocalHintSession({
+          orderId: String(hint.orderId),
+          eventId: String(hint.eventId || hint.eventSlug || ""),
+          eventSlug: String(hint.eventSlug || ""),
+          eventName: String(hint.eventName || "SRC Event"),
+          amount: Number(hint.amount || 0),
+          createdAt: String(hint.createdAt || ""),
+          expiresAt: "",
+          status: "EXPIRED",
+        });
+      }
+    } catch {}
+  }, [user?.email]);
+
+  const claimableSessions = useMemo(() => {
+    const byEvent = new Map<string, ClaimableCheckoutSessionDTO>();
+    const candidates = [...(localHintSession ? [localHintSession] : []), ...remoteClaimSessions];
+
+    for (const s of candidates) {
+      if (!s?.orderId || dismissedOrderIds.includes(s.orderId)) continue;
+      const sEvId = (s.eventId || "").toLowerCase().trim();
+      const sEvSlug = (s.eventSlug || "").toLowerCase().trim();
+      const sEvName = (s.eventName || "").toLowerCase().trim();
+
+      const alreadyHasActivePass = registrations.some((r) => {
+        if (r.status === "CANCELLED" || r.paymentStatus === "FAILED" || r.paymentStatus === "REFUNDED") return false;
+        const rEvId = String(r.eventId || "").toLowerCase().trim();
+        const rEvName = String(r.eventName || "").toLowerCase().trim();
+        return (
+          (sEvId && rEvId === sEvId) ||
+          (sEvSlug && rEvId === sEvSlug) ||
+          (sEvName && rEvName === sEvName)
+        );
+      });
+      if (alreadyHasActivePass) continue;
+
+      const key = sEvId || sEvSlug || sEvName || s.orderId;
+      const existing = byEvent.get(key);
+      const sMs = s.createdAt ? new Date(s.createdAt).getTime() : 0;
+      const eMs = existing?.createdAt ? new Date(existing.createdAt).getTime() : 0;
+      if (!existing || sMs >= eMs) {
+        byEvent.set(key, s);
+      }
+    }
+    return Array.from(byEvent.values());
+  }, [localHintSession, remoteClaimSessions, dismissedOrderIds, registrations]);
+
+  const handleCheckIncompletePayments = async () => {
+    if (isCheckingIncomplete) return;
+    setIsCheckingIncomplete(true);
+    setIncompleteCheckFeedback(null);
+    try {
+      const { getCurrentIdToken } = await import("@/lib/firebase/auth");
+      const token = await getCurrentIdToken(false).catch(() => null);
+      if (!token) {
+        setIncompleteCheckFeedback("Please sign in again to check incomplete payments.");
+        return;
+      }
+      const res = await fetch("/api/student/pending-sessions", {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setIncompleteCheckFeedback(data.error || "Could not check incomplete payments.");
+        return;
+      }
+      const found: ClaimableCheckoutSessionDTO[] = Array.isArray(data.sessions) ? data.sessions : [];
+      setRemoteClaimSessions(found);
+      const unownedFound = found.filter((s) => {
+        const sEvId = (s.eventId || "").toLowerCase().trim();
+        const sEvSlug = (s.eventSlug || "").toLowerCase().trim();
+        return !registrations.some((r) => {
+          if (r.status === "CANCELLED" || r.paymentStatus === "FAILED" || r.paymentStatus === "REFUNDED") return false;
+          const rEvId = String(r.eventId || "").toLowerCase().trim();
+          return (sEvId && rEvId === sEvId) || (sEvSlug && rEvId === sEvSlug);
+        });
+      });
+      if (unownedFound.length === 0) {
+        setIncompleteCheckFeedback("No incomplete or expired payments found from the last 24 hours.");
+        setTimeout(() => setIncompleteCheckFeedback(null), 5000);
+      }
+    } catch {
+      setIncompleteCheckFeedback("Network error while checking incomplete payments.");
+    } finally {
+      setIsCheckingIncomplete(false);
+    }
+  };
 
   // Load acknowledged dues from local storage
   useEffect(() => {
@@ -3528,6 +3638,80 @@ export default function StudentDashboardPage() {
                 )}
               </div>
 
+              {/* Claim Success Feedback Banner */}
+              {claimSuccessBanner && (
+                <div
+                  role="status"
+                  className={`p-4 rounded-2xl border flex items-start justify-between gap-3 ${
+                    claimSuccessBanner.status === "PAID"
+                      ? "bg-emerald-50 border-emerald-200 text-emerald-900"
+                      : "bg-amber-50 border-amber-200 text-amber-900"
+                  }`}
+                >
+                  <div className="flex items-start gap-2.5 text-xs font-medium leading-relaxed">
+                    <CheckCircle2 className={`w-4 h-4 shrink-0 mt-0.5 ${claimSuccessBanner.status === "PAID" ? "text-emerald-600" : "text-amber-600"}`} />
+                    <span>{claimSuccessBanner.message}</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setClaimSuccessBanner(null)}
+                    aria-label="Dismiss notification"
+                    className="p-1 rounded-lg hover:bg-black/5 cursor-pointer shrink-0"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              )}
+
+              {/* Self-Service UTR Claim Cards (shown only for recent expired/incomplete sessions not yet in passes) */}
+              <ClaimExpiredPassBanner
+                sessions={claimableSessions}
+                onDismissSession={(orderId) => {
+                  setDismissedOrderIds((prev) => [...prev, orderId]);
+                  if (localHintSession?.orderId === orderId) {
+                    setLocalHintSession(null);
+                    try {
+                      localStorage.removeItem("src_pending_checkout_hint");
+                    } catch {}
+                  }
+                }}
+                onClaimSuccess={({ orderId, status, registration, message }) => {
+                  setClaimSuccessBanner({ status, message });
+                  setLocalHintSession(null);
+                  setRemoteClaimSessions((prev) => prev.filter((s) => s.orderId !== orderId));
+                  try {
+                    localStorage.removeItem("src_pending_checkout_hint");
+                  } catch {}
+
+                  if (registration) {
+                    const matchedEv = findMatchingEvent(events, registration);
+                    const newPassRecord: RegistrationRecord = {
+                      ...registration,
+                      id: registration.id || registration.registrationId,
+                      registrationId: registration.registrationId || registration.id,
+                      eventId: registration.eventId || registration.eventSlug || matchedEv?.id || "",
+                      eventName: registration.eventName || registration.eventTitle || matchedEv?.name || "SRC Event",
+                      eventDate: registration.eventDate || matchedEv?.date || "",
+                      eventTime: registration.eventTime || matchedEv?.time || "",
+                      venue: registration.venue || matchedEv?.venue || "JDCOEM Campus",
+                      participantName: registration.participantName || registration.leaderName || user?.displayName || "Student",
+                      paymentStatus: registration.paymentStatus || (status === "PAID" ? "PAID" : "PENDING"),
+                      status: registration.status || (status === "PAID" ? "CONFIRMED" : "PENDING"),
+                    };
+                    setRegistrations((prev) => {
+                      const filtered = prev.filter((p) => p.id !== newPassRecord.id);
+                      return [newPassRecord, ...filtered];
+                    });
+                    try {
+                      const local = JSON.parse(localStorage.getItem("src_local_registrations") || "[]");
+                      const updated = [registration, ...local.filter((r: any) => r.id !== registration.id)];
+                      localStorage.setItem("src_local_registrations", JSON.stringify(updated));
+                      window.dispatchEvent(new CustomEvent("src_registrations_updated", { detail: updated }));
+                    } catch {}
+                  }
+                }}
+              />
+
               {/* Passes Cards List (Independent Non-Blocking Skeleton) */}
               {isInitialLoading ? (
                 <SectionCardSkeleton variant="row" count={3} />
@@ -3544,13 +3728,26 @@ export default function StudentDashboardPage() {
                       Explore ongoing collegiate festivals, hackathons, cultural contests, and workshops to claim your scannable pass.
                     </p>
                   </div>
-                  <Link
-                    href="/events"
-                    className="inline-flex items-center gap-2 px-5 py-3 rounded-2xl bg-[#E78023] hover:bg-[#d57017] text-white text-xs font-bold uppercase tracking-wider shadow-md shadow-[#E78023]/20 transition-all cursor-pointer"
-                  >
-                    <span>Browse College Events</span>
-                    <ArrowRight className="w-4 h-4" />
-                  </Link>
+                  <div className="flex flex-col sm:flex-row items-center justify-center gap-3 pt-1">
+                    <Link
+                      href="/events"
+                      className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-3 rounded-2xl bg-[#E78023] hover:bg-[#d57017] text-white text-xs font-bold uppercase tracking-wider shadow-md shadow-[#E78023]/20 transition-all cursor-pointer min-h-[44px]"
+                    >
+                      <span>Browse College Events</span>
+                      <ArrowRight className="w-4 h-4" />
+                    </Link>
+                    <button
+                      type="button"
+                      onClick={handleCheckIncompletePayments}
+                      disabled={isCheckingIncomplete}
+                      className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 py-3 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold transition-colors cursor-pointer disabled:opacity-60 min-h-[44px]"
+                    >
+                      <span>{isCheckingIncomplete ? "Checking..." : "Paid recently? Check Incomplete Payments"}</span>
+                    </button>
+                  </div>
+                  {incompleteCheckFeedback && (
+                    <p className="text-xs text-slate-500 font-medium pt-1">{incompleteCheckFeedback}</p>
+                  )}
                 </div>
               ) : (
                 <div className="space-y-4">
@@ -3725,6 +3922,20 @@ export default function StudentDashboardPage() {
                       </div>
                     );
                   })}
+
+                  <div className="pt-2 flex flex-col sm:flex-row items-center justify-between gap-2 px-1">
+                    <button
+                      type="button"
+                      onClick={handleCheckIncompletePayments}
+                      disabled={isCheckingIncomplete}
+                      className="text-xs font-semibold text-slate-500 hover:text-[#17458F] transition-colors cursor-pointer disabled:opacity-60 min-h-[44px] sm:min-h-[32px] inline-flex items-center gap-1.5"
+                    >
+                      <span>{isCheckingIncomplete ? "Checking incomplete payments..." : "Paid recently and pass is missing? Check incomplete payments"}</span>
+                    </button>
+                    {incompleteCheckFeedback && (
+                      <span className="text-xs text-slate-500 font-medium">{incompleteCheckFeedback}</span>
+                    )}
+                  </div>
                 </div>
               )}
             </div>
