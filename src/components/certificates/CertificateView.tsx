@@ -410,25 +410,21 @@ export function CertificateView({
           </div>
         </div>
 
-        {/* Center: Organizing Club Logo (Guild Medallion Seal) */}
+        {/* Center: Organizing Club Logo */}
         {clubLogoSrc && (
           <div className="flex flex-col items-center justify-center shrink-0 px-2">
             <div
-              className="p-[2.5px] rounded-full shadow-md flex items-center justify-center"
+              className="relative h-[74px] w-[74px] rounded-full overflow-hidden bg-white border border-amber-400/75 flex items-center justify-center"
               style={{
-                background: "linear-gradient(135deg, #ECC878 0%, #D4AF37 40%, #A67C1E 70%, #F5DEB3 100%)",
+                boxShadow: "0 6px 18px rgba(15, 23, 42, 0.14), 0 2px 6px rgba(15, 23, 42, 0.08)",
               }}
             >
-              <div className="p-[1.5px] rounded-full bg-slate-900/10 flex items-center justify-center">
-                <div className="relative h-16 w-16 rounded-full overflow-hidden bg-white shadow-xs border-2 border-amber-500/90 flex items-center justify-center">
-                  <img
-                    src={clubLogoSrc}
-                    alt={certificate.organizerClub || "Event Club"}
-                    crossOrigin="anonymous"
-                    className="w-full h-full object-cover rounded-full"
-                  />
-                </div>
-              </div>
+              <img
+                src={clubLogoSrc}
+                alt={certificate.organizerClub || "Event Club"}
+                crossOrigin="anonymous"
+                className="w-full h-full object-cover rounded-full scale-[1.03]"
+              />
             </div>
           </div>
         )}
