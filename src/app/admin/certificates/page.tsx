@@ -872,11 +872,7 @@ function AdminCertificatesContent() {
         currentEvent.organizerClubSlug || currentEvent.organizer
       );
       if (matchedClub) {
-        const logo =
-          matchedClub.logoImage ||
-          matchedClub.cardImage ||
-          matchedClub.heroImage ||
-          "";
+        const logo = matchedClub.logoImage || "";
         setClubLogoUrl(logo);
       } else {
         setClubLogoUrl("");

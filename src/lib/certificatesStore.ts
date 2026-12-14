@@ -1734,18 +1734,32 @@ export function isCentralizedCertificate(cert?: Partial<CertificateRecord> | nul
  * 4. Events catalog (`getStoredEvents()`) matched by eventId, eventSlug, or eventName
  * 5. LocalStorage event-specific caches (`src_club_logo_*`)
  */
+const isClubBannerFallback = (url: string | undefined, club: any): boolean => {
+  const clean = (url || "").trim();
+  if (!clean || !club) return false;
+  const logo = (club.logoImage || "").trim();
+  if (logo && clean === logo) return false;
+  return clean === (club.cardImage || "").trim() || clean === (club.heroImage || "").trim();
+};
+
 export function resolveCertificateClubLogoSync(cert: Partial<CertificateRecord>): string {
   if (!cert) return "";
   if (isCentralizedCertificate(cert)) return "";
-  if (cert.clubLogoUrl && cert.clubLogoUrl.trim()) return cert.clubLogoUrl.trim();
 
-  // 1. Try clubs roster by organizerClubSlug or organizerClub
+  let matchedClub: any = null;
   try {
     const clubs = getStoredClubs();
-    const matched = findClub(clubs, cert.organizerClubSlug || cert.organizerClub || "");
-    const logo = matched?.logoImage || matched?.cardImage || matched?.heroImage;
-    if (logo && logo.trim()) return logo.trim();
+    matchedClub = findClub(clubs, cert.organizerClubSlug || cert.organizerClub || "");
   } catch {}
+
+  if (cert.clubLogoUrl && cert.clubLogoUrl.trim() && !isClubBannerFallback(cert.clubLogoUrl, matchedClub)) {
+    return cert.clubLogoUrl.trim();
+  }
+
+  // 1. Try clubs roster by organizerClubSlug or organizerClub (strictly logoImage, never cardImage/heroImage)
+  if (matchedClub?.logoImage && matchedClub.logoImage.trim()) {
+    return matchedClub.logoImage.trim();
+  }
 
   // 2. Try events roster by eventId, eventSlug, or eventName
   try {
@@ -1762,10 +1776,11 @@ export function resolveCertificateClubLogoSync(cert: Partial<CertificateRecord>)
       const evSlug = (matchedEv.organizerClubSlug || "").toLowerCase().trim();
       if (evSlug === "src-council" || evOrg === "src jdcoem" || evOrg.includes("council")) return "";
 
-      if ((matchedEv as any).clubLogoUrl) return (matchedEv as any).clubLogoUrl;
       const clubs = getStoredClubs();
       const matched = findClub(clubs, matchedEv.organizerClubSlug || matchedEv.organizer || "");
-      const logo = matched?.logoImage || matched?.cardImage || matched?.heroImage;
+      const evClubLogo = (matchedEv as any).clubLogoUrl;
+      if (evClubLogo && !isClubBannerFallback(evClubLogo, matched)) return evClubLogo;
+      const logo = matched?.logoImage;
       if (logo && logo.trim()) return logo.trim();
     }
   } catch {}
@@ -1897,16 +1912,27 @@ export async function hydrateFullCertificate(cert: CertificateRecord): Promise<C
     });
   }
 
-  // 4. Hydrate club logo if missing (strictly skip for centralised events)
+  // 4. Hydrate club logo if missing or if it was accidentally saved as a club banner (cardImage/heroImage)
   if (isCentralizedCertificate(hydrated)) {
     hydrated.clubLogoUrl = "";
-  } else if (!hydrated.clubLogoUrl || !hydrated.clubLogoUrl.trim()) {
+  } else {
+    let isBanner = false;
     try {
-      const logo = await resolveCertificateClubLogoAsync(hydrated);
-      if (logo && logo.trim()) {
-        hydrated.clubLogoUrl = logo.trim();
+      const clubs = getStoredClubs();
+      const matched = findClub(clubs, hydrated.organizerClubSlug || hydrated.organizerClub || "");
+      isBanner = isClubBannerFallback(hydrated.clubLogoUrl, matched);
+      if (isBanner) {
+        hydrated.clubLogoUrl = matched?.logoImage?.trim() || "";
       }
     } catch {}
+    if (!hydrated.clubLogoUrl || !hydrated.clubLogoUrl.trim()) {
+      try {
+        const logo = await resolveCertificateClubLogoAsync(hydrated);
+        if (logo && logo.trim()) {
+          hydrated.clubLogoUrl = logo.trim();
+        }
+      } catch {}
+    }
   }
 
   return hydrated;
@@ -1919,6 +1945,13 @@ export async function hydrateCertificateClubLogo(cert: CertificateRecord): Promi
   if (isCentralizedCertificate(cert)) {
     return { ...cert, clubLogoUrl: "" };
   }
+  try {
+    const clubs = getStoredClubs();
+    const matched = findClub(clubs, cert.organizerClubSlug || cert.organizerClub || "");
+    if (isClubBannerFallback(cert.clubLogoUrl, matched)) {
+      return { ...cert, clubLogoUrl: matched?.logoImage?.trim() || "" };
+    }
+  } catch {}
   if (cert.clubLogoUrl && cert.clubLogoUrl.trim()) return cert;
   const logo = await resolveCertificateClubLogoAsync(cert);
   if (logo) {
