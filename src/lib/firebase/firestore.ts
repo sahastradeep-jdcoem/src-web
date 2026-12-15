@@ -3740,13 +3740,29 @@ export function subscribeToTenureEventsFromFirestore(
   let retryTimer: NodeJS.Timeout | null = null;
   let retryAttempt = 0;
 
-  const attach = () => {
+  const attach = async () => {
     if (unsub) {
       unsub();
       unsub = null;
     }
     if (isDisposed || !db) return;
     if (auth && !auth.currentUser) return;
+
+    const tombstones = new Set<string>();
+    try {
+      const tombSnap = await getDoc(doc(db, SITE_CONTENT_COLLECTION, "deleted_events_tombstones"));
+      if (tombSnap.exists()) {
+        const tData = tombSnap.data();
+        if (tData) {
+          Object.keys(tData).forEach((k) => {
+            if (tData[k] === true) tombstones.add(k.toLowerCase().trim());
+          });
+        }
+      }
+    } catch {
+      // Non-blocking: proceed even if tombstone read fails offline
+    }
+    if (isDisposed || !db) return;
 
     const q = query(collection(db, EVENTS_COLLECTION), where("tenureId", "==", cleanTenureId));
 
@@ -3756,9 +3772,14 @@ export function subscribeToTenureEventsFromFirestore(
         retryAttempt = 0;
         const list: EventItem[] = [];
         snapshot.docs.forEach((d) => {
+          const docIdLower = d.id.toLowerCase().trim();
+          if (tombstones.has(docIdLower)) return;
           const data = d.data();
           const name = typeof data?.name === "string" ? data.name.trim() : "";
           if (!name) return;
+          const idKey = String(data.id || d.id).toLowerCase().trim();
+          const slugKey = String(data.slug || "").toLowerCase().trim();
+          if (tombstones.has(idKey) || (slugKey && tombstones.has(slugKey))) return;
           list.push({ id: d.id, ...data, name } as EventItem);
         });
         trackFirestoreOp("read", "tenure_events_snapshot", snapshot.size);

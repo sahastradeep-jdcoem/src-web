@@ -149,10 +149,28 @@ export default function EventsPage() {
       }
     }, 3500);
 
+    let lastFocusRefresh = Date.now();
+    const handleVisibilityRefresh = () => {
+      if (document.visibilityState !== "visible") return;
+      if (Date.now() - lastFocusRefresh < 30_000) return;
+      lastFocusRefresh = Date.now();
+      fetchPublicCatalog("events", { force: true })
+        .then((cat) => {
+          if (!active) return;
+          if (Array.isArray(cat?.events)) {
+            hasSynced.current = true;
+            setEventsList(cat.events);
+          }
+          refreshTenures();
+        })
+        .catch(() => {});
+    };
+
     window.addEventListener("src_events_updated", handleEventsUpdate);
     window.addEventListener("src_tenures_updated", handleTenuresUpdate);
     window.addEventListener("src_tenure_changed", handleTenuresUpdate);
     window.addEventListener("storage", handleStorage);
+    document.addEventListener("visibilitychange", handleVisibilityRefresh);
 
     return () => {
       active = false;
@@ -161,6 +179,7 @@ export default function EventsPage() {
       window.removeEventListener("src_tenures_updated", handleTenuresUpdate);
       window.removeEventListener("src_tenure_changed", handleTenuresUpdate);
       window.removeEventListener("storage", handleStorage);
+      document.removeEventListener("visibilitychange", handleVisibilityRefresh);
     };
   }, []);
 

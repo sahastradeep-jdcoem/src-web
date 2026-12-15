@@ -1499,6 +1499,20 @@ export function subscribeToEvents(callback: (events: EventItem[]) => void): () =
   });
 }
 
+function isCurrentActiveTenureId(tenureId: string): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    const raw = localStorage.getItem("src_council_tenures");
+    if (!raw) return true;
+    const tenures = JSON.parse(raw);
+    if (!Array.isArray(tenures) || tenures.length === 0) return true;
+    const current = tenures.find((t: any) => t?.isCurrent) || tenures.find((t: any) => t?.status === "active") || tenures[0];
+    return !current?.id || current.id === tenureId;
+  } catch {
+    return true;
+  }
+}
+
 export function subscribeToTenureEvents(
   tenureId: string,
   callback: (events: EventItem[]) => void
@@ -1508,14 +1522,12 @@ export function subscribeToTenureEvents(
   }
   return subscribeToTenureEventsFromFirestore(tenureId, (remote) => {
     if (remote !== null && Array.isArray(remote)) {
-      const hasQueuedOfflineEventWrite = getPendingQueue().some(
-        (item) => item.docId === "events" || item.docId.startsWith("event_")
-      );
-      if (hasQueuedOfflineEventWrite) return;
       const sanitized = sanitizeEventsList(remote);
-      inMemoryEvents = sanitized;
-      if (typeof window !== "undefined") {
-        safeWriteEventsToLocalStorage(sanitized);
+      if (isCurrentActiveTenureId(tenureId)) {
+        inMemoryEvents = sanitized;
+        if (typeof window !== "undefined") {
+          safeWriteEventsToLocalStorage(sanitized);
+        }
       }
       callback(sanitized);
     }

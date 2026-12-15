@@ -545,17 +545,16 @@ export default function AdminEventsPage() {
       return;
     }
     const nextAudience: TargetAudience = evt.targetAudience === "jdcoem_only" ? "inter_college" : "jdcoem_only";
+    const updatedEvent: EventItem = {
+      ...evt,
+      targetAudience: nextAudience,
+      isInterCollege: nextAudience === "inter_college",
+    };
     const updated = eventsList.map((e) =>
-      e.id === evt.id || e.slug === evt.slug
-        ? {
-            ...e,
-            targetAudience: nextAudience,
-            isInterCollege: nextAudience === "inter_college",
-          }
-        : e
+      e.id === evt.id || e.slug === evt.slug ? updatedEvent : e
     );
     setEventsList(updated);
-    await saveStoredEvents(updated);
+    await saveStoredEvent(updatedEvent);
     showNotice(
       `Updated eligibility for "${evt.name}" to ${
         nextAudience === "inter_college" ? "INTER-COLLEGE (OPEN TO ALL)" : "JDCOEM STUDENTS ONLY"
@@ -569,9 +568,13 @@ export default function AdminEventsPage() {
       return;
     }
     const nextFeatured = !evt.isFeatured;
+    const updatedEvent: EventItem = { ...evt, isFeatured: nextFeatured };
+    const previouslyFeatured = nextFeatured
+      ? eventsList.filter((e) => e.isFeatured && e.id !== evt.id && e.slug !== evt.slug)
+      : [];
     const updated = eventsList.map((e) => {
       if (e.id === evt.id || e.slug === evt.slug) {
-        return { ...e, isFeatured: nextFeatured };
+        return updatedEvent;
       }
       if (nextFeatured) {
         return { ...e, isFeatured: false };
@@ -580,7 +583,10 @@ export default function AdminEventsPage() {
     });
     setEventsList(updated);
     try {
-      await saveStoredEvents(updated);
+      await saveStoredEvent(updatedEvent);
+      for (const prev of previouslyFeatured) {
+        await saveStoredEvent({ ...prev, isFeatured: false });
+      }
       showNotice(
         nextFeatured
           ? `"${evt.name}" is now designated as the Flagship Spotlight event.`
@@ -613,7 +619,7 @@ export default function AdminEventsPage() {
     );
     setEventsList(updated);
     try {
-      await saveStoredEvents(updated);
+      await saveStoredEvent(updatedEvent);
       showNotice(
         nextLive
           ? `"${evt.name}" is now live and visible to students.`
@@ -1102,20 +1108,25 @@ export default function AdminEventsPage() {
       const targetName = eventToCancel.name;
       const nowIso = new Date().toISOString();
 
+      const targetMatch = (e: EventItem) => e.id === targetId || e.slug === targetSlug;
+      const targetEvent = eventsList.find(targetMatch);
+      const cancelledEvent: EventItem | null = targetEvent
+        ? {
+            ...targetEvent,
+            status: "Cancelled" as const,
+            isCancelled: true,
+            cancelledAt: nowIso,
+            cancellationNotice: cleanNotice,
+          }
+        : null;
       const updated = eventsList.map((e) =>
-        e.id === targetId || e.slug === targetSlug
-          ? {
-              ...e,
-              status: "Cancelled" as const,
-              isCancelled: true,
-              cancelledAt: nowIso,
-              cancellationNotice: cleanNotice,
-            }
-          : e
+        targetMatch(e) && cancelledEvent ? cancelledEvent : e
       );
 
       setEventsList(updated);
-      await saveStoredEvents(updated);
+      if (cancelledEvent) {
+        await saveStoredEvent(cancelledEvent);
+      }
 
       // Bulk-cancel all active delegate passes in Firestore & local storage
       const count = await cancelEventRegistrations(targetId, targetSlug, targetName, cleanNotice);
@@ -1143,20 +1154,19 @@ export default function AdminEventsPage() {
       ? "Completed"
       : "Registration Open";
 
+    const restoredEvent: EventItem = {
+      ...evt,
+      status: restoredStatus,
+      isCancelled: false,
+      cancelledAt: undefined,
+      cancellationNotice: undefined,
+    };
     const updated = eventsList.map((e) =>
-      e.id === evt.id || e.slug === evt.slug
-        ? {
-            ...e,
-            status: restoredStatus,
-            isCancelled: false,
-            cancelledAt: undefined,
-            cancellationNotice: undefined,
-          }
-        : e
+      e.id === evt.id || e.slug === evt.slug ? restoredEvent : e
     );
 
     setEventsList(updated);
-    await saveStoredEvents(updated);
+    await saveStoredEvent(restoredEvent);
     const restoredCount = await restoreEventRegistrations(evt.id, evt.slug, evt.name);
     showNotice(
       `Restored "${evt.name}" (${restoredStatus}).${restoredCount > 0 ? ` ${restoredCount} pass${restoredCount === 1 ? "" : "es"} restored.` : ""}`
