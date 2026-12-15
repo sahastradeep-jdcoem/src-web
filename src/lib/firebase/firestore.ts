@@ -3735,11 +3735,6 @@ export function subscribeToTenureEventsFromFirestore(
     return subscribeToEventsFromFirestore(callback);
   }
 
-  const deltaBucketKey = `events:tenure:${cleanTenureId}`;
-  let cachedDocsMap: Record<string, EventItem> = {};
-  let lastSyncedMillis: number | null = null;
-  let deltaFallback = false;
-  let hasReceivedServerSnapshot = false;
   let isDisposed = false;
   let unsub: (() => void) | null = null;
   let retryTimer: NodeJS.Timeout | null = null;
@@ -3753,18 +3748,11 @@ export function subscribeToTenureEventsFromFirestore(
     if (isDisposed || !db) return;
     if (auth && !auth.currentUser) return;
 
-    const useDelta = !deltaFallback && lastSyncedMillis !== null;
-    const q = useDelta
-      ? query(
-          collection(db, EVENTS_COLLECTION),
-          where("tenureId", "==", cleanTenureId),
-          where("deltaServerAt", ">", Timestamp.fromMillis(Math.max(0, lastSyncedMillis! - DELTA_OVERLAP_MS)))
-        )
-      : query(collection(db, EVENTS_COLLECTION), where("tenureId", "==", cleanTenureId));
+    const q = query(collection(db, EVENTS_COLLECTION), where("tenureId", "==", cleanTenureId));
 
     unsub = onSnapshot(
       q,
-      async (snapshot) => {
+      (snapshot) => {
         retryAttempt = 0;
         const list: EventItem[] = [];
         snapshot.docs.forEach((d) => {
@@ -3773,30 +3761,10 @@ export function subscribeToTenureEventsFromFirestore(
           if (!name) return;
           list.push({ id: d.id, ...data, name } as EventItem);
         });
-        trackFirestoreOp("read", useDelta ? "tenure_events_delta" : "tenure_events_snapshot", snapshot.size);
-        if (!snapshot.metadata.hasPendingWrites) {
-          hasReceivedServerSnapshot = true;
-        }
-        if (!deltaFallback) {
-          const res = await mergeDeltaDocs(deltaBucketKey, list, {
-            isConfirmedServer: !snapshot.metadata.hasPendingWrites,
-            isFullSeed: !useDelta,
-            currentDocsMap: cachedDocsMap,
-            currentLastSyncedMillis: lastSyncedMillis,
-          });
-          cachedDocsMap = res.docsMap;
-          lastSyncedMillis = res.lastSyncedMillis;
-          callback(res.docs);
-        } else {
-          callback(list);
-        }
+        trackFirestoreOp("read", "tenure_events_snapshot", snapshot.size);
+        callback(list);
       },
       (error: any) => {
-        if (useDelta && (error?.code === "failed-precondition" || String(error?.message || "").includes("index"))) {
-          deltaFallback = true;
-          attach();
-          return;
-        }
         console.warn(`Tenure events listener notice (${cleanTenureId}):`, error);
         unsub = null;
         if (!isDisposed && !retryTimer) {
@@ -3811,17 +3779,7 @@ export function subscribeToTenureEventsFromFirestore(
     );
   };
 
-  void (async () => {
-    const bucket = await getDeltaBucket<EventItem>(deltaBucketKey);
-    if (isDisposed) return;
-    cachedDocsMap = bucket.docsMap;
-    lastSyncedMillis = bucket.lastSyncedMillis;
-    const initialDocs = Object.values(cachedDocsMap);
-    if (initialDocs.length > 0 && !hasReceivedServerSnapshot) {
-      callback(initialDocs);
-    }
-    attach();
-  })();
+  attach();
 
   const authUnsub = auth
     ? onAuthStateChanged(auth, (fbUser) => {
