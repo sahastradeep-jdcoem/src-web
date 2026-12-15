@@ -162,8 +162,9 @@ export async function fetchPublicCatalog(
 
 /**
  * Invalidates the server-side public catalog cache after an admin save.
+ * Awaits the POST (with a 2s timeout) so an immediate page refresh sees fresh data.
  */
-export function invalidatePublicCatalogOnServer(scope: "events" | "all" = "all"): void {
+export async function invalidatePublicCatalogOnServer(scope: "events" | "all" = "all"): Promise<void> {
   if (scope === "events") {
     for (const key of Array.from(clientMemoryCache.keys())) {
       if (key.startsWith("events:") || key.startsWith("home:") || key === "all:") {
@@ -174,9 +175,18 @@ export function invalidatePublicCatalogOnServer(scope: "events" | "all" = "all")
     clientMemoryCache.clear();
   }
   if (typeof window === "undefined") return;
-  fetch("/api/public/catalog", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ scope }),
-  }).catch(() => {});
+  const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+  const timeoutId = controller ? setTimeout(() => controller.abort(), 2000) : null;
+  try {
+    await fetch("/api/public/catalog", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ scope }),
+      signal: controller?.signal,
+    });
+  } catch {
+    // Best-effort invalidation (may abort on offline/timeout)
+  } finally {
+    if (timeoutId) clearTimeout(timeoutId);
+  }
 }

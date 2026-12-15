@@ -44,7 +44,8 @@ import {
 import { cn } from "@/lib/utils";
 import { 
   getStoredEvents, 
-  saveStoredEvents, 
+  saveStoredEvents,
+  saveStoredEvent,
   syncEventsFromFirestore,
   subscribeToEvents,
   subscribeToTenureEvents,
@@ -509,7 +510,7 @@ export default function AdminEventsPage() {
               phone: (formData.coordinatorContact.phone || "").trim(),
             }
           : undefined,
-      tenureId: resolvedTenure?.id || getCurrentTenure()?.id,
+      tenureId: resolvedTenure?.id || (selectedTenureId !== "all" ? selectedTenureId : undefined) || getCurrentTenure()?.id,
       tenureLabel: resolvedTenure?.label || getCurrentTenure()?.label,
       gateCheckInBtIds: Array.isArray(formData.gateCheckInBtIds) ? formData.gateCheckInBtIds : [],
       eventAccessBtIds: Array.isArray(formData.eventAccessBtIds) ? formData.eventAccessBtIds : [],
@@ -522,7 +523,10 @@ export default function AdminEventsPage() {
       : [created, ...eventsList];
     setEventsList(updated);
     try {
-      await saveStoredEvents(updated);
+      await saveStoredEvent(created);
+      if (created.isFeatured) {
+        await saveStoredEvents(updated);
+      }
       setIsCreateOpen(false);
       showNotice(
         asDraft
@@ -535,7 +539,7 @@ export default function AdminEventsPage() {
     }
   };
 
-  const handleToggleAudience = (evt: EventItem) => {
+  const handleToggleAudience = async (evt: EventItem) => {
     if (isScopedEventManager && !canUserManageEvent(evt, adminAccess, user?.btId, eventsList)) {
       showNotice("You do not have permission to manage this event.");
       return;
@@ -551,7 +555,7 @@ export default function AdminEventsPage() {
         : e
     );
     setEventsList(updated);
-    saveStoredEvents(updated);
+    await saveStoredEvents(updated);
     showNotice(
       `Updated eligibility for "${evt.name}" to ${
         nextAudience === "inter_college" ? "INTER-COLLEGE (OPEN TO ALL)" : "JDCOEM STUDENTS ONLY"
@@ -913,7 +917,7 @@ export default function AdminEventsPage() {
               phone: (formData.coordinatorContact.phone || "").trim(),
             }
           : undefined,
-      tenureId: resolvedTenure?.id || editingEvent.tenureId || getCurrentTenure()?.id,
+      tenureId: resolvedTenure?.id || editingEvent.tenureId || (selectedTenureId !== "all" ? selectedTenureId : undefined) || getCurrentTenure()?.id,
       tenureLabel: resolvedTenure?.label || editingEvent.tenureLabel || getCurrentTenure()?.label,
       gateCheckInBtIds: Array.isArray(formData.gateCheckInBtIds) ? formData.gateCheckInBtIds : [],
       eventAccessBtIds: Array.isArray(formData.eventAccessBtIds) ? formData.eventAccessBtIds : [],
@@ -921,15 +925,17 @@ export default function AdminEventsPage() {
       eligibleYears: Array.isArray(formData.eligibleYears) ? formData.eligibleYears : undefined,
     };
 
-    const hasItem = eventsList.some(targetMatch);
+    const existingMatch = eventsList.find(targetMatch);
+    const mergedEdited: EventItem = existingMatch ? { ...existingMatch, ...editedItem } : editedItem;
+    const hasItem = Boolean(existingMatch);
     const updated = hasItem
       ? eventsList.map((item) => {
-          if (targetMatch(item)) return { ...item, ...editedItem };
+          if (targetMatch(item)) return mergedEdited;
           if (editedItem.isFeatured) return { ...item, isFeatured: false };
           return item;
         })
       : [
-          editedItem,
+          mergedEdited,
           ...(editedItem.isFeatured
             ? eventsList.map((e) => ({ ...e, isFeatured: false }))
             : eventsList),
@@ -937,7 +943,10 @@ export default function AdminEventsPage() {
 
     setEventsList(updated);
     try {
-      await saveStoredEvents(updated);
+      await saveStoredEvent(mergedEdited);
+      if (editedItem.isFeatured) {
+        await saveStoredEvents(updated);
+      }
       setEditingEvent(null);
       showNotice(
         asDraft === true
@@ -1106,7 +1115,7 @@ export default function AdminEventsPage() {
       );
 
       setEventsList(updated);
-      saveStoredEvents(updated);
+      await saveStoredEvents(updated);
 
       // Bulk-cancel all active delegate passes in Firestore & local storage
       const count = await cancelEventRegistrations(targetId, targetSlug, targetName, cleanNotice);
@@ -1147,7 +1156,7 @@ export default function AdminEventsPage() {
     );
 
     setEventsList(updated);
-    saveStoredEvents(updated);
+    await saveStoredEvents(updated);
     const restoredCount = await restoreEventRegistrations(evt.id, evt.slug, evt.name);
     showNotice(
       `Restored "${evt.name}" (${restoredStatus}).${restoredCount > 0 ? ` ${restoredCount} pass${restoredCount === 1 ? "" : "es"} restored.` : ""}`

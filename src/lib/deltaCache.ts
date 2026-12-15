@@ -201,9 +201,40 @@ export async function mergeDeltaDocs<T extends Record<string, any>>(
     savedAt: Date.now(),
   };
 
-  // Persist asynchronously without blocking UI emission
-  void putDeltaBucket(bucketKey, nextBucket);
+  // Await IndexedDB persistence so immediate page refreshes never read a stale bucket
+  await putDeltaBucket(bucketKey, nextBucket);
 
   const activeDocs = Object.values(nextMap).filter((d: any) => d && d.isDeleted !== true) as T[];
   return { docs: activeDocs, docsMap: nextMap, lastSyncedMillis: maxMillis };
+}
+
+/**
+ * Immediately upserts or removes a confirmed cloud-written document in an existing
+ * IndexedDB delta bucket so refreshes never flash stale IndexedDB data.
+ */
+export async function upsertDocInDeltaBucket<T extends Record<string, any>>(
+  bucketKey: string,
+  docItem: T,
+  options?: { remove?: boolean }
+): Promise<void> {
+  if (typeof window === "undefined") return;
+  const id = String(docItem?.id || "").trim();
+  if (!id) return;
+  try {
+    const existing = await getDeltaBucket<T>(bucketKey);
+    const nextMap: Record<string, T> = { ...existing.docsMap };
+    if (options?.remove || docItem?.isDeleted === true) {
+      delete nextMap[id];
+    } else {
+      nextMap[id] = sanitizeForIndexedDb(docItem);
+    }
+    await putDeltaBucket(bucketKey, {
+      docsMap: nextMap,
+      lastSyncedMillis: existing.lastSyncedMillis,
+      keysHash: existing.keysHash,
+      savedAt: Date.now(),
+    });
+  } catch {
+    // Best-effort cache update
+  }
 }

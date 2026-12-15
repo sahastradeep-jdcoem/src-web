@@ -19,11 +19,13 @@ import {
   markLocalDelete,
   getLastLocalWriteTime,
   purgePendingQueueFor,
+  getPendingQueue,
   isSessionSyncFresh,
   markSessionSynced
 } from "./dataSyncEngine";
 import { safeStorageSet } from "@/lib/safeStorage";
 import { invalidatePublicCatalogOnServer } from "@/lib/publicCatalog";
+import { upsertDocInDeltaBucket } from "@/lib/deltaCache";
 
 const EVENTS_STORAGE_KEY = "src_events";
 
@@ -1294,7 +1296,10 @@ export async function saveStoredEvent(event: EventItem): Promise<void> {
   let cloudWriteError: any = null;
   try {
     await saveEventToFirestore(sanitized);
-    invalidatePublicCatalogOnServer("events");
+    if (sanitized.tenureId) {
+      await upsertDocInDeltaBucket(`events:tenure:${sanitized.tenureId}`, { ...sanitized, id: docId });
+    }
+    await invalidatePublicCatalogOnServer("events");
   } catch (err) {
     console.warn(`Firestore direct write failed for event [${docId}], enqueuing:`, err);
     cloudWriteError = err;
@@ -1343,6 +1348,9 @@ export async function saveStoredEvents(events: EventItem[]): Promise<void> {
       markLocalWrite(docId);
       try {
         await saveEventToFirestore(e);
+        if (e.tenureId) {
+          await upsertDocInDeltaBucket(`events:tenure:${e.tenureId}`, { ...e, id: docId });
+        }
       } catch (err) {
         console.warn(`Firestore write for event [${docId}] failed, enqueuing:`, err);
         enqueueCloudWrite(`event_${docId}`, e, `Event: ${e.name}`);
@@ -1354,13 +1362,16 @@ export async function saveStoredEvents(events: EventItem[]): Promise<void> {
     const deletePromises = deletedEvents.map(async (d) => {
       const docId = getEventDocId(d);
       await deleteEventFromFirestore(docId);
+      if (d.tenureId) {
+        await upsertDocInDeltaBucket(`events:tenure:${d.tenureId}`, { ...d, id: docId }, { remove: true });
+      }
     });
 
     const writeResults = await Promise.allSettled(writePromises);
     await Promise.allSettled(deletePromises);
 
     if (changedEvents.length > 0 || deletedEvents.length > 0) {
-      invalidatePublicCatalogOnServer("events");
+      await invalidatePublicCatalogOnServer("events");
     }
 
     const firstRejected = writeResults.find((r) => r.status === "rejected");
@@ -1497,8 +1508,15 @@ export function subscribeToTenureEvents(
   }
   return subscribeToTenureEventsFromFirestore(tenureId, (remote) => {
     if (remote !== null && Array.isArray(remote)) {
-      if (hasPendingWritesFor("events")) return;
+      const hasQueuedOfflineEventWrite = getPendingQueue().some(
+        (item) => item.docId === "events" || item.docId.startsWith("event_")
+      );
+      if (hasQueuedOfflineEventWrite) return;
       const sanitized = sanitizeEventsList(remote);
+      inMemoryEvents = sanitized;
+      if (typeof window !== "undefined") {
+        safeWriteEventsToLocalStorage(sanitized);
+      }
       callback(sanitized);
     }
   });

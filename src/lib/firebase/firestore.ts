@@ -3247,11 +3247,20 @@ export async function saveEventToFirestore(event: EventItem): Promise<void> {
       const eventDocRef = doc(db, EVENTS_COLLECTION, docId);
       await setDoc(eventDocRef, firestorePayload, { merge: true });
       if (typeof window !== "undefined") {
-        fetch("/api/public/catalog", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ scope: "events" }),
-        }).catch(() => {});
+        const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+        const timeoutId = controller ? setTimeout(() => controller.abort(), 2000) : null;
+        try {
+          await fetch("/api/public/catalog", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ scope: "events" }),
+            signal: controller?.signal,
+          });
+        } catch {
+          // Best-effort cache invalidation
+        } finally {
+          if (timeoutId) clearTimeout(timeoutId);
+        }
       }
     }
   } catch (error: any) {
@@ -3351,11 +3360,20 @@ export async function deleteEventPermanentlyFromFirestore(
       }
 
       if (typeof window !== "undefined") {
-        fetch("/api/public/catalog", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ scope: "events" }),
-        }).catch(() => {});
+        const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+        const timeoutId = controller ? setTimeout(() => controller.abort(), 2000) : null;
+        try {
+          await fetch("/api/public/catalog", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ scope: "events" }),
+            signal: controller?.signal,
+          });
+        } catch {
+          // Best-effort cache invalidation
+        } finally {
+          if (timeoutId) clearTimeout(timeoutId);
+        }
       }
     }
   } catch (error) {
@@ -3721,6 +3739,7 @@ export function subscribeToTenureEventsFromFirestore(
   let cachedDocsMap: Record<string, EventItem> = {};
   let lastSyncedMillis: number | null = null;
   let deltaFallback = false;
+  let hasReceivedServerSnapshot = false;
   let isDisposed = false;
   let unsub: (() => void) | null = null;
   let retryTimer: NodeJS.Timeout | null = null;
@@ -3755,6 +3774,9 @@ export function subscribeToTenureEventsFromFirestore(
           list.push({ id: d.id, ...data, name } as EventItem);
         });
         trackFirestoreOp("read", useDelta ? "tenure_events_delta" : "tenure_events_snapshot", snapshot.size);
+        if (!snapshot.metadata.hasPendingWrites) {
+          hasReceivedServerSnapshot = true;
+        }
         if (!deltaFallback) {
           const res = await mergeDeltaDocs(deltaBucketKey, list, {
             isConfirmedServer: !snapshot.metadata.hasPendingWrites,
@@ -3795,7 +3817,7 @@ export function subscribeToTenureEventsFromFirestore(
     cachedDocsMap = bucket.docsMap;
     lastSyncedMillis = bucket.lastSyncedMillis;
     const initialDocs = Object.values(cachedDocsMap);
-    if (initialDocs.length > 0) {
+    if (initialDocs.length > 0 && !hasReceivedServerSnapshot) {
       callback(initialDocs);
     }
     attach();
