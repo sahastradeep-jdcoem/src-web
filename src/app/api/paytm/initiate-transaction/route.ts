@@ -4,6 +4,7 @@ export const dynamic = "force-dynamic";
 import { NextRequest, NextResponse } from "next/server";
 import { mockEvents } from "@/data/events";
 import { getEventFromFirestore, getSiteContentFromFirestore } from "@/lib/firebase/firestore";
+import { isRegistrationStartPending } from "@/lib/eventsStore";
 import { PublicPaymentConfig } from "@/lib/paymentConfigStore";
 import { serverTimestamp } from "@/lib/firebase/serverDb";
 
@@ -183,6 +184,15 @@ export async function POST(req: NextRequest) {
         (await getEventFromFirestore(String(eventId)).catch(() => null)) ||
         mockEvents.find((e) => e.id === eventId || e.slug === eventId);
       if (canonicalEvent) {
+        if (isRegistrationStartPending(canonicalEvent)) {
+          return NextResponse.json(
+            {
+              success: false,
+              error: `Registrations for ${canonicalEvent.name || "this event"} have not opened yet.`,
+            },
+            { status: 409 }
+          );
+        }
         if (canonicalEvent.status === "Registration Closed" || canonicalEvent.status === "Cancelled" || canonicalEvent.isCancelled) {
           return NextResponse.json(
             {

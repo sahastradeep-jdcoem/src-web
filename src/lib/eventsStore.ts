@@ -516,7 +516,30 @@ export function isEventRegistrationFull(
 }
 
 /**
- * Resolves the effective status of an event taking into account automatic completion, response caps, and future rescheduling.
+ * Returns true when an event has a future registrationStartDate (i.e. registrations have not opened yet).
+ */
+export function isRegistrationStartPending(
+  event: Partial<EventItem> | null | undefined
+): boolean {
+  if (!event || event.noRegistrationRequired || event.isParentFest) return false;
+  if (
+    event.isCancelled ||
+    event.status === "Cancelled" ||
+    event.status === "draft" ||
+    event.status === "Completed" ||
+    event.status === "Registration Closed" ||
+    event.status === "Coming Soon"
+  ) {
+    return false;
+  }
+  if (!event.registrationStartDate) return false;
+  const startTs = parseDateStringToTimestamp(event.registrationStartDate, false);
+  if (!startTs) return false;
+  return Date.now() < startTs;
+}
+
+/**
+ * Resolves the effective status of an event taking into account automatic completion, response caps, registration start dates, and future rescheduling.
  */
 export function getEventEffectiveStatus(
   event: Partial<EventItem> | null | undefined,
@@ -527,6 +550,7 @@ export function getEventEffectiveStatus(
   if (event.status === "draft") return "draft";
   if (event.status === "Coming Soon") return "Coming Soon";
   if (event.status === "Dates Coming Soon (Open)") {
+    if (isRegistrationStartPending(event)) return "Upcoming";
     if (isEventRegistrationFull(event, activeRegistrationCount)) return "Registration Closed";
     return "Dates Coming Soon (Open)";
   }
@@ -550,9 +574,24 @@ export function getEventEffectiveStatus(
     if (targetDateStr) {
       const endOfDayTs = parseDateStringToTimestamp(targetDateStr, true);
       if (endOfDayTs && Date.now() <= endOfDayTs) {
-        return event.noRegistrationRequired ? "Upcoming" : "Registration Open";
+        if (event.noRegistrationRequired) return "Upcoming";
+        return isRegistrationStartPending(event) ? "Upcoming" : "Registration Open";
       }
     }
+  }
+
+  // Auto-gate Registration Open before registrationStartDate, and auto-open Upcoming once registrationStartDate arrives
+  if (event.status === "Registration Open" && isRegistrationStartPending(event)) {
+    return "Upcoming";
+  }
+  if (
+    event.status === "Upcoming" &&
+    !event.noRegistrationRequired &&
+    !event.isParentFest &&
+    event.registrationStartDate &&
+    !isRegistrationStartPending(event)
+  ) {
+    return isRegistrationDeadlinePassed(event) ? "Registration Closed" : "Registration Open";
   }
 
   return event.status || "Upcoming";

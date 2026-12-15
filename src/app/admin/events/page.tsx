@@ -1676,21 +1676,24 @@ export default function AdminEventsPage() {
                           <Ticket className="w-3 h-3 text-emerald-600" />
                           <span>Walk-in Entry</span>
                         </span>
-                      ) : (
+                      ) : (() => {
+                        const activeRegCount = regCountsByKey[evt.slug] ?? regCountsByKey[evt.id] ?? 0;
+                        const effectiveEvtStatus = getEventEffectiveStatus(evt, activeRegCount);
+                        const isClosed =
+                          effectiveEvtStatus === "Registration Closed" ||
+                          ((effectiveEvtStatus === "Registration Open" || effectiveEvtStatus === "Dates Coming Soon (Open)") &&
+                            isRegistrationDeadlinePassed(evt));
+                        return (
                         <>
                           <Badge
                             variant={
                               isCancelled
                                 ? "rose"
-                                : evt.status === "Coming Soon"
+                                : effectiveEvtStatus === "Coming Soon" || effectiveEvtStatus === "Upcoming"
                                 ? "warning"
-                                : evt.status === "Upcoming"
-                                ? "warning"
-                                : evt.status === "Dates Coming Soon (Open)"
-                                ? (isRegistrationDeadlinePassed(evt) || isEventRegistrationFull(evt, regCountsByKey[evt.slug] ?? regCountsByKey[evt.id] ?? 0) ? "slate" : "orange")
-                                : evt.status === "Registration Open" && (isRegistrationDeadlinePassed(evt) || isEventRegistrationFull(evt, regCountsByKey[evt.slug] ?? regCountsByKey[evt.id] ?? 0))
-                                ? "slate"
-                                : evt.status === "Registration Open"
+                                : effectiveEvtStatus === "Dates Coming Soon (Open)"
+                                ? (isClosed ? "slate" : "orange")
+                                : effectiveEvtStatus === "Registration Open" && !isClosed
                                 ? "orange"
                                 : "slate"
                             }
@@ -1698,27 +1701,28 @@ export default function AdminEventsPage() {
                           >
                             {isCancelled
                               ? "Cancelled"
-                              : evt.status === "Dates Coming Soon (Open)"
-                              ? (isRegistrationDeadlinePassed(evt) || isEventRegistrationFull(evt, regCountsByKey[evt.slug] ?? regCountsByKey[evt.id] ?? 0) ? "Registration Closed" : "Dates TBA • Reg Open")
-                              : evt.status === "Registration Open" && (isRegistrationDeadlinePassed(evt) || isEventRegistrationFull(evt, regCountsByKey[evt.slug] ?? regCountsByKey[evt.id] ?? 0))
+                              : effectiveEvtStatus === "Dates Coming Soon (Open)"
+                              ? (isClosed ? "Registration Closed" : "Dates TBA • Reg Open")
+                              : isClosed
                               ? "Registration Closed"
-                              : evt.status}
+                              : effectiveEvtStatus}
                           </Badge>
                           {typeof evt.maxRegistrations === "number" && evt.maxRegistrations > 0 && !isWalkIn && (
                             <span
                               className={cn(
                                 "px-2 py-0.5 rounded-full text-[10px] font-bold border",
-                                isEventRegistrationFull(evt, regCountsByKey[evt.slug] ?? regCountsByKey[evt.id] ?? 0)
+                                isEventRegistrationFull(evt, activeRegCount)
                                   ? "bg-rose-50 text-rose-700 border-rose-200"
                                   : "bg-slate-100 text-slate-700 border-slate-200"
                               )}
                               title={`Auto-closes at ${evt.maxRegistrations} responses`}
                             >
-                              {regCountsByKey[evt.slug] ?? regCountsByKey[evt.id] ?? 0}/{evt.maxRegistrations} Cap
+                              {activeRegCount}/{evt.maxRegistrations} Cap
                             </span>
                           )}
                         </>
-                      )}
+                        );
+                      })()}
                     </div>
 
                     <span

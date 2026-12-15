@@ -365,7 +365,7 @@ export default function EventRegisterPage() {
     );
   }
 
-  if (event.status === "Upcoming") {
+  if (getEventEffectiveStatus(event, activeRegCount) === "Upcoming") {
     return (
       <div className="min-h-[70vh] bg-[#F8FAFC] flex flex-col items-center justify-center p-6 text-center space-y-6">
         <div className="p-4 rounded-3xl bg-amber-50 border border-amber-200 text-amber-600">
