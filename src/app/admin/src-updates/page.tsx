@@ -29,7 +29,8 @@ import {
   Eye,
   EyeOff,
   BarChart3,
-  Power
+  Power,
+  ChevronDown
 } from "lucide-react";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
@@ -819,32 +820,23 @@ export default function AdminSrcUpdatesPage() {
                 Council Portal Adoption
               </span>
               
-              {/* Tenure Switcher Pills */}
-              {availableTenures.length > 1 && (
-                <div className="inline-flex items-center gap-1 p-0.5 rounded-lg bg-slate-200/80 border border-slate-300">
-                  {availableTenures.map((t) => {
-                    const isSelected = (selectedTenureId && selectedTenureId === t.id) || (!selectedTenureId && t.isCurrent);
-                    return (
-                      <button
-                        key={t.id}
-                        type="button"
-                        onClick={() => setSelectedTenureId(t.id)}
-                        className={`px-2 py-0.5 rounded-md text-[11px] font-bold transition-all cursor-pointer ${
-                          isSelected
-                            ? "bg-[#17458F] text-white shadow-2xs"
-                            : "text-slate-600 hover:text-slate-900 hover:bg-white/70"
-                        }`}
-                        title={`Switch to Tenure ${t.label}`}
-                      >
-                        <span>{t.label}</span>
-                        {t.isCurrent && (
-                          <span className={`ml-1 text-[9px] uppercase px-1 py-0.2 rounded font-extrabold ${isSelected ? "bg-white/20 text-white" : "bg-blue-100 text-[#17458F]"}`}>
-                            LIVE
-                          </span>
-                        )}
-                      </button>
-                    );
-                  })}
+              {/* Tenure Switcher Dropdown */}
+              {availableTenures.length > 0 && (
+                <div className="relative">
+                  <Calendar className="w-3.5 h-3.5 text-[#17458F] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <select
+                    value={selectedTenureId || (availableTenures.find((t) => t.isCurrent)?.id ?? availableTenures[0]?.id ?? "")}
+                    onChange={(e) => setSelectedTenureId(e.target.value)}
+                    aria-label="Select Tenure"
+                    className="h-8 pl-8 pr-7 rounded-lg bg-white border border-slate-200 text-xs font-bold text-[#17458F] focus:outline-none focus:border-[#17458F] transition-colors cursor-pointer appearance-none shadow-2xs"
+                  >
+                    {availableTenures.map((t) => (
+                      <option key={t.id} value={t.id}>
+                        {t.tenureNumber ? `${t.tenureNumber} (${t.label})` : `Tenure ${t.label}`}{t.isCurrent ? " • LIVE" : ""}
+                      </option>
+                    ))}
+                  </select>
+                  <ChevronDown className="w-3.5 h-3.5 text-slate-400 absolute right-2 top-1/2 -translate-y-1/2 pointer-events-none" />
                 </div>
               )}
 
@@ -1798,30 +1790,22 @@ export default function AdminSrcUpdatesPage() {
                 <p className="text-xs text-slate-500">
                   Council officer account linking status:
                 </p>
-                {availableTenures.length > 1 && (
-                  <div className="inline-flex items-center gap-1 p-0.5 rounded-lg bg-slate-100 border border-slate-200">
-                    {availableTenures.map((t) => {
-                      const isSelected = (selectedTenureId && selectedTenureId === t.id) || (!selectedTenureId && t.isCurrent);
-                      return (
-                        <button
-                          key={t.id}
-                          type="button"
-                          onClick={() => setSelectedTenureId(t.id)}
-                          className={`px-2 py-0.5 rounded-md text-[11px] font-bold transition-all cursor-pointer ${
-                            isSelected
-                              ? "bg-[#17458F] text-white shadow-2xs"
-                              : "text-slate-600 hover:text-slate-900 hover:bg-white"
-                          }`}
-                        >
-                          <span>{t.label}</span>
-                          {t.isCurrent && (
-                            <span className={`ml-1 text-[9px] uppercase px-1 py-0.2 rounded font-extrabold ${isSelected ? "bg-white/20 text-white" : "bg-blue-100 text-[#17458F]"}`}>
-                              LIVE
-                            </span>
-                          )}
-                        </button>
-                      );
-                    })}
+                {availableTenures.length > 0 && (
+                  <div className="relative">
+                    <Calendar className="w-3.5 h-3.5 text-[#17458F] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <select
+                      value={selectedTenureId || (availableTenures.find((t) => t.isCurrent)?.id ?? availableTenures[0]?.id ?? "")}
+                      onChange={(e) => setSelectedTenureId(e.target.value)}
+                      aria-label="Select Tenure in Adoption Breakdown"
+                      className="h-8 pl-8 pr-7 rounded-lg bg-slate-50 border border-slate-200 text-xs font-bold text-[#17458F] focus:outline-none focus:border-[#17458F] transition-colors cursor-pointer appearance-none shadow-2xs"
+                    >
+                      {availableTenures.map((t) => (
+                        <option key={t.id} value={t.id}>
+                          {t.tenureNumber ? `${t.tenureNumber} (${t.label})` : `Tenure ${t.label}`}{t.isCurrent ? " • LIVE" : ""}
+                        </option>
+                      ))}
+                    </select>
+                    <ChevronDown className="w-3.5 h-3.5 text-slate-400 absolute right-2 top-1/2 -translate-y-1/2 pointer-events-none" />
                   </div>
                 )}
               </div>

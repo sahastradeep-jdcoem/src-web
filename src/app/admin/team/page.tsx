@@ -33,7 +33,9 @@ import {
   Layers,
   GraduationCap,
   Award,
-  RefreshCw
+  RefreshCw,
+  Calendar,
+  ChevronDown
 } from "lucide-react";
 import { 
   getStoredCouncilMembers, 
@@ -1457,66 +1459,36 @@ export default function AdminTeamPage() {
             </span>
           </div>
 
-          <Link
-            href="/admin/tenures"
-            className="text-[11px] font-bold text-slate-500 hover:text-[#17458F] flex items-center gap-1 transition-colors"
-          >
-            <span>Manage Tenures &rarr;</span>
-          </Link>
-        </div>
-
-        {/* Tenure Pills */}
-        <div className="flex flex-wrap items-center gap-2">
-          {tenures.map((t) => {
-            const isLive = t.isCurrent;
-            const isArchived = !t.isCurrent && (t.status === "archived" || (!t.isDraft && t.status !== "draft"));
-            const isDraft = !t.isCurrent && !isArchived;
-            const isSelected = selectedTenureId === t.id;
-
-            return (
-              <button
-                key={t.id}
-                type="button"
-                onClick={() => handleSelectTenure(t.id)}
-                className={cn(
-                  "px-4 py-2 rounded-2xl text-xs font-bold transition-all flex items-center gap-2 cursor-pointer border",
-                  isSelected
-                    ? isLive
-                      ? "bg-[#17458F] text-white border-[#17458F] shadow-sm"
-                      : isArchived
-                      ? "bg-slate-700 text-white border-slate-700 shadow-sm"
-                      : "bg-[#E78023] text-white border-[#E78023] shadow-sm"
-                    : "bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200"
-                )}
+          <div className="flex items-center gap-3 flex-wrap">
+            <div className="relative min-w-[230px]">
+              <Calendar className="w-4 h-4 text-[#17458F] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <select
+                value={selectedTenureId}
+                onChange={(e) => handleSelectTenure(e.target.value)}
+                aria-label="Select Tenure Session"
+                className="w-full pl-9 pr-8 py-2.5 bg-slate-50 border border-slate-200 rounded-2xl text-xs font-bold text-slate-800 focus:outline-none focus:border-[#17458F] cursor-pointer appearance-none shadow-2xs"
               >
-                <span>{t.tenureNumber ? `${t.tenureNumber} (${t.label})` : `Tenure ${t.label}`}</span>
-                {isLive && (
-                  <span className={cn(
-                    "px-1.5 py-0.5 rounded-full text-[9px] font-black uppercase",
-                    isSelected ? "bg-white/20 text-white" : "bg-emerald-500 text-white"
-                  )}>
-                    Live
-                  </span>
-                )}
-                {isArchived && (
-                  <span className={cn(
-                    "px-1.5 py-0.5 rounded-full text-[9px] font-black uppercase",
-                    isSelected ? "bg-white/20 text-white" : "bg-slate-200 text-slate-700"
-                  )}>
-                    Past
-                  </span>
-                )}
-                {isDraft && (
-                  <span className={cn(
-                    "px-1.5 py-0.5 rounded-full text-[9px] font-black uppercase",
-                    isSelected ? "bg-white/20 text-white" : "bg-amber-500 text-white"
-                  )}>
-                    Draft
-                  </span>
-                )}
-              </button>
-            );
-          })}
+                {tenures.map((t) => {
+                  const isLive = t.isCurrent;
+                  const isArchived = !t.isCurrent && (t.status === "archived" || (!t.isDraft && t.status !== "draft"));
+                  const tag = isLive ? "LIVE" : isArchived ? "PAST" : "DRAFT";
+                  return (
+                    <option key={t.id} value={t.id}>
+                      {t.tenureNumber ? `${t.tenureNumber} (${t.label})` : `Tenure ${t.label}`} • {tag}
+                    </option>
+                  );
+                })}
+              </select>
+              <ChevronDown className="w-4 h-4 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            </div>
+
+            <Link
+              href="/admin/tenures"
+              className="text-[11px] font-bold text-slate-500 hover:text-[#17458F] flex items-center gap-1 transition-colors"
+            >
+              <span>Manage Tenures &rarr;</span>
+            </Link>
+          </div>
         </div>
 
         {/* Banner if editing an upcoming draft tenure */}

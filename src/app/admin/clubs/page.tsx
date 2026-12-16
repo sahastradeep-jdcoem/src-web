@@ -23,7 +23,8 @@ import {
   Loader2,
   ArrowUp,
   ArrowDown,
-  ArrowUpDown
+  ArrowUpDown,
+  ChevronDown
 } from "lucide-react";
 import { getStoredClubs, saveStoredClubs, saveStoredClubsOrderOnly, syncClubsFromFirestore, getClubLeaders, getStoredHostingCommittee, isCharteredClub, withHostingCommitteeClub } from "@/lib/councilStore";
 import { reconcileAllUserDesignations } from "@/lib/usersStore";
@@ -501,7 +502,7 @@ export default function AdminClubsPage() {
 
       {/* Tenure Session Selector Bar */}
       <div className="p-4 sm:p-5 rounded-3xl bg-white border border-slate-200 shadow-xs space-y-4">
-        <div className="flex items-center justify-between gap-3">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex items-center gap-2">
             <span className="text-xs font-heading font-extrabold text-[#0F172A] uppercase tracking-wider">
               TENURE SESSION:
@@ -510,54 +511,28 @@ export default function AdminClubsPage() {
               (Assign Club Heads &amp; Co-Heads for live, past, or upcoming tenure)
             </span>
           </div>
-        </div>
 
-        {/* Tenure Pills */}
-        <div className="flex flex-wrap items-center gap-2">
-          {tenures.map((t) => {
-            const isSelected = t.id === selectedTenureId;
-            const isLive = t.isCurrent;
-            const isArchived = !t.isCurrent && (t.status === "archived" || (!t.isDraft && t.status !== "draft"));
-            const isDraft = !t.isCurrent && !isArchived;
-
-            return (
-              <button
-                key={t.id}
-                type="button"
-                onClick={() => handleSelectTenure(t.id)}
-                className={`px-4 py-2 rounded-2xl text-xs font-bold transition-all flex items-center gap-2 cursor-pointer border ${
-                  isSelected
-                    ? isLive
-                      ? "bg-[#17458F] text-white border-[#17458F] shadow-sm"
-                      : isArchived
-                      ? "bg-slate-700 text-white border-slate-700 shadow-sm"
-                      : "bg-[#E78023] text-white border-[#E78023] shadow-sm"
-                    : "bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100"
-                }`}
-              >
-                <span>Tenure {t.label}</span>
-                {isLive ? (
-                  <span className={`px-2 py-0.5 rounded-md text-[10px] font-extrabold uppercase ${
-                    isSelected ? "bg-white/20 text-white" : "bg-emerald-100 text-emerald-800"
-                  }`}>
-                    ● LIVE
-                  </span>
-                ) : isArchived ? (
-                  <span className={`px-2 py-0.5 rounded-md text-[10px] font-extrabold uppercase ${
-                    isSelected ? "bg-white/20 text-white" : "bg-slate-200 text-slate-800"
-                  }`}>
-                    PAST
-                  </span>
-                ) : (
-                  <span className={`px-2 py-0.5 rounded-md text-[10px] font-extrabold uppercase ${
-                    isSelected ? "bg-white/20 text-white" : "bg-amber-100 text-amber-900"
-                  }`}>
-                    DRAFT
-                  </span>
-                )}
-              </button>
-            );
-          })}
+          <div className="relative min-w-[220px]">
+            <Calendar className="w-4 h-4 text-[#17458F] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <select
+              value={selectedTenureId}
+              onChange={(e) => handleSelectTenure(e.target.value)}
+              aria-label="Select Tenure Session"
+              className="w-full pl-9 pr-8 py-2.5 bg-slate-50 border border-slate-200 rounded-2xl text-xs font-bold text-slate-800 focus:outline-none focus:border-[#17458F] cursor-pointer appearance-none shadow-2xs"
+            >
+              {tenures.map((t) => {
+                const isLive = t.isCurrent;
+                const isArchived = !t.isCurrent && (t.status === "archived" || (!t.isDraft && t.status !== "draft"));
+                const tag = isLive ? "LIVE" : isArchived ? "PAST" : "DRAFT";
+                return (
+                  <option key={t.id} value={t.id}>
+                    {t.tenureNumber ? `${t.tenureNumber} (${t.label})` : `Tenure ${t.label}`} • {tag}
+                  </option>
+                );
+              })}
+            </select>
+            <ChevronDown className="w-4 h-4 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+          </div>
         </div>
 
         {isDraftTenure && selectedTenure && (

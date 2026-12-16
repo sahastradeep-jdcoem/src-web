@@ -143,8 +143,7 @@ export function MobileAdminProvider({ children }: { children: React.ReactNode })
     pathname.startsWith("/admin/mobile/payments");
   const needsFullRegsRoute = false;
   const needsFullInquiriesRoute =
-    pathname.startsWith("/admin/mobile/tickets") ||
-    pathname.startsWith("/admin/mobile/inquiries");
+    pathname.startsWith("/admin/mobile/tickets");
 
   const [enableFullRegs, setEnableFullRegs] = useState(false);
   const [enableFullInquiries, setEnableFullInquiries] = useState(false);

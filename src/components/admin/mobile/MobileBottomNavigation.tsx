@@ -45,8 +45,7 @@ export function MobileBottomNavigation() {
 
   const isMoreActive =
     pathname.startsWith("/admin/mobile/engagement") ||
-    pathname.startsWith("/admin/mobile/tickets") ||
-    pathname.startsWith("/admin/mobile/inquiries");
+    pathname.startsWith("/admin/mobile/tickets");
 
   const navItems = [
     {
