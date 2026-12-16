@@ -89,6 +89,18 @@ export async function downloadPassAsImage(
             headerEl.style.padding = "18px 28px";
           }
 
+          // Fix html2canvas inline-flex vertical baseline shift on status pill badges (CONFIRMED / PENDING REVIEW / etc.)
+          const statusBadgeEl = clonedEl.querySelector<HTMLElement>("[data-pass-status-badge]");
+          if (statusBadgeEl) {
+            statusBadgeEl.style.display = "inline-block";
+            statusBadgeEl.style.lineHeight = "1";
+            statusBadgeEl.style.paddingTop = "4px";
+            statusBadgeEl.style.paddingBottom = "6px";
+            statusBadgeEl.style.paddingLeft = "10px";
+            statusBadgeEl.style.paddingRight = "10px";
+            statusBadgeEl.style.verticalAlign = "middle";
+          }
+
           // Ensure all text elements have visible overflow in the clone to avoid canvas font clipping
           const allText = clonedEl.querySelectorAll<HTMLElement>("p, span, h1, h2, h3, h4, h5, h6, strong");
           allText.forEach((node) => {

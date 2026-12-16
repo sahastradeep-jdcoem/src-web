@@ -292,6 +292,7 @@ export function TicketPass({
                     {teamType === "Team" ? teamName || "Team Entry" : "Individual Entry"}
                   </p>
                   <Badge 
+                    data-pass-status-badge
                     variant={status === "CHECKED_IN" ? "success" : (status === "CANCELLED" || paymentStatus === "REFUNDED") ? "rose" : paymentStatus === "PENDING" ? "warning" : "orange"} 
                     size="sm" 
                     className="mt-1 text-[9px] sm:text-[10px] py-0.5 px-2 sm:px-2.5 font-bold uppercase tracking-wider"
