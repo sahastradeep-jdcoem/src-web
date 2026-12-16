@@ -1695,25 +1695,34 @@ export default function AdminPaymentsPage() {
       const alignedAutoInquiry = expiredInquiryMatchMap.get(targetRecord.orderId || docId);
       if (alignedAutoInquiry) {
         const passMsgBody = `Your UTR (${resolvedPaymentId}) has been verified and your pass for ${targetRecord.eventName || "the event"} has been issued. Your QR Digital Pass is now active in your Student Dashboard under 'My Passes'.`;
-        appendTicketMessageInFirestore(
-          alignedAutoInquiry.id,
-          {
-            id: `msg_${Date.now()}`,
-            senderRole: "admin",
-            senderName: user?.displayName || user?.email || "Treasury / Admin",
-            senderEmail: user?.email || undefined,
-            body: passMsgBody,
-            createdAt: nowIso,
-          },
-          {
-            status: "resolved",
-            adminNotes: passMsgBody,
-            unreadByAdmin: false,
-            unreadByStudent: true,
-            resolvedAt: nowIso,
-            updatedBy: user?.email || user?.displayName || "Admin",
-          }
-        ).catch(() => {});
+        try {
+          await appendTicketMessageInFirestore(
+            alignedAutoInquiry.id,
+            {
+              id: `msg_${Date.now()}`,
+              senderRole: "admin",
+              senderName: user?.displayName || user?.email || "Treasury / Admin",
+              senderEmail: user?.email || undefined,
+              body: passMsgBody,
+              createdAt: nowIso,
+            },
+            {
+              status: "resolved",
+              adminNotes: passMsgBody,
+              unreadByAdmin: false,
+              unreadByStudent: true,
+              resolvedAt: nowIso,
+              updatedBy: user?.email || user?.displayName || "Admin",
+            }
+          );
+          setPaymentPassInquiries((prev) =>
+            prev.map((inq) =>
+              inq.id === alignedAutoInquiry.id ? { ...inq, status: "resolved" } : inq
+            )
+          );
+        } catch (ticketErr) {
+          console.error("Failed to auto-resolve aligned support ticket:", ticketErr);
+        }
 
         const ticketEmail = String(alignedAutoInquiry.email || targetRecord.email || "").trim();
         if (ticketEmail && ticketEmail.includes("@")) {
@@ -2214,25 +2223,34 @@ export default function AdminPaymentsPage() {
       const alignedInquiry = expiredInquiryMatchMap.get(approveTargetRecord.orderId || docId);
       if (alignedInquiry) {
         const passMsgBody = `Your UTR (${finalUtr}) has been verified and your pass for ${approveTargetRecord.eventName || "the event"} has been issued. Your QR Digital Pass is now active in your Student Dashboard under 'My Passes'.`;
-        appendTicketMessageInFirestore(
-          alignedInquiry.id,
-          {
-            id: `msg_${Date.now()}`,
-            senderRole: "admin",
-            senderName: user?.displayName || user?.email || "Treasury / Admin",
-            senderEmail: user?.email || undefined,
-            body: passMsgBody,
-            createdAt: nowIso,
-          },
-          {
-            status: "resolved",
-            adminNotes: passMsgBody,
-            unreadByAdmin: false,
-            unreadByStudent: true,
-            resolvedAt: nowIso,
-            updatedBy: user?.email || user?.displayName || "Admin",
-          }
-        ).catch(() => {});
+        try {
+          await appendTicketMessageInFirestore(
+            alignedInquiry.id,
+            {
+              id: `msg_${Date.now()}`,
+              senderRole: "admin",
+              senderName: user?.displayName || user?.email || "Treasury / Admin",
+              senderEmail: user?.email || undefined,
+              body: passMsgBody,
+              createdAt: nowIso,
+            },
+            {
+              status: "resolved",
+              adminNotes: passMsgBody,
+              unreadByAdmin: false,
+              unreadByStudent: true,
+              resolvedAt: nowIso,
+              updatedBy: user?.email || user?.displayName || "Admin",
+            }
+          );
+          setPaymentPassInquiries((prev) =>
+            prev.map((inq) =>
+              inq.id === alignedInquiry.id ? { ...inq, status: "resolved" } : inq
+            )
+          );
+        } catch (ticketErr) {
+          console.error("Failed to auto-resolve aligned support ticket:", ticketErr);
+        }
       }
 
       setFeedbackNotice(`Payment Approved! Pass issued for ${approveTargetRecord.participantName} (UTR: ${finalUtr}).`);
