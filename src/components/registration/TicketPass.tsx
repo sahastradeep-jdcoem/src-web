@@ -23,6 +23,26 @@ import { Modal } from "@/components/ui/Modal";
 import { downloadPassAsImage } from "@/lib/passExport";
 import { ScannableQRCode } from "@/components/ui/ScannableQRCode";
 import { cn } from "@/lib/utils";
+import { getDepartmentShortName } from "@/lib/departmentsStore";
+
+function formatPassDepartment(dept?: string): string {
+  if (!dept) return "";
+  if (dept.includes("•")) {
+    const parts = dept.split("•").map((p) => p.trim());
+    const last = parts[parts.length - 1];
+    parts[parts.length - 1] = getDepartmentShortName(last) || last;
+    return parts.join(" • ");
+  }
+  return getDepartmentShortName(dept) || dept;
+}
+
+function formatPassTeamMember(member: string): string {
+  const match = member.match(/^(.*?)\s*\((.+)\)$/);
+  if (!match) return member;
+  const [, name, meta] = match;
+  const shortMeta = getDepartmentShortName(meta) || meta;
+  return `${name} (${shortMeta})`;
+}
 
 function formatPassDate(dateStr?: string): string {
   if (!dateStr) return "Event Day";
@@ -261,7 +281,7 @@ export function TicketPass({
                     Participant
                   </span>
                   <p className="font-bold text-slate-900 text-xs sm:text-sm font-sans leading-snug pb-0.5 overflow-visible break-words">{participantName}</p>
-                  <p className="text-slate-600 text-[10px] sm:text-[11px] font-medium leading-normal pb-0.5 overflow-visible break-words">{department} ({year})</p>
+                  <p className="text-slate-600 text-[10px] sm:text-[11px] font-medium leading-normal pb-0.5 overflow-visible break-words">{formatPassDepartment(department)} ({year})</p>
                 </div>
 
                 <div className="min-w-0">
@@ -287,7 +307,7 @@ export function TicketPass({
                     Roster Members:
                   </span>
                   <p className="text-slate-700 text-xs mt-0.5 leading-relaxed font-sans break-words overflow-visible">
-                    {teamMembers.join(" • ")}
+                    {teamMembers.map(formatPassTeamMember).join(" • ")}
                   </p>
                 </div>
               )}
