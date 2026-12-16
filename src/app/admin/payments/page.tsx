@@ -40,7 +40,7 @@ import { Badge } from "@/components/ui/Badge";
 import { cn } from "@/lib/utils";
 import { findBestMultiDimensionalMatch, PaymentCandidateSignal, MultiDimensionalMatch } from "@/lib/payments";
 import { MultiDimensionalMatchBadge } from "@/components/payments/MultiDimensionalMatchBadge";
-import { getStoredEvents, syncEventsFromFirestore, subscribeToEvents, canUserManageEvent, saveStoredEvent, resolveTenureForEvent } from "@/lib/eventsStore";
+import { getStoredEvents, syncEventsFromFirestore, subscribeToEvents, canUserManageEvent, saveStoredEvent, resolveTenureForEvent, getEventEffectiveStatus } from "@/lib/eventsStore";
 import { getStoredTenures, syncTenuresFromFirestore, subscribeToTenures, CouncilTenure, getLatestAvailableTenure } from "@/lib/tenureStore";
 import { getActiveTenure } from "@/lib/tenureEngine";
 import { 
@@ -60,7 +60,7 @@ import {
   appendTicketMessageInFirestore,
 } from "@/lib/firebase/firestore";
 import { db, auth } from "@/lib/firebase/config";
-import { doc, updateDoc, setDoc, deleteDoc, runTransaction, collection, getDocs, query, where, limit, serverTimestamp } from "firebase/firestore";
+import { doc, updateDoc, setDoc, deleteDoc, writeBatch, runTransaction, collection, getDocs, query, where, limit, serverTimestamp } from "firebase/firestore";
 import { PaymentConfigModal } from "@/components/admin/registrations/PaymentConfigModal";
 import { SyncingPill } from "@/components/ui/LoadingPrimitives";
 import { 
@@ -322,6 +322,8 @@ export default function AdminPaymentsPage() {
   const isClubOwner = adminAccess?.role === "CLUB_OWNER" && adminAccess.active !== false;
   const isScopedEventManager = !isOwner && adminAccess?.role !== "TREASURER" && (isClubOwner || adminAccess?.role === "EVENT_COORDINATOR" || Boolean(adminAccess?.hasEventCoordinatorAccess));
   const [registrations, setRegistrations] = useState<RegistrationRecord[]>([]);
+  const [selectedExpiredOrderIds, setSelectedExpiredOrderIds] = useState<Set<string>>(() => new Set());
+  const [isBulkDeletingExpired, setIsBulkDeletingExpired] = useState(false);
   const [isRegsCloudSyncing, setIsRegsCloudSyncing] = useState(() => !hasRegistrationsLiveSnapshot());
   const [eventsList, setEventsList] = useState<EventItem[]>([]);
   const [tenuresList, setTenuresList] = useState<CouncilTenure[]>([]);
@@ -2298,11 +2300,101 @@ export default function AdminPaymentsPage() {
         await deleteDoc(doc(db, "active_checkout_sessions", orderId));
       }
       setExpiredSessionsList((prev) => prev.filter((s) => s.orderId !== orderId));
+      setSelectedExpiredOrderIds((prev) => {
+        if (!prev.has(orderId)) return prev;
+        const next = new Set(prev);
+        next.delete(orderId);
+        return next;
+      });
       setFeedbackNotice(`Deleted expired checkout session ${orderId}.`);
       setTimeout(() => setFeedbackNotice(null), 4000);
     } catch (err: any) {
       console.error("Failed to delete expired checkout session:", err);
       alert(err?.message || "Failed to delete expired checkout session.");
+    }
+  };
+
+  // Clear expired selection whenever tab/event/tenure filter changes
+  useEffect(() => {
+    setSelectedExpiredOrderIds(new Set());
+  }, [statusTab, selectedEventSlug, selectedTenureId]);
+
+  const completedExpiredOrderIds = useMemo(() => {
+    if (statusTab !== "expired") return [] as string[];
+    const eventByKey = new Map<string, EventItem>();
+    for (const ev of allKnownEvents) {
+      if (ev.id) eventByKey.set(ev.id.toLowerCase().trim(), ev);
+      if (ev.slug) eventByKey.set(ev.slug.toLowerCase().trim(), ev);
+      if (ev.name) eventByKey.set(ev.name.toLowerCase().trim(), ev);
+    }
+    const ids: string[] = [];
+    for (const r of displayedPayments) {
+      const ev =
+        (r.eventId && eventByKey.get(String(r.eventId).toLowerCase().trim())) ||
+        (r.eventSlug && eventByKey.get(String(r.eventSlug).toLowerCase().trim())) ||
+        (r.eventName && eventByKey.get(String(r.eventName).toLowerCase().trim()));
+      if (ev && getEventEffectiveStatus(ev) === "Completed") {
+        const oid = String(r.orderId || r.id || "").trim();
+        if (oid) ids.push(oid);
+      }
+    }
+    return ids;
+  }, [statusTab, displayedPayments, allKnownEvents]);
+
+  const handleSelectCompletedExpired = () => {
+    if (completedExpiredOrderIds.length === 0) return;
+    setSelectedExpiredOrderIds(new Set(completedExpiredOrderIds));
+  };
+
+  const handleToggleExpiredRow = (orderId: string) => {
+    if (!orderId) return;
+    setSelectedExpiredOrderIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(orderId)) next.delete(orderId);
+      else next.add(orderId);
+      return next;
+    });
+  };
+
+  const handleToggleAllExpired = () => {
+    if (statusTab !== "expired") return;
+    const allIds = displayedPayments.map((r) => String(r.orderId || r.id || "").trim()).filter(Boolean);
+    if (allIds.length === 0) return;
+    const allSelected = allIds.every((id) => selectedExpiredOrderIds.has(id));
+    setSelectedExpiredOrderIds(allSelected ? new Set() : new Set(allIds));
+  };
+
+  const handleBulkDeleteExpiredSessions = async () => {
+    const ids = Array.from(selectedExpiredOrderIds);
+    if (ids.length === 0) return;
+    const ok = window.confirm(
+      `Delete ${ids.length} selected expired checkout session${ids.length !== 1 ? "s" : ""}?\n\nThis only removes abandoned checkout attempts and cannot be undone.`
+    );
+    if (!ok) return;
+
+    setIsBulkDeletingExpired(true);
+    try {
+      if (db && process.env.NEXT_PUBLIC_FIREBASE_API_KEY) {
+        const CHUNK_SIZE = 400;
+        for (let i = 0; i < ids.length; i += CHUNK_SIZE) {
+          const chunk = ids.slice(i, i + CHUNK_SIZE);
+          const batch = writeBatch(db);
+          for (const oid of chunk) {
+            batch.delete(doc(db, "active_checkout_sessions", oid));
+          }
+          await batch.commit();
+        }
+      }
+      const deletedSet = new Set(ids);
+      setExpiredSessionsList((prev) => prev.filter((s) => !deletedSet.has(s.orderId)));
+      setSelectedExpiredOrderIds(new Set());
+      setFeedbackNotice(`Deleted ${ids.length} expired checkout session${ids.length !== 1 ? "s" : ""}.`);
+      setTimeout(() => setFeedbackNotice(null), 5000);
+    } catch (err: any) {
+      console.error("Failed to bulk delete expired sessions:", err);
+      alert(err?.message || "Failed to delete selected expired sessions.");
+    } finally {
+      setIsBulkDeletingExpired(false);
     }
   };
 
@@ -3175,11 +3267,79 @@ export default function AdminPaymentsPage() {
             </div>
           )}
 
+          {/* Expired Tab Bulk Selection Toolbar */}
+          {statusTab === "expired" && displayedPayments.length > 0 && (
+            <div className="mb-3 px-4 py-3 rounded-2xl bg-slate-50 border border-slate-200 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-xs font-bold text-slate-700">
+                  {selectedExpiredOrderIds.size > 0
+                    ? `${selectedExpiredOrderIds.size} selected`
+                    : `${displayedPayments.length} expired session${displayedPayments.length !== 1 ? "s" : ""}`}
+                </span>
+                <button
+                  type="button"
+                  onClick={handleSelectCompletedExpired}
+                  disabled={completedExpiredOrderIds.length === 0}
+                  title="Select all expired transactions belonging to events with Completed status"
+                  className="px-3 py-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 disabled:opacity-50 text-amber-900 border border-amber-200 text-xs font-bold transition-colors cursor-pointer disabled:cursor-not-allowed"
+                >
+                  Select Completed ({completedExpiredOrderIds.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={handleToggleAllExpired}
+                  className="px-3 py-1.5 rounded-xl bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 text-xs font-bold transition-colors cursor-pointer"
+                >
+                  {displayedPayments.every((r) => selectedExpiredOrderIds.has(String(r.orderId || r.id || "").trim()))
+                    ? "Deselect All"
+                    : "Select All"}
+                </button>
+                {selectedExpiredOrderIds.size > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setSelectedExpiredOrderIds(new Set())}
+                    className="px-2.5 py-1.5 rounded-xl text-slate-500 hover:text-slate-800 hover:bg-slate-200/60 text-xs font-semibold transition-colors cursor-pointer"
+                  >
+                    Clear
+                  </button>
+                )}
+              </div>
+
+              {selectedExpiredOrderIds.size > 0 && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  isLoading={isBulkDeletingExpired}
+                  onClick={handleBulkDeleteExpiredSessions}
+                  className="bg-rose-600 hover:bg-rose-700 border-rose-600 text-white font-bold text-xs px-3.5 py-1.5 h-auto shadow-xs"
+                >
+                  <Trash2 className="w-3.5 h-3.5 mr-1.5" />
+                  <span>Delete Selected ({selectedExpiredOrderIds.size})</span>
+                </Button>
+              )}
+            </div>
+          )}
+
           <div className="bg-white rounded-3xl border border-slate-200 shadow-xs overflow-hidden">
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs border-collapse">
             <thead>
               <tr className="bg-slate-50 border-b border-slate-200/80 text-slate-500 font-bold uppercase tracking-wider text-[10px]">
+                {statusTab === "expired" && (
+                  <th className="py-3.5 pl-4 pr-2 w-9">
+                    <input
+                      type="checkbox"
+                      aria-label="Select all expired sessions"
+                      checked={
+                        displayedPayments.length > 0 &&
+                        displayedPayments.every((r) => selectedExpiredOrderIds.has(String(r.orderId || r.id || "").trim()))
+                      }
+                      onChange={handleToggleAllExpired}
+                      className="w-4 h-4 rounded border-slate-300 text-[#17458F] focus:ring-[#17458F] cursor-pointer"
+                    />
+                  </th>
+                )}
                 <th className="py-3.5 px-4">Order &amp; Reference</th>
                 <th className="py-3.5 px-4">Participant</th>
                 <th className="py-3.5 px-4">Event / Fee</th>
@@ -3191,7 +3351,7 @@ export default function AdminPaymentsPage() {
             <tbody className="divide-y divide-slate-100 text-slate-700 font-medium">
               {!selectedEventSlug ? (
                 <tr>
-                  <td colSpan={6} className="py-16 text-center">
+                  <td colSpan={statusTab === "expired" ? 7 : 6} className="py-16 text-center">
                     <div className="flex flex-col items-center justify-center space-y-3 max-w-md mx-auto">
                       <div className="w-14 h-14 rounded-2xl bg-blue-50 border border-blue-200 flex items-center justify-center text-[#17458F]">
                         <Filter className="w-7 h-7" />
@@ -3223,7 +3383,7 @@ export default function AdminPaymentsPage() {
                 </tr>
               ) : displayedPayments.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="py-12 text-center text-slate-400">
+                  <td colSpan={statusTab === "expired" ? 7 : 6} className="py-12 text-center text-slate-400">
                     <div className="flex flex-col items-center justify-center space-y-2">
                       <CreditCard className="w-8 h-8 text-slate-300 stroke-1" />
                       <p className="text-sm font-bold text-slate-600">No payment records found</p>
@@ -3245,8 +3405,21 @@ export default function AdminPaymentsPage() {
                   const suspiciousReasons = suspiciousAuditMap.get(r.id);
                   const duplicateInfo = duplicatesAuditMap.get(r.id);
 
+                  const isSelectedExpired = statusTab === "expired" && selectedExpiredOrderIds.has(String(r.orderId || r.id || "").trim());
+
                   return (
-                    <tr key={isExpired ? `exp-${r.orderId || r.id}` : r.id} className={`transition-colors ${suspiciousReasons ? "bg-rose-50/40 hover:bg-rose-50/70" : duplicateInfo ? "bg-orange-50/40 hover:bg-orange-50/70" : "hover:bg-slate-50/75"}`}>
+                    <tr key={isExpired ? `exp-${r.orderId || r.id}` : r.id} className={`transition-colors ${isSelectedExpired ? "bg-amber-50/60 hover:bg-amber-50" : suspiciousReasons ? "bg-rose-50/40 hover:bg-rose-50/70" : duplicateInfo ? "bg-orange-50/40 hover:bg-orange-50/70" : "hover:bg-slate-50/75"}`}>
+                      {statusTab === "expired" && (
+                        <td className="py-3.5 pl-4 pr-2 align-top">
+                          <input
+                            type="checkbox"
+                            aria-label={`Select expired session ${r.orderId || r.id}`}
+                            checked={isSelectedExpired}
+                            onChange={() => handleToggleExpiredRow(String(r.orderId || r.id || "").trim())}
+                            className="w-4 h-4 mt-0.5 rounded border-slate-300 text-[#17458F] focus:ring-[#17458F] cursor-pointer"
+                          />
+                        </td>
+                      )}
                       {/* Order & Reference */}
                       <td className="py-3.5 px-4 space-y-1">
                         {(() => {

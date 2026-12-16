@@ -36,6 +36,7 @@ next-env.d.ts
 
 # local assets
 /brag-video
+/brag-output-*
 *.mov
 /scratch
 /SRC Payhook App
