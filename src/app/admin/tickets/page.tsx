@@ -36,6 +36,7 @@ import {
 } from "@/lib/firebase/firestore";
 import { TICKET_CANNED_REPLIES, TicketMessage, TicketPriority } from "@/types/support";
 import { getStoredEvents, subscribeToEvents } from "@/lib/eventsStore";
+import { getStoredTenures, subscribeToTenures, CouncilTenure } from "@/lib/tenureStore";
 import { isEntityOwnedByClub } from "@/types/rbac";
 import type { EventItem } from "@/types";
 import { useAuth } from "@/context/AuthContext";
@@ -75,9 +76,22 @@ function formatDateTime(iso?: string): string {
   });
 }
 
+const ACTIVE_TICKET_STATUSES = ["new", "in_progress", "awaiting_student"];
+const RESOLVED_TICKET_STATUSES = ["resolved", "closed", "archived"];
+
+function getLatestTenureId(tenures: CouncilTenure[]): string {
+  const active = tenures.find((t) => t.isCurrent || t.status === "active");
+  return active?.id || tenures[0]?.id || "2026-2027";
+}
+
 export default function AdminInquiriesPage() {
   const { user, isOwner, adminAccess, isAuthReady, isFirebaseAuthenticated } = useAuth();
   const [inquiries, setInquiries] = useState<ContactSubmissionRecord[]>([]);
+  const [resolvedTickets, setResolvedTickets] = useState<ContactSubmissionRecord[]>([]);
+  const [showResolvedTickets, setShowResolvedTickets] = useState(false);
+  const [isLoadingResolved, setIsLoadingResolved] = useState(false);
+  const [tenuresList, setTenuresList] = useState<CouncilTenure[]>([]);
+  const [selectedTenureId, setSelectedTenureId] = useState<string>("2026-2027");
   const [eventsList, setEventsList] = useState<EventItem[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
@@ -116,6 +130,18 @@ export default function AdminInquiriesPage() {
       if (active && Array.isArray(evts)) setEventsList(evts);
     });
 
+    const initialTenures = getStoredTenures();
+    if (initialTenures.length > 0) {
+      setTenuresList(initialTenures);
+      setSelectedTenureId(getLatestTenureId(initialTenures));
+    }
+    const unsubTenures = subscribeToTenures((cloudTenures) => {
+      if (active && Array.isArray(cloudTenures) && cloudTenures.length > 0) {
+        setTenuresList(cloudTenures);
+        setSelectedTenureId((prev) => prev || getLatestTenureId(cloudTenures));
+      }
+    });
+
     const unsubscribe = subscribeToContactSubmissionsFromFirestore(
       (items) => {
         if (!active) return;
@@ -127,7 +153,8 @@ export default function AdminInquiriesPage() {
       () => {
         if (!active) return;
         setLoadError("Live sync interrupted. Reconnecting automatically...");
-      }
+      },
+      { statuses: ACTIVE_TICKET_STATUSES }
     );
 
     if (isOwner) {
@@ -149,18 +176,36 @@ export default function AdminInquiriesPage() {
       active = false;
       unsubscribe();
       unsubEvents();
+      unsubTenures();
     };
   }, [isAuthReady, isFirebaseAuthenticated, user?.uid, isOwner]);
+
+  const handleLoadResolvedTickets = async () => {
+    setIsLoadingResolved(true);
+    try {
+      const items = await getContactSubmissionsFromFirestore({ statuses: RESOLVED_TICKET_STATUSES });
+      setResolvedTickets(items);
+      setShowResolvedTickets(true);
+    } catch {
+      toast.error("Failed to load resolved tickets.");
+    } finally {
+      setIsLoadingResolved(false);
+    }
+  };
 
   const handleManualRefresh = async () => {
     setIsRefreshing(true);
     try {
-      const items = await getContactSubmissionsFromFirestore();
-      setInquiries(items);
+      const activeItems = await getContactSubmissionsFromFirestore({ statuses: ACTIVE_TICKET_STATUSES });
+      setInquiries(activeItems);
+      if (showResolvedTickets) {
+        const resItems = await getContactSubmissionsFromFirestore({ statuses: RESOLVED_TICKET_STATUSES });
+        setResolvedTickets(resItems);
+      }
       setLoadError(null);
-      toast.success("Contact inquiries synced.");
+      toast.success("Support tickets synced.");
     } catch {
-      toast.error("Failed to refresh inquiries.");
+      toast.error("Failed to refresh tickets.");
     } finally {
       setIsRefreshing(false);
     }
@@ -356,6 +401,30 @@ export default function AdminInquiriesPage() {
     toast.success(`Exported ${filteredInquiries.length} support tickets to CSV.`);
   };
 
+  const combinedTickets = useMemo(() => {
+    const map = new Map<string, ContactSubmissionRecord>();
+    if (showResolvedTickets) {
+      for (const t of resolvedTickets) {
+        map.set(t.id, t);
+      }
+    }
+    for (const t of inquiries) {
+      map.set(t.id, t);
+    }
+    const activeTenureId = getLatestTenureId(tenuresList);
+    return Array.from(map.values())
+      .filter((item) => {
+        if (!selectedTenureId) return true;
+        if (!item.tenureId) return selectedTenureId === activeTenureId;
+        return item.tenureId === selectedTenureId;
+      })
+      .sort((a, b) => {
+        const timeA = a.submittedAt ? new Date(a.submittedAt).getTime() : 0;
+        const timeB = b.submittedAt ? new Date(b.submittedAt).getTime() : 0;
+        return timeB - timeA;
+      });
+  }, [inquiries, resolvedTickets, showResolvedTickets, tenuresList, selectedTenureId]);
+
   const scopedInquiries = useMemo(() => {
     const role = adminAccess?.role;
     const isFullInquiryRole =
@@ -363,7 +432,7 @@ export default function AdminInquiriesPage() {
       role === "ADMIN" ||
       role === "TREASURER" ||
       role === "PUBLIC_RELATIONS_OFFICER";
-    if (isFullInquiryRole) return inquiries;
+    if (isFullInquiryRole) return combinedTickets;
 
     // Scoped CLUB_OWNER / EVENT_COORDINATOR access: only event-linked inquiries for their events/clubs
     const allowedEventIds = new Set(
@@ -379,14 +448,14 @@ export default function AdminInquiriesPage() {
         .map((ev) => ev.id)
     );
 
-    return inquiries.filter((item) => {
+    return combinedTickets.filter((item) => {
       if (item.eventId && allowedEventIds.has(item.eventId)) return true;
       if (item.organizerClubSlug && isEntityOwnedByClub({ organizerClubSlug: item.organizerClubSlug }, adminAccess)) {
         return true;
       }
       return false;
     });
-  }, [inquiries, isOwner, adminAccess, eventsList, user?.btId]);
+  }, [combinedTickets, isOwner, adminAccess, eventsList, user?.btId]);
 
   const counts = useMemo(() => {
     let newCount = 0;
@@ -568,17 +637,33 @@ export default function AdminInquiriesPage() {
         </div>
       )}
 
-      {/* Search & Status Filter Bar */}
+      {/* Search, Tenure & Status Filter Bar */}
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 bg-white p-4 rounded-2xl border border-slate-200 shadow-xs">
-        <div className="relative flex-1 max-w-md">
-          <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-          <input
-            type="text"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search by name, email, department, subject, or message..."
-            className="w-full pl-10 pr-4 py-2 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:border-[#17458F] focus:outline-none text-xs sm:text-sm text-slate-800"
-          />
+        <div className="flex flex-wrap items-center gap-3 flex-1">
+          {tenuresList.length > 0 && (
+            <select
+              value={selectedTenureId}
+              onChange={(e) => setSelectedTenureId(e.target.value)}
+              aria-label="Filter by Tenure"
+              className="px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-xs font-bold text-[#17458F] focus:border-[#17458F] focus:outline-none"
+            >
+              {tenuresList.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.academicYear || t.label} {t.isCurrent || t.status === "active" ? "• Active" : ""}
+                </option>
+              ))}
+            </select>
+          )}
+          <div className="relative flex-1 min-w-[220px] max-w-md">
+            <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search by name, email, department, subject, or message..."
+              className="w-full pl-10 pr-4 py-2 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:border-[#17458F] focus:outline-none text-xs sm:text-sm text-slate-800"
+            />
+          </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
@@ -595,7 +680,12 @@ export default function AdminInquiriesPage() {
             <button
               key={tab.key}
               type="button"
-              onClick={() => setStatusFilter(tab.key)}
+              onClick={() => {
+                setStatusFilter(tab.key);
+                if ((tab.key === "resolved" || tab.key === "archived") && !showResolvedTickets) {
+                  handleLoadResolvedTickets();
+                }
+              }}
               className={cn(
                 "px-3 py-1.5 rounded-xl text-xs font-bold uppercase tracking-wider transition-all cursor-pointer",
                 statusFilter === tab.key
@@ -763,6 +853,40 @@ export default function AdminInquiriesPage() {
             </table>
           </div>
         )}
+
+        {/* Lazy-Load Resolved & Archived Tickets Footer */}
+        <div className="px-5 py-4 border-t border-slate-200 bg-slate-50/70 flex flex-wrap items-center justify-between gap-3">
+          <p className="text-xs text-slate-500 font-medium">
+            {showResolvedTickets
+              ? `Showing active + ${resolvedTickets.length} resolved/archived tickets for this tenure.`
+              : "Showing active open tickets only to preserve database reads."}
+          </p>
+          {showResolvedTickets ? (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                setShowResolvedTickets(false);
+                if (statusFilter === "resolved" || statusFilter === "archived") {
+                  setStatusFilter("ALL");
+                }
+              }}
+            >
+              Hide Resolved Tickets
+            </Button>
+          ) : (
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              isLoading={isLoadingResolved}
+              onClick={handleLoadResolvedTickets}
+            >
+              Show Resolved Tickets
+            </Button>
+          )}
+        </div>
       </div>
 
       {/* Inspect / Respond Modal */}

@@ -170,6 +170,7 @@ export async function POST(req: NextRequest) {
     const payload: Record<string, any> = {
       id: submissionId,
       ticketCode,
+      tenureId: String(body?.tenureId || "").trim() || "2026-2027",
       uid: authRes.uid,
       ...(btId ? { btId } : {}),
       name,

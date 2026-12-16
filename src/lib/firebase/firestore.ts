@@ -2913,6 +2913,7 @@ export type ContactSubmissionStatus = TicketStatus;
 export interface ContactSubmissionRecord {
   id: string;
   ticketCode?: string;
+  tenureId?: string;
   uid?: string;
   btId?: string;
   name: string;
@@ -2948,6 +2949,7 @@ function mapContactSubmissionDoc(docId: string, data: Record<string, any>): Cont
   return {
     id: data.id || docId,
     ticketCode: getDisplayTicketCode(data.id || docId, data.ticketCode),
+    tenureId: data.tenureId || "",
     uid: data.uid || "",
     btId: data.btId || "",
     name: data.name || "Unknown",
@@ -3020,41 +3022,41 @@ export async function submitContactFormToFirestore(submission: {
   }
 }
 
-export async function getContactSubmissionsFromFirestore(maxLimit = 50): Promise<ContactSubmissionRecord[]> {
+export async function getContactSubmissionsFromFirestore(options?: {
+  statuses?: string[];
+  maxLimit?: number;
+}): Promise<ContactSubmissionRecord[]> {
   if (!db || !process.env.NEXT_PUBLIC_FIREBASE_API_KEY) return [];
   trackFirestoreOp("read", "contact_submissions:list");
-  const snap = await getDocs(
-    query(collection(db, CONTACT_SUBMISSIONS_COLLECTION), orderBy("createdAt", "desc"), limit(maxLimit))
-  );
-  const items = snap.docs.map((d) => mapContactSubmissionDoc(d.id, d.data() as Record<string, any>));
+  const colRef = collection(db, CONTACT_SUBMISSIONS_COLLECTION);
+  const q =
+    options?.statuses && options.statuses.length > 0
+      ? query(colRef, where("status", "in", options.statuses))
+      : options?.maxLimit
+      ? query(colRef, orderBy("createdAt", "desc"), limit(options.maxLimit))
+      : query(colRef, orderBy("createdAt", "desc"));
+  const snap = await getDocs(q);
+  const items = snap.docs
+    .map((d): Record<string, any> => ({ id: d.id, ...(d.data() as Record<string, any>) }))
+    .filter((d) => d && d.isDeleted !== true && d.status !== "deleted")
+    .map((d) => mapContactSubmissionDoc(d.id, d));
   return sortContactSubmissionsDesc(items);
 }
 
 export function subscribeToContactSubmissionsFromFirestore(
   callback: (items: ContactSubmissionRecord[]) => void,
   onError?: (error: Error) => void,
-  maxLimit = 50
+  options?: number | { statuses?: string[]; maxLimit?: number }
 ): () => void {
   if (!db || !process.env.NEXT_PUBLIC_FIREBASE_API_KEY) {
     return () => {};
   }
+  const opts = typeof options === "number" ? { maxLimit: options } : options || {};
   const colRef = collection(db, CONTACT_SUBMISSIONS_COLLECTION);
-  const deltaBucketKey = `tickets:recent:${maxLimit}`;
-  let cachedDocsMap: Record<string, any> = {};
-  let lastSyncedMillis: number | null = null;
-  let deltaFallback = false;
-  let bucketReady = false;
   let isDisposed = false;
   let activeUnsub: (() => void) | null = null;
   let retryTimer: ReturnType<typeof setTimeout> | null = null;
   let retryAttempt = 0;
-
-  const emitList = (docs: any[]) => {
-    const mapped = docs
-      .filter((d) => d && d.isDeleted !== true && d.status !== "deleted")
-      .map((d) => mapContactSubmissionDoc(d.id, d));
-    callback(sortContactSubmissionsDesc(mapped));
-  };
 
   const attach = () => {
     if (isDisposed || activeUnsub || !db) return;
@@ -3064,44 +3066,26 @@ export function subscribeToContactSubmissionsFromFirestore(
       retryTimer = null;
     }
 
-    const useDelta = !deltaFallback && lastSyncedMillis !== null && Object.keys(cachedDocsMap).length > 0;
-    const colQuery = useDelta
-      ? query(
-          colRef,
-          where("deltaServerAt", ">", Timestamp.fromMillis(Math.max(0, lastSyncedMillis! - DELTA_OVERLAP_MS))),
-          orderBy("deltaServerAt", "asc"),
-          limit(maxLimit)
-        )
-      : query(colRef, orderBy("createdAt", "desc"), limit(maxLimit));
+    const colQuery =
+      opts.statuses && opts.statuses.length > 0
+        ? query(colRef, where("status", "in", opts.statuses))
+        : opts.maxLimit
+        ? query(colRef, orderBy("createdAt", "desc"), limit(opts.maxLimit))
+        : query(colRef, orderBy("createdAt", "desc"));
 
     trackFirestoreOp("listener_attach", "contact_submissions");
     activeUnsub = onSnapshot(
       colQuery,
-      async (snap) => {
+      (snap) => {
         retryAttempt = 0;
-        trackFirestoreOp("listener_emit", useDelta ? "contact_submissions_delta" : "contact_submissions", snap.docs.length);
-        const rawDocs = snap.docs.map((d) => ({ id: d.id, ...(d.data() as Record<string, any>) }));
-        if (!deltaFallback) {
-          const res = await mergeDeltaDocs(deltaBucketKey, rawDocs, {
-            isConfirmedServer: !snap.metadata.hasPendingWrites && !snap.metadata.fromCache,
-            isFullSeed: !useDelta && !snap.metadata.fromCache,
-            currentDocsMap: cachedDocsMap,
-            currentLastSyncedMillis: lastSyncedMillis,
-          });
-          cachedDocsMap = res.docsMap;
-          lastSyncedMillis = res.lastSyncedMillis;
-          emitList(res.docs);
-        } else {
-          emitList(rawDocs);
-        }
+        trackFirestoreOp("listener_emit", "contact_submissions", snap.docs.length);
+        const mapped = snap.docs
+          .map((d): Record<string, any> => ({ id: d.id, ...(d.data() as Record<string, any>) }))
+          .filter((d) => d && d.isDeleted !== true && d.status !== "deleted")
+          .map((d) => mapContactSubmissionDoc(d.id, d));
+        callback(sortContactSubmissionsDesc(mapped));
       },
       (error: any) => {
-        if (useDelta && (error?.code === "failed-precondition" || String(error?.message || "").includes("index"))) {
-          deltaFallback = true;
-          activeUnsub = null;
-          attach();
-          return;
-        }
         console.error("Firestore subscribeToContactSubmissions error (will auto-recover):", error);
         activeUnsub = null;
         onError?.(error);
@@ -3117,25 +3101,16 @@ export function subscribeToContactSubmissionsFromFirestore(
     );
   };
 
-  void (async () => {
-    const bucket = await getDeltaBucket(deltaBucketKey);
-    if (isDisposed) return;
-    cachedDocsMap = bucket.docsMap;
-    lastSyncedMillis = bucket.lastSyncedMillis;
-    bucketReady = true;
-    const initialDocs = Object.values(cachedDocsMap);
-    if (initialDocs.length > 0) {
-      emitList(initialDocs);
-    }
-    attach();
-  })();
+  attach();
 
-  const authUnsub = auth ? onAuthStateChanged(auth, (fbUser) => {
-    if (fbUser && !isDisposed && bucketReady) attach();
-  }) : () => {};
+  const authUnsub = auth
+    ? onAuthStateChanged(auth, (fbUser) => {
+        if (fbUser && !isDisposed) attach();
+      })
+    : () => {};
 
   const handleRecovery = () => {
-    if (!isDisposed && bucketReady) attach();
+    if (!isDisposed) attach();
   };
 
   if (typeof window !== "undefined") {

@@ -4,6 +4,7 @@ import React, { useState, useEffect, useMemo } from "react";
 import { submitContactFormToFirestore, cleanUndefined } from "@/lib/firebase/firestore";
 import { fetchPublicCatalog } from "@/lib/publicCatalog";
 import { getStoredEvents, getEventEffectiveStatus } from "@/lib/eventsStore";
+import { getCurrentTenure } from "@/lib/tenureStore";
 import type { EventItem } from "@/types";
 import { useAuth } from "@/context/AuthContext";
 import {
@@ -211,6 +212,7 @@ export default function SupportPage() {
           email: formState.email.trim().toLowerCase(),
           department: formState.department,
           btId: user?.btId || "",
+          tenureId: getCurrentTenure()?.id || "2026-2027",
           subject: resolvedSubject,
           message: resolvedMessage,
           utrNumber: isPaymentPassIssue ? trimmedUtr : "",
