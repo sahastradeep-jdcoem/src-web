@@ -511,135 +511,157 @@ export default function AdminInquiriesPage() {
   return (
     <div className="space-y-8 pb-12">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200 pb-6">
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-slate-200 pb-5">
         <div className="space-y-1">
-          <div className="flex items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-2.5">
             <h1 className="font-heading font-black text-2xl sm:text-3xl text-[#17458F] tracking-tight uppercase">
               Support Tickets
             </h1>
-            <Badge variant="orange" size="sm">
-              {counts.new} NEW
-            </Badge>
-            <SyncingPill isSyncing={isLoading || isRefreshing} label="Syncing tickets..." />
+            {counts.new > 0 ? (
+              <Badge variant="orange" size="sm">
+                {counts.new} NEW
+              </Badge>
+            ) : (
+              <Badge variant="success" size="sm">
+                QUEUE CLEAR
+              </Badge>
+            )}
+            <SyncingPill isSyncing={isLoading || isRefreshing} label="Syncing..." />
           </div>
           <p className="text-xs sm:text-sm text-slate-500">
-            Live student support tickets, payment UTR issues, and proposals submitted through the{" "}
-            <code className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 text-xs">/contact</code> Support Desk or Student Dashboard.
+            Active student tickets, UTR payment queries, and support threads from{" "}
+            <Link href="/support" className="font-semibold text-[#17458F] hover:underline">
+              /support
+            </Link>{" "}
+            and Student Dashboard.
           </p>
         </div>
 
-        <div className="flex items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2">
+          {isOwner && senderStatus && (
+            senderStatus.connected ? (
+              <button
+                type="button"
+                onClick={async () => {
+                  await fetch("/api/gmail/oauth/status?purpose=sender", { method: "DELETE" });
+                  setSenderStatus({ ...senderStatus, connected: false, email: null });
+                  toast.info("Outgoing email sender disconnected.");
+                }}
+                title="Click to disconnect srcjdcoem@gmail.com sender"
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold hover:bg-emerald-100 transition-colors cursor-pointer"
+              >
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+                <span>{senderStatus.email || "srcjdcoem@gmail.com"}</span>
+              </button>
+            ) : (
+              <a
+                href="/api/gmail/oauth/connect?purpose=sender&redirect=true"
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-amber-50 border border-amber-200 text-[#E78023] text-xs font-bold hover:bg-amber-100 transition-colors"
+              >
+                <Mail className="w-3.5 h-3.5" />
+                <span>Connect srcjdcoem@gmail.com</span>
+              </a>
+            )
+          )}
           <Button
             onClick={handleManualRefresh}
             disabled={isRefreshing}
             variant="outline"
             size="sm"
-            className="gap-2"
+            className="gap-1.5"
           >
-            <RefreshCw className={cn("w-4 h-4", isRefreshing && "animate-spin")} />
+            <RefreshCw className={cn("w-3.5 h-3.5", isRefreshing && "animate-spin")} />
             <span>Refresh</span>
           </Button>
           <Button
             onClick={handleExportCsv}
             variant="secondary"
             size="sm"
-            className="gap-2"
+            className="gap-1.5"
           >
-            <Download className="w-4 h-4" />
+            <Download className="w-3.5 h-3.5" />
             <span>Export CSV</span>
           </Button>
         </div>
       </div>
 
-      {/* Stat Cards */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="p-5 rounded-3xl bg-white border border-slate-200 shadow-xs space-y-1.5">
-          <div className="flex items-center justify-between text-xs font-bold uppercase tracking-wider text-slate-400">
-            <span>Total Messages</span>
-            <Inbox className="w-4 h-4 text-[#17458F]" />
-          </div>
-          <p className="font-heading font-black text-3xl text-[#17458F]">{counts.total}</p>
-          <p className="text-[11px] text-slate-500 font-medium">All-time submissions</p>
-        </div>
-
-        <div className="p-5 rounded-3xl bg-white border border-slate-200 shadow-xs space-y-1.5">
-          <div className="flex items-center justify-between text-xs font-bold uppercase tracking-wider text-slate-400">
-            <span>New / Unread</span>
-            <MessageSquare className="w-4 h-4 text-[#E78023]" />
-          </div>
-          <p className="font-heading font-black text-3xl text-[#E78023]">{counts.new}</p>
-          <p className="text-[11px] text-slate-500 font-medium">Awaiting review</p>
-        </div>
-
-        <div className="p-5 rounded-3xl bg-white border border-slate-200 shadow-xs space-y-1.5">
-          <div className="flex items-center justify-between text-xs font-bold uppercase tracking-wider text-slate-400">
-            <span>In Progress</span>
-            <Clock className="w-4 h-4 text-sky-600" />
-          </div>
-          <p className="font-heading font-black text-3xl text-sky-700">{counts.in_progress}</p>
-          <p className="text-[11px] text-slate-500 font-medium">Being followed up</p>
-        </div>
-
-        <div className="p-5 rounded-3xl bg-white border border-slate-200 shadow-xs space-y-1.5">
-          <div className="flex items-center justify-between text-xs font-bold uppercase tracking-wider text-slate-400">
-            <span>Resolved</span>
-            <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-          </div>
-          <p className="font-heading font-black text-3xl text-emerald-700">{counts.resolved}</p>
-          <p className="text-[11px] text-slate-500 font-medium">Closed queries</p>
-        </div>
+      {/* Clickable Operational Queue Strip */}
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+        {[
+          {
+            key: "ALL" as const,
+            label: showResolvedTickets ? "All Loaded" : "Active Queue",
+            value: counts.total,
+            sub: showResolvedTickets ? "Active + Resolved" : "Open tickets",
+            icon: Inbox,
+            tone: "text-[#17458F] bg-blue-50",
+          },
+          {
+            key: "new" as const,
+            label: "New / Unread",
+            value: counts.new,
+            sub: "Needs first reply",
+            icon: MessageSquare,
+            tone: "text-[#E78023] bg-amber-50",
+          },
+          {
+            key: "in_progress" as const,
+            label: "In Progress",
+            value: counts.in_progress,
+            sub: "Active & awaiting",
+            icon: Clock,
+            tone: "text-sky-700 bg-sky-50",
+          },
+          {
+            key: "resolved" as const,
+            label: "Resolved",
+            value: showResolvedTickets ? counts.resolved : null,
+            sub: showResolvedTickets ? "Closed in tenure" : "Click Show Resolved",
+            icon: CheckCircle2,
+            tone: "text-emerald-700 bg-emerald-50",
+          },
+        ].map((card) => {
+          const Icon = card.icon;
+          const isSelected = statusFilter === card.key;
+          return (
+            <button
+              key={card.key}
+              type="button"
+              onClick={() => {
+                if (card.key === "resolved" && !showResolvedTickets) {
+                  handleLoadResolvedTickets();
+                  setStatusFilter("resolved");
+                } else {
+                  setStatusFilter(card.key);
+                }
+              }}
+              className={cn(
+                "p-4 rounded-2xl bg-white border text-left transition-all cursor-pointer flex items-center justify-between gap-3 shadow-2xs",
+                isSelected
+                  ? "border-[#17458F] ring-1 ring-[#17458F]/20"
+                  : "border-slate-200 hover:border-slate-300"
+              )}
+            >
+              <div className="min-w-0">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400 truncate">
+                  {card.label}
+                </p>
+                <p className="font-heading font-black text-2xl text-slate-900 mt-0.5 tabular-nums">
+                  {card.value === null ? "—" : card.value}
+                </p>
+                <p className="text-[11px] text-slate-500 truncate">{card.sub}</p>
+              </div>
+              <div className={cn("h-10 w-10 rounded-xl flex items-center justify-center shrink-0", card.tone)}>
+                <Icon className="w-5 h-5" />
+              </div>
+            </button>
+          );
+        })}
       </div>
 
-      {/* Outgoing Email Sender Status Bar (Owner Only) */}
-      {isOwner && senderStatus && (
-        <div className="p-4 rounded-2xl bg-white border border-slate-200 shadow-xs flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <div className={cn("h-9 w-9 rounded-xl flex items-center justify-center", senderStatus.connected ? "bg-emerald-50 text-emerald-700" : "bg-amber-50 text-[#E78023]")}>
-              <Mail className="w-4 h-4" />
-            </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <span className="text-xs font-bold text-slate-900">
-                  Outgoing Student Email Alerts
-                </span>
-                <Badge variant={senderStatus.connected ? "success" : "warning"} size="sm">
-                  {senderStatus.connected ? `Connected: ${senderStatus.email || "srcjdcoem@gmail.com"}` : "Not Connected"}
-                </Badge>
-              </div>
-              <p className="text-[11px] text-slate-500">
-                Uses a dedicated sender connection (<code className="text-[10px]">srcjdcoem@gmail.com</code>) separate from the Treasurer&apos;s payment sync.
-              </p>
-            </div>
-          </div>
-          <div className="flex items-center gap-2">
-            {senderStatus.connected ? (
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={async () => {
-                  await fetch("/api/gmail/oauth/status?purpose=sender", { method: "DELETE" });
-                  setSenderStatus({ ...senderStatus, connected: false, email: null });
-                  toast.info("Outgoing email sender disconnected.");
-                }}
-              >
-                Disconnect Sender
-              </Button>
-            ) : (
-              <a
-                href="/api/gmail/oauth/connect?purpose=sender&redirect=true"
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#17458F] hover:bg-[#0E2F66] text-white text-xs font-bold uppercase tracking-wider transition-colors"
-              >
-                <Mail className="w-3.5 h-3.5" />
-                <span>Connect srcjdcoem@gmail.com</span>
-              </a>
-            )}
-          </div>
-        </div>
-      )}
-
-      {/* Search, Tenure & Status Filter Bar */}
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 bg-white p-4 rounded-2xl border border-slate-200 shadow-xs">
-        <div className="flex flex-wrap items-center gap-3 flex-1">
+      {/* Unified Filter Toolbar */}
+      <div className="bg-white p-3.5 rounded-2xl border border-slate-200 shadow-2xs space-y-3">
+        <div className="flex flex-wrap items-center gap-2.5">
           {tenuresList.length > 0 && (
             <select
               value={selectedTenureId}
@@ -654,38 +676,51 @@ export default function AdminInquiriesPage() {
               ))}
             </select>
           )}
-          <div className="relative flex-1 min-w-[220px] max-w-md">
+          <div className="relative flex-1 min-w-[220px]">
             <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search by name, email, department, subject, or message..."
+              placeholder="Search TKT code, student name, email, UTR, or subject..."
               className="w-full pl-10 pr-4 py-2 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:border-[#17458F] focus:outline-none text-xs sm:text-sm text-slate-800"
             />
           </div>
+          <button
+            type="button"
+            onClick={() =>
+              setPriorityFilter((prev) => (prev === "payment_pass" ? "ALL" : "payment_pass"))
+            }
+            className={cn(
+              "px-3.5 py-2 rounded-xl text-xs font-bold uppercase tracking-wider transition-all cursor-pointer border shrink-0",
+              priorityFilter === "payment_pass"
+                ? "bg-[#E78023] text-white border-[#E78023]"
+                : "bg-amber-50 text-amber-800 border-amber-200 hover:bg-amber-100"
+            )}
+          >
+            UTR / Pass Issues
+          </button>
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-slate-100">
           {(
             [
-              { key: "ALL", label: `All (${counts.total})` },
+              { key: "ALL", label: showResolvedTickets ? `All (${counts.total})` : `All Active (${counts.total})` },
               { key: "new", label: `New (${counts.new})` },
               { key: "in_progress", label: `In Progress (${counts.in_progress})` },
               { key: "awaiting_student", label: "Awaiting Student" },
-              { key: "resolved", label: `Resolved (${counts.resolved})` },
-              { key: "archived", label: `Archived (${counts.archived})` },
+              ...(showResolvedTickets
+                ? ([
+                    { key: "resolved", label: `Resolved (${counts.resolved})` },
+                    { key: "archived", label: `Archived (${counts.archived})` },
+                  ] as const)
+                : []),
             ] as const
           ).map((tab) => (
             <button
               key={tab.key}
               type="button"
-              onClick={() => {
-                setStatusFilter(tab.key);
-                if ((tab.key === "resolved" || tab.key === "archived") && !showResolvedTickets) {
-                  handleLoadResolvedTickets();
-                }
-              }}
+              onClick={() => setStatusFilter(tab.key)}
               className={cn(
                 "px-3 py-1.5 rounded-xl text-xs font-bold uppercase tracking-wider transition-all cursor-pointer",
                 statusFilter === tab.key
@@ -696,20 +731,6 @@ export default function AdminInquiriesPage() {
               {tab.label}
             </button>
           ))}
-          <button
-            type="button"
-            onClick={() =>
-              setPriorityFilter((prev) => (prev === "payment_pass" ? "ALL" : "payment_pass"))
-            }
-            className={cn(
-              "px-3 py-1.5 rounded-xl text-xs font-bold uppercase tracking-wider transition-all cursor-pointer border",
-              priorityFilter === "payment_pass"
-                ? "bg-[#E78023] text-white border-[#E78023]"
-                : "bg-amber-50 text-amber-800 border-amber-200 hover:bg-amber-100"
-            )}
-          >
-            UTR / Pass Issues
-          </button>
         </div>
       </div>
 
@@ -728,18 +749,33 @@ export default function AdminInquiriesPage() {
             <SectionCardSkeleton count={4} variant="row" />
           </div>
         ) : filteredInquiries.length === 0 ? (
-          <div className="p-16 text-center space-y-3">
-            <div className="w-14 h-14 rounded-2xl bg-slate-100 text-slate-400 flex items-center justify-center mx-auto">
-              <Inbox className="w-7 h-7" />
+          <div className="p-14 text-center space-y-3">
+            <div className="w-12 h-12 rounded-2xl bg-emerald-50 text-emerald-600 flex items-center justify-center mx-auto">
+              <CheckCircle2 className="w-6 h-6" />
             </div>
-            <h3 className="font-heading font-bold text-base text-slate-800">
-              {inquiries.length === 0 ? "No Contact Inquiries Yet" : "No Matching Inquiries"}
+            <h3 className="font-heading font-bold text-base text-slate-900">
+              {scopedInquiries.length === 0
+                ? "All Caught Up — 0 Active Tickets"
+                : "No Matching Support Tickets"}
             </h3>
             <p className="text-xs text-slate-500 max-w-sm mx-auto">
-              {inquiries.length === 0
-                ? "Messages submitted through the public Contact Us page will appear here in real time."
-                : "Try adjusting your search query or status filter."}
+              {scopedInquiries.length === 0
+                ? "New tickets from /support or the Student Dashboard appear here in real time. Resolved tickets stay archived until you load them."
+                : "Try adjusting your search query, tenure, or status filter."}
             </p>
+            {!showResolvedTickets && scopedInquiries.length === 0 && (
+              <div className="pt-1">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  isLoading={isLoadingResolved}
+                  onClick={handleLoadResolvedTickets}
+                >
+                  Show Resolved Tickets
+                </Button>
+              </div>
+            )}
           </div>
         ) : (
           <div className="overflow-x-auto">
@@ -768,13 +804,18 @@ export default function AdminInquiriesPage() {
                       )}
                     >
                       <td className="py-4 px-5 align-top">
-                        {item.ticketCode && (
-                          <div className="mb-1">
+                        <div className="flex flex-wrap items-center gap-1.5 mb-1">
+                          {item.ticketCode && (
                             <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-slate-100 border border-slate-200 font-mono text-[10px] font-extrabold text-[#17458F]">
                               {item.ticketCode}
                             </span>
-                          </div>
-                        )}
+                          )}
+                          {(item.priority === "urgent" || item.priority === "high") && (
+                            <span className={cn("inline-flex items-center px-1.5 py-0.5 rounded border text-[9px] font-bold uppercase", PRIORITY_META[item.priority]?.cls)}>
+                              {PRIORITY_META[item.priority]?.label}
+                            </span>
+                          )}
+                        </div>
                         <div className="font-bold text-slate-900">{item.name}</div>
                         <div className="text-xs text-slate-500 flex items-center gap-1 mt-0.5">
                           <Mail className="w-3 h-3 shrink-0 text-slate-400" />
@@ -793,16 +834,29 @@ export default function AdminInquiriesPage() {
                               </span>
                             )}
                             {item.utrNumber && (
-                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-blue-50 border border-blue-200 text-[11px] font-mono font-bold text-[#17458F]">
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  navigator.clipboard.writeText(item.utrNumber).then(() => toast.success("UTR copied!"));
+                                }}
+                                title="Click to copy UTR"
+                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-blue-50 hover:bg-blue-100 border border-blue-200 text-[11px] font-mono font-bold text-[#17458F] cursor-pointer transition-colors"
+                              >
                                 <Hash className="w-3 h-3 shrink-0" />
                                 <span>{item.utrNumber}</span>
-                              </span>
+                              </button>
                             )}
                           </div>
                         )}
                         <p className="text-xs text-slate-600 line-clamp-2 mt-0.5 leading-relaxed">
                           {item.message}
                         </p>
+                        {Array.isArray(item.messages) && item.messages.length > 1 && (
+                          <p className="text-[10px] font-bold text-slate-400 mt-1">
+                            {item.messages.length} messages in thread
+                          </p>
+                        )}
                       </td>
 
                       <td className="py-4 px-4 align-top">
