@@ -377,7 +377,7 @@ export function getStoredTenures(): CouncilTenure[] {
   // If no tenure has isCurrent, make the first one current
   const hasCurrent = list.some((t) => t.isCurrent);
 
-  return list.map((t: CouncilTenure, idx: number) => {
+  const hydrated = list.map((t: CouncilTenure, idx: number) => {
     const isCurrent = hasCurrent ? t.isCurrent : idx === 0;
     const isFirstTenure = t.id === "tenure-2025-26" || t.label.includes("2025") || idx === 0;
     const tenureNum = (t.id === "tenure-2025-26" || t.label.includes("2025"))
@@ -498,6 +498,8 @@ export function getStoredTenures(): CouncilTenure[] {
       events: cleanEvents,
     };
   });
+
+  return sortTenuresLatestFirst(hydrated);
 }
 
 /**
@@ -611,11 +613,9 @@ export function getCurrentTenure(): CouncilTenure {
   return tenures.find((t) => t.isCurrent) || tenures[0] || initialDefaultTenures[0];
 }
 
-export function getLatestAvailableTenure(tenuresList?: CouncilTenure[]): CouncilTenure {
-  const list = Array.isArray(tenuresList) && tenuresList.length > 0 ? tenuresList : getStoredTenures();
-  if (!list || list.length === 0) return initialDefaultTenures[0];
-
-  const sorted = [...list].sort((a, b) => {
+export function sortTenuresLatestFirst(tenuresList: CouncilTenure[]): CouncilTenure[] {
+  if (!Array.isArray(tenuresList) || tenuresList.length <= 1) return tenuresList || [];
+  return [...tenuresList].sort((a, b) => {
     const getYear = (t: CouncilTenure) => {
       if (t.startDate) {
         const d = new Date(t.startDate);
@@ -632,7 +632,13 @@ export function getLatestAvailableTenure(tenuresList?: CouncilTenure[]): Council
     const numB = parseInt((b.tenureNumber || "").replace(/\D/g, "") || "0", 10);
     return numB - numA;
   });
+}
 
+export function getLatestAvailableTenure(tenuresList?: CouncilTenure[]): CouncilTenure {
+  const list = Array.isArray(tenuresList) && tenuresList.length > 0 ? tenuresList : getStoredTenures();
+  if (!list || list.length === 0) return initialDefaultTenures[0];
+
+  const sorted = sortTenuresLatestFirst(list);
   return sorted[0] || list[0] || initialDefaultTenures[0];
 }
 
