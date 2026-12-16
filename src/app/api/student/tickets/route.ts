@@ -253,7 +253,10 @@ export async function PATCH(req: NextRequest) {
     const existingMessages: TicketMessage[] = Array.isArray(data.messages) ? data.messages : [];
 
     if (action === "mark_read") {
-      await updateDoc(docRef, { unreadByStudent: false });
+      await updateDoc(docRef, {
+        unreadByStudent: false,
+        deltaServerAt: serverTimestamp(),
+      });
       return NextResponse.json({ success: true });
     }
 

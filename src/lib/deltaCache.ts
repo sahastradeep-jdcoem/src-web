@@ -148,6 +148,23 @@ export async function clearDeltaBucket(bucketKey: string): Promise<void> {
   });
 }
 
+const bucketLocks = new Map<string, Promise<unknown>>();
+
+function withBucketLock<R>(bucketKey: string, fn: () => Promise<R>): Promise<R> {
+  const prev = bucketLocks.get(bucketKey) || Promise.resolve();
+  const next = prev.then(fn, fn);
+  const cleanup = next.then(
+    () => {
+      if (bucketLocks.get(bucketKey) === cleanup) bucketLocks.delete(bucketKey);
+    },
+    () => {
+      if (bucketLocks.get(bucketKey) === cleanup) bucketLocks.delete(bucketKey);
+    }
+  );
+  bucketLocks.set(bucketKey, cleanup);
+  return next;
+}
+
 export async function mergeDeltaDocs<T extends Record<string, any>>(
   bucketKey: string,
   incomingDocs: T[],
@@ -159,53 +176,87 @@ export async function mergeDeltaDocs<T extends Record<string, any>>(
     currentLastSyncedMillis?: number | null;
   }
 ): Promise<{ docs: T[]; docsMap: Record<string, T>; lastSyncedMillis: number | null }> {
-  let baseMap = options.currentDocsMap;
-  let maxMillis = options.currentLastSyncedMillis ?? null;
-
-  if (!baseMap) {
+  return withBucketLock(bucketKey, async () => {
     const existing = await getDeltaBucket<T>(bucketKey, options.keysHash);
-    baseMap = existing.docsMap;
-    maxMillis = existing.lastSyncedMillis;
-  }
+    const hasExistingCache = existing.savedAt > 0 || Object.keys(existing.docsMap).length > 0;
+    const baseMap = hasExistingCache ? existing.docsMap : (options.currentDocsMap || existing.docsMap);
+    let maxMillis = hasExistingCache
+      ? existing.lastSyncedMillis
+      : (options.currentLastSyncedMillis ?? existing.lastSyncedMillis ?? null);
 
-  const nextMap: Record<string, T> = options.isFullSeed ? {} : { ...baseMap };
+    // Protect seeded cache from being wiped by an unconfirmed/offline empty snapshot
+    const shouldReplaceAll = Boolean(
+      options.isFullSeed && (incomingDocs.length > 0 || options.isConfirmedServer)
+    );
+    const nextMap: Record<string, T> = shouldReplaceAll ? {} : { ...baseMap };
 
-  for (const rawDoc of incomingDocs) {
-    const id = String(rawDoc?.id || "").trim();
-    if (!id) continue;
+    for (const rawDoc of incomingDocs) {
+      const id = String(rawDoc?.id || "").trim();
+      if (!id) continue;
 
-    if (rawDoc.isDeleted === true) {
-      delete nextMap[id];
-    } else {
-      nextMap[id] = sanitizeForIndexedDb(rawDoc);
-    }
+      if (rawDoc.isDeleted === true) {
+        delete nextMap[id];
+      } else {
+        nextMap[id] = sanitizeForIndexedDb(rawDoc);
+      }
 
-    if (options.isConfirmedServer) {
-      const docMs = extractTimestampMillis(rawDoc.deltaServerAt);
-      if (docMs !== null && (maxMillis === null || docMs > maxMillis)) {
-        maxMillis = docMs;
+      if (options.isConfirmedServer) {
+        const docMs = extractTimestampMillis(rawDoc.deltaServerAt);
+        if (docMs !== null && (maxMillis === null || docMs > maxMillis)) {
+          maxMillis = docMs;
+        }
       }
     }
-  }
 
-  // If this was a confirmed full seed and no doc had deltaServerAt yet, anchor cursor at Date.now()
-  // so subsequent opens still query deltas cleanly (after backfill or new writes).
-  if (options.isConfirmedServer && options.isFullSeed && maxMillis === null) {
-    maxMillis = Date.now();
-  }
+    // Never anchor a delta cursor on an empty bucket — an empty cache must always do a full scoped seed
+    if (Object.keys(nextMap).length === 0) {
+      maxMillis = null;
+    } else if (options.isConfirmedServer && options.isFullSeed && maxMillis === null) {
+      maxMillis = Date.now();
+    }
 
-  const nextBucket: DeltaBucket<T> = {
-    docsMap: nextMap,
-    lastSyncedMillis: maxMillis,
-    keysHash: options.keysHash,
-    savedAt: Date.now(),
-  };
+    const nextBucket: DeltaBucket<T> = {
+      docsMap: nextMap,
+      lastSyncedMillis: maxMillis,
+      keysHash: options.keysHash,
+      savedAt: Date.now(),
+    };
 
-  // Await IndexedDB persistence so immediate page refreshes never read a stale bucket
-  await putDeltaBucket(bucketKey, nextBucket);
+    // Await IndexedDB persistence so immediate page refreshes never read a stale bucket
+    await putDeltaBucket(bucketKey, nextBucket);
 
-  const activeDocs = Object.values(nextMap).filter((d: any) => d && d.isDeleted !== true) as T[];
-  return { docs: activeDocs, docsMap: nextMap, lastSyncedMillis: maxMillis };
+    const activeDocs = Object.values(nextMap).filter((d: any) => d && d.isDeleted !== true) as T[];
+    return { docs: activeDocs, docsMap: nextMap, lastSyncedMillis: maxMillis };
+  });
+}
+
+/**
+ * Prunes any stale cached documents that were hard-deleted on the server,
+ * called only after all queries of a multi-query initial (!useDelta) seed complete.
+ */
+export async function reconcileFullSeedBucket<T extends Record<string, any>>(
+  bucketKey: string,
+  seenIds: Set<string>,
+  keysHash?: string
+): Promise<{ docs: T[]; docsMap: Record<string, T>; lastSyncedMillis: number | null }> {
+  return withBucketLock(bucketKey, async () => {
+    const existing = await getDeltaBucket<T>(bucketKey, keysHash);
+    const nextMap: Record<string, T> = {};
+    for (const [id, docItem] of Object.entries(existing.docsMap)) {
+      if (seenIds.has(id) && (docItem as any)?.isDeleted !== true) {
+        nextMap[id] = docItem;
+      }
+    }
+    const maxMillis = Object.keys(nextMap).length === 0 ? null : existing.lastSyncedMillis;
+    await putDeltaBucket(bucketKey, {
+      docsMap: nextMap,
+      lastSyncedMillis: maxMillis,
+      keysHash: keysHash ?? existing.keysHash,
+      savedAt: Date.now(),
+    });
+    const activeDocs = Object.values(nextMap) as T[];
+    return { docs: activeDocs, docsMap: nextMap, lastSyncedMillis: maxMillis };
+  });
 }
 
 /**
@@ -217,24 +268,25 @@ export async function upsertDocInDeltaBucket<T extends Record<string, any>>(
   docItem: T,
   options?: { remove?: boolean }
 ): Promise<void> {
-  if (typeof window === "undefined") return;
   const id = String(docItem?.id || "").trim();
   if (!id) return;
-  try {
-    const existing = await getDeltaBucket<T>(bucketKey);
-    const nextMap: Record<string, T> = { ...existing.docsMap };
-    if (options?.remove || docItem?.isDeleted === true) {
-      delete nextMap[id];
-    } else {
-      nextMap[id] = sanitizeForIndexedDb(docItem);
+  await withBucketLock(bucketKey, async () => {
+    try {
+      const existing = await getDeltaBucket<T>(bucketKey);
+      const nextMap: Record<string, T> = { ...existing.docsMap };
+      if (options?.remove || docItem?.isDeleted === true) {
+        delete nextMap[id];
+      } else {
+        nextMap[id] = sanitizeForIndexedDb(docItem);
+      }
+      await putDeltaBucket(bucketKey, {
+        docsMap: nextMap,
+        lastSyncedMillis: Object.keys(nextMap).length === 0 ? null : existing.lastSyncedMillis,
+        keysHash: existing.keysHash,
+        savedAt: Date.now(),
+      });
+    } catch {
+      // Best-effort cache update
     }
-    await putDeltaBucket(bucketKey, {
-      docsMap: nextMap,
-      lastSyncedMillis: existing.lastSyncedMillis,
-      keysHash: existing.keysHash,
-      savedAt: Date.now(),
-    });
-  } catch {
-    // Best-effort cache update
-  }
+  });
 }

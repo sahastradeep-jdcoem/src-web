@@ -18,7 +18,7 @@ import {
 } from "firebase/firestore";
 import { db, auth } from "@/lib/firebase/config";
 import { onAuthStateChanged } from "firebase/auth";
-import { getDeltaBucket, mergeDeltaDocs, DELTA_OVERLAP_MS } from "@/lib/deltaCache";
+import { getDeltaBucket, mergeDeltaDocs, reconcileFullSeedBucket, DELTA_OVERLAP_MS } from "@/lib/deltaCache";
 import {
   CertificateRecord,
   CertificateSettings,
@@ -473,6 +473,7 @@ export function subscribeToStudentCertificates(
   const fallbackMap = new Map<string, CertificateRecord>();
 
   let isDisposed = false;
+  let bucketReady = false;
   let attachUnsub: (() => void) | null = null;
   let retryTimer: ReturnType<typeof setTimeout> | null = null;
   let retryAttempt = 0;
@@ -1366,6 +1367,7 @@ export function subscribeToEventCertificates(
     .catch(() => {});
 
   let isDisposed = false;
+  let bucketReady = false;
   let attachUnsub: (() => void) | null = null;
   let retryTimer: ReturnType<typeof setTimeout> | null = null;
   let retryAttempt = 0;
@@ -1395,12 +1397,15 @@ export function subscribeToEventCertificates(
     }
     const localUnsubs: (() => void)[] = [];
 
-    const useDelta = !deltaFallback && lastSyncedMillis !== null;
+    const useDelta = !deltaFallback && lastSyncedMillis !== null && Object.keys(cachedDocsMap).length > 0;
     const cursorTs = useDelta
       ? Timestamp.fromMillis(Math.max(0, lastSyncedMillis! - DELTA_OVERLAP_MS))
       : null;
+    const totalExpectedBuckets = (cleanId ? 1 : 0) + (cleanSlug && cleanSlug !== cleanId ? 1 : 0);
+    const initialSeedCompleted = new Set<string>();
+    const initialSeedSeenIds = new Set<string>();
 
-    const handleSnapshot = async (snapshot: any, targetMap: Map<string, CertificateRecord>) => {
+    const handleSnapshot = async (snapshot: any, targetMap: Map<string, CertificateRecord>, bucketKey: string) => {
       retryAttempt = 0;
       const rawItems: CertificateRecord[] = [];
       targetMap.clear();
@@ -1415,16 +1420,34 @@ export function subscribeToEventCertificates(
       });
 
       if (!deltaFallback) {
-        const isFullSeed = !useDelta && !(cleanId && cleanSlug && cleanSlug !== cleanId);
+        const isSingleFullSeed = !useDelta && totalExpectedBuckets === 1 && !snapshot.metadata.fromCache;
         const res = await mergeDeltaDocs(deltaBucketKey, rawItems, {
-          isConfirmedServer: !snapshot.metadata.hasPendingWrites,
-          isFullSeed,
+          isConfirmedServer: !snapshot.metadata.hasPendingWrites && !snapshot.metadata.fromCache,
+          isFullSeed: isSingleFullSeed,
           keysHash,
           currentDocsMap: cachedDocsMap,
           currentLastSyncedMillis: lastSyncedMillis,
         });
         cachedDocsMap = res.docsMap;
         lastSyncedMillis = res.lastSyncedMillis;
+
+        if (!useDelta && totalExpectedBuckets > 1 && !snapshot.metadata.fromCache) {
+          rawItems.forEach((it) => {
+            if (it?.id && !(it as any).isDeleted) initialSeedSeenIds.add(it.id);
+          });
+          initialSeedCompleted.add(bucketKey);
+          if (initialSeedCompleted.size >= totalExpectedBuckets) {
+            const reconciled = await reconcileFullSeedBucket<CertificateRecord>(
+              deltaBucketKey,
+              initialSeedSeenIds,
+              keysHash
+            );
+            cachedDocsMap = reconciled.docsMap;
+            lastSyncedMillis = reconciled.lastSyncedMillis;
+            emitMerged(reconciled.docs);
+            return;
+          }
+        }
         emitMerged(res.docs);
       } else {
         emitMerged();
@@ -1449,7 +1472,7 @@ export function subscribeToEventCertificates(
       localUnsubs.push(
         onSnapshot(
           qId,
-          (snapshot) => void handleSnapshot(snapshot, idMap),
+          (snapshot) => void handleSnapshot(snapshot, idMap, "eventId"),
           (err) => handleErr(err, "eventId")
         )
       );
@@ -1462,7 +1485,7 @@ export function subscribeToEventCertificates(
       localUnsubs.push(
         onSnapshot(
           qSlug,
-          (snapshot) => void handleSnapshot(snapshot, slugMap),
+          (snapshot) => void handleSnapshot(snapshot, slugMap, "eventSlug"),
           (err) => handleErr(err, "eventSlug")
         )
       );
@@ -1476,6 +1499,7 @@ export function subscribeToEventCertificates(
     if (isDisposed) return;
     cachedDocsMap = bucket.docsMap;
     lastSyncedMillis = bucket.lastSyncedMillis;
+    bucketReady = true;
     const initialDocs = Object.values(cachedDocsMap).filter((d: any) => d && d.isDeleted !== true);
     if (initialDocs.length > 0) {
       emitMerged(initialDocs);
@@ -1486,7 +1510,7 @@ export function subscribeToEventCertificates(
   })();
 
   const handleRecovery = () => {
-    if (!isDisposed && (!auth || auth.currentUser)) {
+    if (!isDisposed && bucketReady && (!auth || auth.currentUser)) {
       attachEventListeners();
     }
   };
@@ -1499,7 +1523,7 @@ export function subscribeToEventCertificates(
     const authUnsub = onAuthStateChanged(auth, (fbUser) => {
       if (isDisposed) return;
       if (fbUser) {
-        attachEventListeners();
+        if (bucketReady) attachEventListeners();
       } else if (attachUnsub) {
         attachUnsub();
         attachUnsub = null;
@@ -1517,7 +1541,6 @@ export function subscribeToEventCertificates(
     };
   }
 
-  attachEventListeners();
   return () => {
     isDisposed = true;
     if (retryTimer) clearTimeout(retryTimer);

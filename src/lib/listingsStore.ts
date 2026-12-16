@@ -25,7 +25,7 @@ import {
   writeBatch,
   Timestamp
 } from "firebase/firestore";
-import { getDeltaBucket, mergeDeltaDocs, DELTA_OVERLAP_MS } from "./deltaCache";
+import { getDeltaBucket, mergeDeltaDocs, reconcileFullSeedBucket, DELTA_OVERLAP_MS } from "./deltaCache";
 import { getStoredUsers, RegisteredUserRecord } from "./usersStore";
 import { resolveTenureForEvent } from "./eventsStore";
 import { CouncilTenure } from "./tenureStore";
@@ -1040,10 +1040,13 @@ export function subscribeToSingleListingResponses(
     if (auth && !auth.currentUser) return;
 
     const colRef = collection(db, HUB_RESPONSES_COLLECTION);
-    const useDelta = !deltaFallback && lastSyncedMillis !== null;
+    const useDelta = !deltaFallback && lastSyncedMillis !== null && Object.keys(cachedDocsMap).length > 0;
     const cursorTs = useDelta
       ? Timestamp.fromMillis(Math.max(0, lastSyncedMillis! - DELTA_OVERLAP_MS))
       : null;
+    const totalExpectedBuckets = (cleanId ? 1 : 0) + (cleanSlug && cleanSlug !== cleanId ? 1 : 0);
+    const initialSeedCompleted = new Set<string>();
+    const initialSeedSeenIds = new Set<string>();
 
     const attachBucket = (key: string, q: ReturnType<typeof query>) => {
       const unsub = onSnapshot(
@@ -1062,16 +1065,34 @@ export function subscribeToSingleListingResponses(
           });
 
           if (!deltaFallback) {
-            const isFullSeed = !useDelta && !(cleanId && cleanSlug && cleanSlug !== cleanId);
+            const isSingleFullSeed = !useDelta && totalExpectedBuckets === 1 && !snap.metadata.fromCache;
             const res = await mergeDeltaDocs(deltaBucketKey, rawItems, {
-              isConfirmedServer: !snap.metadata.hasPendingWrites,
-              isFullSeed,
+              isConfirmedServer: !snap.metadata.hasPendingWrites && !snap.metadata.fromCache,
+              isFullSeed: isSingleFullSeed,
               keysHash,
               currentDocsMap: cachedDocsMap,
               currentLastSyncedMillis: lastSyncedMillis,
             });
             cachedDocsMap = res.docsMap;
             lastSyncedMillis = res.lastSyncedMillis;
+
+            if (!useDelta && totalExpectedBuckets > 1 && !snap.metadata.fromCache) {
+              rawItems.forEach((it) => {
+                if (it?.id && !(it as any).isDeleted) initialSeedSeenIds.add(it.id);
+              });
+              initialSeedCompleted.add(key);
+              if (initialSeedCompleted.size >= totalExpectedBuckets) {
+                const reconciled = await reconcileFullSeedBucket<ListingResponseRecord>(
+                  deltaBucketKey,
+                  initialSeedSeenIds,
+                  keysHash
+                );
+                cachedDocsMap = reconciled.docsMap;
+                lastSyncedMillis = reconciled.lastSyncedMillis;
+                emitMerged(reconciled.docs);
+                return;
+              }
+            }
             emitMerged(res.docs);
           } else {
             bucketDocs.set(key, map);
@@ -1113,11 +1134,13 @@ export function subscribeToSingleListingResponses(
     }
   };
 
+  let bucketReady = false;
   void (async () => {
     const bucket = await getDeltaBucket<ListingResponseRecord>(deltaBucketKey, keysHash);
     if (isDisposed) return;
     cachedDocsMap = bucket.docsMap;
     lastSyncedMillis = bucket.lastSyncedMillis;
+    bucketReady = true;
     const initialDocs = Object.values(cachedDocsMap).filter((d: any) => d && d.isDeleted !== true);
     if (initialDocs.length > 0) {
       emitMerged(initialDocs);
@@ -1127,12 +1150,12 @@ export function subscribeToSingleListingResponses(
 
   const authUnsub = auth
     ? onAuthStateChanged(auth, (fbUser) => {
-        if (fbUser && !isDisposed && unsubs.length === 0) attachAll();
+        if (fbUser && !isDisposed && bucketReady && unsubs.length === 0) attachAll();
       })
     : () => {};
 
   const handleRecovery = () => {
-    if (!isDisposed) attachAll();
+    if (!isDisposed && bucketReady) attachAll();
   };
 
   if (typeof window !== "undefined") {
@@ -1266,9 +1289,16 @@ export async function deleteListingPermanentlyFromFirestore(
       console.warn("Notice cascade-deleting hub_responses:", err);
     }
   }
+  const purgeAt = Timestamp.fromMillis(Date.now() + 14 * 24 * 60 * 60 * 1000);
   for (let i = 0; i < toDeleteHubIds.length; i += 400) {
     const batch = writeBatch(firestoreDb);
-    toDeleteHubIds.slice(i, i + 400).forEach((id) => batch.delete(doc(firestoreDb, HUB_RESPONSES_COLLECTION, id)));
+    toDeleteHubIds.slice(i, i + 400).forEach((id) =>
+      batch.set(
+        doc(firestoreDb, HUB_RESPONSES_COLLECTION, id),
+        { isDeleted: true, deltaServerAt: serverTimestamp(), purgeAt },
+        { merge: true }
+      )
+    );
     await batch.commit().catch(() => {});
   }
 
@@ -1357,13 +1387,18 @@ export async function purgeOrphanedListingDataFromFirestore(
     return { deletedHubResponses, deletedLegacyRegs, deletedLegacySiteContent };
   }
 
-  // 2. Purge orphaned /hub_responses docs
+  // 2. Soft-delete orphaned /hub_responses docs so delta-synced clients prune them
   try {
     const snap = await getDocs(collection(firestoreDb, HUB_RESPONSES_COLLECTION));
+    const purgeAt = Timestamp.fromMillis(Date.now() + 14 * 24 * 60 * 60 * 1000);
     for (const d of snap.docs) {
       const data = d.data() as ListingResponseRecord;
-      if (isOrphaned(data?.listingId, data?.listingSlug)) {
-        await deleteDoc(doc(firestoreDb, HUB_RESPONSES_COLLECTION, d.id));
+      if (!(data as any).isDeleted && isOrphaned(data?.listingId, data?.listingSlug)) {
+        await setDoc(
+          doc(firestoreDb, HUB_RESPONSES_COLLECTION, d.id),
+          { isDeleted: true, deltaServerAt: serverTimestamp(), purgeAt },
+          { merge: true }
+        );
         deletedHubResponses++;
       }
     }

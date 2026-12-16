@@ -27,7 +27,7 @@ import { UserProfile } from "@/types/auth";
 import { AdminAccessAssignment, AdminAccessRole, normalizeBtId } from "@/types/rbac";
 import { EventItem } from "@/types";
 import { safeStorageSet } from "@/lib/safeStorage";
-import { getDeltaBucket, mergeDeltaDocs, DELTA_OVERLAP_MS } from "@/lib/deltaCache";
+import { getDeltaBucket, mergeDeltaDocs, reconcileFullSeedBucket, DELTA_OVERLAP_MS } from "@/lib/deltaCache";
 
 const SOFT_DELETE_TTL_MS = 14 * 24 * 60 * 60 * 1000;
 function getPurgeAtTimestamp() {
@@ -1763,6 +1763,7 @@ export function subscribeToEventRegistrationsFromFirestore(
   let cachedDocsMap: Record<string, StudentRegistrationRecord> = {};
   let lastSyncedMillis: number | null = null;
   let deltaFallback = false;
+  let bucketReady = false;
   let isDisposed = false;
   let unsubs: (() => void)[] = [];
   let retryTimer: NodeJS.Timeout | null = null;
@@ -1789,10 +1790,13 @@ export function subscribeToEventRegistrationsFromFirestore(
     if (isDisposed || !db) return;
     if (auth && !auth.currentUser) return;
 
-    const useDelta = !deltaFallback && lastSyncedMillis !== null;
+    const useDelta = !deltaFallback && lastSyncedMillis !== null && Object.keys(cachedDocsMap).length > 0;
     const cursorTs = useDelta
       ? Timestamp.fromMillis(Math.max(0, lastSyncedMillis! - DELTA_OVERLAP_MS))
       : null;
+    const totalExpectedBuckets = idChunks.length + slugChunks.length;
+    const initialSeedCompleted = new Set<string>();
+    const initialSeedSeenIds = new Set<string>();
 
     const attachBucket = (bucketKey: string, q: ReturnType<typeof query>) => {
       const unsub = onSnapshot(
@@ -1815,16 +1819,34 @@ export function subscribeToEventRegistrationsFromFirestore(
           trackFirestoreOp("read", useDelta ? "event_regs_delta" : "event_registrations_snapshot", snapshot.size);
 
           if (!deltaFallback) {
-            const isFullSeed = !useDelta && idChunks.length + slugChunks.length === 1;
+            const isSingleFullSeed = !useDelta && totalExpectedBuckets === 1 && !snapshot.metadata.fromCache;
             const mergedRes = await mergeDeltaDocs(deltaBucketKey, rawItems, {
-              isConfirmedServer: !snapshot.metadata.hasPendingWrites,
-              isFullSeed,
+              isConfirmedServer: !snapshot.metadata.hasPendingWrites && !snapshot.metadata.fromCache,
+              isFullSeed: isSingleFullSeed,
               keysHash,
               currentDocsMap: cachedDocsMap,
               currentLastSyncedMillis: lastSyncedMillis,
             });
             cachedDocsMap = mergedRes.docsMap;
             lastSyncedMillis = mergedRes.lastSyncedMillis;
+
+            if (!useDelta && totalExpectedBuckets > 1 && !snapshot.metadata.fromCache) {
+              rawItems.forEach((it) => {
+                if (it?.id && !(it as any).isDeleted) initialSeedSeenIds.add(it.id);
+              });
+              initialSeedCompleted.add(bucketKey);
+              if (initialSeedCompleted.size >= totalExpectedBuckets) {
+                const reconciled = await reconcileFullSeedBucket<StudentRegistrationRecord>(
+                  deltaBucketKey,
+                  initialSeedSeenIds,
+                  keysHash
+                );
+                cachedDocsMap = reconciled.docsMap;
+                lastSyncedMillis = reconciled.lastSyncedMillis;
+                emitMerged(reconciled.docs);
+                return;
+              }
+            }
             emitMerged(mergedRes.docs);
           } else {
             bucketDocs.set(bucketKey, activeMap);
@@ -1871,6 +1893,7 @@ export function subscribeToEventRegistrationsFromFirestore(
     if (isDisposed) return;
     cachedDocsMap = bucket.docsMap;
     lastSyncedMillis = bucket.lastSyncedMillis;
+    bucketReady = true;
     const initialDocs = Object.values(cachedDocsMap).filter((d: any) => d && d.isDeleted !== true);
     if (initialDocs.length > 0) {
       callback(initialDocs);
@@ -1880,12 +1903,12 @@ export function subscribeToEventRegistrationsFromFirestore(
 
   const authUnsub = auth
     ? onAuthStateChanged(auth, (fbUser) => {
-        if (fbUser && !isDisposed && unsubs.length === 0) attachAll();
+        if (fbUser && !isDisposed && bucketReady && unsubs.length === 0) attachAll();
       })
     : () => {};
 
   const handleRecovery = () => {
-    if (!isDisposed) attachAll();
+    if (!isDisposed && bucketReady) attachAll();
   };
 
   if (typeof window !== "undefined") {
@@ -2205,10 +2228,22 @@ export async function deleteRegistrationsForEvent(
         });
 
         const docsToDelete = Array.from(docMap.values());
+        const nowIso = new Date().toISOString();
         for (let i = 0; i < docsToDelete.length; i += 400) {
           const batch = writeBatch(db);
           const chunk = docsToDelete.slice(i, i + 400);
-          chunk.forEach((d) => batch.delete(doc(db!, collectionName, d.id)));
+          chunk.forEach((d) =>
+            batch.set(
+              doc(db!, collectionName, d.id),
+              {
+                isDeleted: true,
+                deletedAt: nowIso,
+                deltaServerAt: serverTimestamp(),
+                purgeAt: getPurgeAtTimestamp(),
+              },
+              { merge: true }
+            )
+          );
           await batch.commit();
           trackFirestoreOp("delete", `batch:${collectionName}`);
           if (collectionName === REGISTRATIONS_COLLECTION) {
@@ -3008,6 +3043,7 @@ export function subscribeToContactSubmissionsFromFirestore(
   let cachedDocsMap: Record<string, any> = {};
   let lastSyncedMillis: number | null = null;
   let deltaFallback = false;
+  let bucketReady = false;
   let isDisposed = false;
   let activeUnsub: (() => void) | null = null;
   let retryTimer: ReturnType<typeof setTimeout> | null = null;
@@ -3028,7 +3064,7 @@ export function subscribeToContactSubmissionsFromFirestore(
       retryTimer = null;
     }
 
-    const useDelta = !deltaFallback && lastSyncedMillis !== null;
+    const useDelta = !deltaFallback && lastSyncedMillis !== null && Object.keys(cachedDocsMap).length > 0;
     const colQuery = useDelta
       ? query(
           colRef,
@@ -3047,8 +3083,8 @@ export function subscribeToContactSubmissionsFromFirestore(
         const rawDocs = snap.docs.map((d) => ({ id: d.id, ...(d.data() as Record<string, any>) }));
         if (!deltaFallback) {
           const res = await mergeDeltaDocs(deltaBucketKey, rawDocs, {
-            isConfirmedServer: !snap.metadata.hasPendingWrites,
-            isFullSeed: !useDelta,
+            isConfirmedServer: !snap.metadata.hasPendingWrites && !snap.metadata.fromCache,
+            isFullSeed: !useDelta && !snap.metadata.fromCache,
             currentDocsMap: cachedDocsMap,
             currentLastSyncedMillis: lastSyncedMillis,
           });
@@ -3086,6 +3122,7 @@ export function subscribeToContactSubmissionsFromFirestore(
     if (isDisposed) return;
     cachedDocsMap = bucket.docsMap;
     lastSyncedMillis = bucket.lastSyncedMillis;
+    bucketReady = true;
     const initialDocs = Object.values(cachedDocsMap);
     if (initialDocs.length > 0) {
       emitList(initialDocs);
@@ -3094,11 +3131,11 @@ export function subscribeToContactSubmissionsFromFirestore(
   })();
 
   const authUnsub = auth ? onAuthStateChanged(auth, (fbUser) => {
-    if (fbUser && !isDisposed) attach();
+    if (fbUser && !isDisposed && bucketReady) attach();
   }) : () => {};
 
   const handleRecovery = () => {
-    if (!isDisposed) attach();
+    if (!isDisposed && bucketReady) attach();
   };
 
   if (typeof window !== "undefined") {
