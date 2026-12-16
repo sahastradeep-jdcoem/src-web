@@ -1155,17 +1155,13 @@ function AdminCertificatesContent() {
     !/^(jdcoem|jdcoem\s*nagpur|jd\s*college)$/i.test(id) &&
     !/college\s+of\s+engineering/i.test(id);
 
-  // Set of participant & team member identifier keys that already have an active (non-revoked)
-  // certificate of the selected certType for this event (catches both Manual and Automated certs)
-  const certifiedLookup = useMemo(() => {
+  // Helper to build identifier lookup sets from a list of certificates
+  const buildCertLookup = (certs: CertificateRecord[]) => {
     const regKeys = new Set<string>();
     const btIds = new Set<string>();
     const emails = new Set<string>();
 
-    eventCertificates.forEach((c) => {
-      if (c.status === "REVOKED") return;
-      if (c.type !== certType) return;
-
+    certs.forEach((c) => {
       const cleanBt = (c.recipientBtId || "").trim().toUpperCase();
       const cleanEmail = (c.recipientEmail || "").trim().toLowerCase();
       const cleanName = (c.recipientName || "").trim().toLowerCase();
@@ -1185,27 +1181,51 @@ function AdminCertificatesContent() {
     });
 
     return { regKeys, btIds, emails };
+  };
+
+  // All active (non-revoked) certificates for this event regardless of type (used by "Uncertified Only")
+  const anyCertifiedLookup = useMemo(() => {
+    return buildCertLookup(eventCertificates.filter((c) => c.status !== "REVOKED"));
+  }, [eventCertificates]);
+
+  // Set of participant & team member identifier keys that already have an active (non-revoked)
+  // certificate blocking the selected certType (for PARTICIPATION, also treats ACHIEVEMENT holders as certified)
+  const certifiedLookup = useMemo(() => {
+    return buildCertLookup(
+      eventCertificates.filter(
+        (c) => c.status !== "REVOKED" && (c.type === certType || certType === "PARTICIPATION")
+      )
+    );
   }, [eventCertificates, certType]);
 
-  const isRecipientCertified = (r: EventCertificateRecipient): boolean => {
+  const matchesCertLookup = (
+    r: EventCertificateRecipient,
+    lookup: { regKeys: Set<string>; btIds: Set<string>; emails: Set<string> }
+  ): boolean => {
     const cleanBt = (r.btId || "").trim().toUpperCase();
     const cleanEmail = (r.email || "").trim().toLowerCase();
     const cleanName = (r.name || "").trim().toLowerCase();
 
-    if (cleanBt && isUniqueStudentId(cleanBt) && certifiedLookup.btIds.has(cleanBt)) {
+    if (cleanBt && isUniqueStudentId(cleanBt) && lookup.btIds.has(cleanBt)) {
       return true;
     }
-    if (cleanEmail && certifiedLookup.emails.has(cleanEmail)) {
+    if (cleanEmail && lookup.emails.has(cleanEmail)) {
       return true;
     }
     if (r.teamType === "Team") {
-      if (cleanBt && certifiedLookup.regKeys.has(`${r.registrationId}_${cleanBt}`)) return true;
-      if (cleanName && certifiedLookup.regKeys.has(`${r.registrationId}_${cleanName}`)) return true;
-      if (cleanEmail && certifiedLookup.regKeys.has(`${r.registrationId}_${cleanEmail}`)) return true;
+      if (cleanBt && lookup.regKeys.has(`${r.registrationId}_${cleanBt}`)) return true;
+      if (cleanName && lookup.regKeys.has(`${r.registrationId}_${cleanName}`)) return true;
+      if (cleanEmail && lookup.regKeys.has(`${r.registrationId}_${cleanEmail}`)) return true;
       return false;
     }
-    return certifiedLookup.regKeys.has(r.registrationId);
+    return lookup.regKeys.has(r.registrationId);
   };
+
+  const isRecipientCertified = (r: EventCertificateRecipient): boolean =>
+    matchesCertLookup(r, certifiedLookup);
+
+  const isRecipientCertifiedAny = (r: EventCertificateRecipient): boolean =>
+    matchesCertLookup(r, anyCertifiedLookup);
 
   // Filtered recipients list for generation
   const filteredParticipants = useMemo(() => {
@@ -1214,7 +1234,7 @@ function AdminCertificatesContent() {
       if (participantFilter === "CHECKED_IN" && p.status !== "CHECKED_IN") {
         return false;
       }
-      if (participantFilter === "UNCERTIFIED" && isRecipientCertified(p)) {
+      if (participantFilter === "UNCERTIFIED" && isRecipientCertifiedAny(p)) {
         return false;
       }
       if (p.status === "CANCELLED") {
@@ -1239,7 +1259,7 @@ function AdminCertificatesContent() {
       }
       return true;
     });
-  }, [allEventRecipients, participantFilter, certifiedLookup, participantSearch]);
+  }, [allEventRecipients, participantFilter, certifiedLookup, anyCertifiedLookup, participantSearch]);
 
   // Sync selected recipient keys when filtered list or certType changes (auto-select uncertified only)
   useEffect(() => {
