@@ -37,6 +37,11 @@ function applyDesktopPassLayout(clonedEl: HTMLElement) {
     qrBlockEl.style.width = "176px";
     qrBlockEl.style.minWidth = "176px";
     qrBlockEl.style.maxWidth = "176px";
+
+    const qrCaptionEl = qrBlockEl.querySelector<HTMLElement>("p");
+    if (qrCaptionEl) {
+      qrCaptionEl.style.whiteSpace = "nowrap";
+    }
   }
 
   const footerEl = clonedEl.querySelector<HTMLElement>("[data-pass-footer]");
@@ -46,6 +51,14 @@ function applyDesktopPassLayout(clonedEl: HTMLElement) {
     footerEl.style.justifyContent = "space-between";
     footerEl.style.textAlign = "left";
     footerEl.style.padding = "14px 28px";
+    footerEl.querySelectorAll<HTMLElement>("p").forEach((p) => {
+      p.style.whiteSpace = "nowrap";
+    });
+  }
+
+  const eventLabelEl = clonedEl.querySelector<HTMLElement>("[data-pass-event-label]");
+  if (eventLabelEl) {
+    eventLabelEl.style.whiteSpace = "nowrap";
   }
 
   const headerEl = clonedEl.querySelector<HTMLElement>("[data-pass-header]");
@@ -151,6 +164,27 @@ async function captureWithModernScreenshot(element: HTMLElement): Promise<HTMLCa
       backgroundColor: null,
       width: 720,
       height: clone.offsetHeight,
+      onCloneEachNode: (clonedNode) => {
+        if (clonedNode instanceof HTMLElement) {
+          const tag = clonedNode.tagName;
+          if (
+            tag === "P" ||
+            tag === "SPAN" ||
+            tag === "STRONG" ||
+            tag === "H1" ||
+            tag === "H2" ||
+            tag === "H3" ||
+            tag === "H4" ||
+            tag === "H5" ||
+            tag === "H6"
+          ) {
+            clonedNode.style.removeProperty("width");
+            clonedNode.style.removeProperty("height");
+            clonedNode.style.removeProperty("inline-size");
+            clonedNode.style.removeProperty("block-size");
+          }
+        }
+      },
     });
   } finally {
     if (host.parentNode) {

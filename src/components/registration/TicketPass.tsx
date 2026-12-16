@@ -253,7 +253,10 @@ export function TicketPass({
             <div className="flex-1 min-w-0 space-y-3 sm:space-y-3.5">
               <div>
                 <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
-                  <span className="text-[10px] sm:text-[11px] font-bold uppercase tracking-wider sm:tracking-widest text-[#E78023] block leading-normal">
+                  <span
+                    data-pass-event-label
+                    className="text-[10px] sm:text-[11px] font-bold uppercase tracking-wider sm:tracking-widest text-[#E78023] block leading-normal whitespace-nowrap"
+                  >
                     Event Selection
                   </span>
                   {parentEventName && (
