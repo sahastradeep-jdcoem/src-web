@@ -63,8 +63,14 @@ export default function Footer() {
     return null;
   }
 
+  const hideOnMobile = pathname?.startsWith("/dashboard");
+
   return (
-    <footer className="bg-slate-50 border-t border-slate-200 pt-10 sm:pt-16 pb-8 sm:pb-12 text-slate-700">
+    <footer
+      className={`bg-slate-50 border-t border-slate-200 pt-10 sm:pt-16 pb-8 sm:pb-12 text-slate-700 ${
+        hideOnMobile ? "hidden lg:block" : ""
+      }`}
+    >
       
       {/* Top Accent Line */}
       <div className="h-1 bg-gradient-to-r from-[#17458F] via-[#E78023] to-[#3D406B] -mt-10 sm:-mt-16 mb-10 sm:mb-16" />
