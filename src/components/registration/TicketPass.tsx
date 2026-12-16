@@ -227,11 +227,11 @@ export function TicketPass({
               </div>
             </div>
 
-            <div className="text-right shrink-0">
-              <span className="text-[9px] sm:text-[10px] font-bold uppercase tracking-wider sm:tracking-widest text-slate-200 block leading-tight">
+            <div data-pass-id-block className="text-right shrink-0 whitespace-nowrap">
+              <span className="text-[9px] sm:text-[10px] font-bold uppercase tracking-wider sm:tracking-widest text-slate-200 block leading-tight whitespace-nowrap">
                 Pass ID
               </span>
-              <p className="font-mono font-bold text-[#E78023] text-xs sm:text-base leading-tight">
+              <p className="font-mono font-bold text-[#E78023] text-xs sm:text-base leading-tight whitespace-nowrap">
                 {registrationId}
               </p>
             </div>

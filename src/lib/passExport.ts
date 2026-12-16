@@ -66,6 +66,14 @@ function applyDesktopPassLayout(clonedEl: HTMLElement) {
     headerEl.style.padding = "18px 28px";
   }
 
+  const passIdBlockEl = clonedEl.querySelector<HTMLElement>("[data-pass-id-block]");
+  if (passIdBlockEl) {
+    passIdBlockEl.style.whiteSpace = "nowrap";
+    passIdBlockEl.querySelectorAll<HTMLElement>("p, span").forEach((el) => {
+      el.style.whiteSpace = "nowrap";
+    });
+  }
+
   // Ensure all text elements have visible overflow to avoid clipping
   const allText = clonedEl.querySelectorAll<HTMLElement>("p, span, h1, h2, h3, h4, h5, h6, strong");
   allText.forEach((node) => {
@@ -176,7 +184,8 @@ async function captureWithModernScreenshot(element: HTMLElement): Promise<HTMLCa
             tag === "H3" ||
             tag === "H4" ||
             tag === "H5" ||
-            tag === "H6"
+            tag === "H6" ||
+            clonedNode.hasAttribute("data-pass-id-block")
           ) {
             clonedNode.style.removeProperty("width");
             clonedNode.style.removeProperty("height");
