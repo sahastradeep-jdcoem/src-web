@@ -55,6 +55,7 @@ import { getStoredGalleryPhotos, saveStoredGalleryPhotos } from "@/lib/gallerySt
 import { getStoredHeroSettings, saveStoredHeroSettings } from "@/lib/heroStore";
 import { db } from "@/lib/firebase/config";
 import { collection, getCountFromServer, query, where } from "firebase/firestore";
+import { CONTACT_SUBMISSIONS_COLLECTION } from "@/lib/firebase/firestore";
 import { useAuth } from "@/context/AuthContext";
 import { MetricValueLoader, SyncingPill } from "@/components/ui/LoadingPrimitives";
 import { 
@@ -70,12 +71,11 @@ export default function AdminOverviewPage() {
   const [councilCount, setCouncilCount] = useState(0);
   const [clubsCount, setClubsCount] = useState(0);
   const [eventsCount, setEventsCount] = useState(0);
-  const [registrationsCount, setRegistrationsCount] = useState(0);
+  const [activeTicketsCount, setActiveTicketsCount] = useState(0);
   const [usersCount, setUsersCount] = useState(0);
   const hasServerUsersRef = useRef(false);
-  const hasServerRegsRef = useRef(false);
   const [isUsersCountLoading, setIsUsersCountLoading] = useState(true);
-  const [isRegsCountLoading, setIsRegsCountLoading] = useState(true);
+  const [isTicketsCountLoading, setIsTicketsCountLoading] = useState(true);
   const [isExporting, setIsExporting] = useState(false);
   const [isRestoring, setIsRestoring] = useState(false);
   const [isStorageModalOpen, setIsStorageModalOpen] = useState(false);
@@ -95,17 +95,6 @@ export default function AdminOverviewPage() {
     if (!hasServerUsersRef.current) {
       setUsersCount(getStoredUsers().length);
     }
-    if (!hasServerRegsRef.current) {
-      try {
-        const local = JSON.parse(localStorage.getItem("src_local_registrations") || "[]");
-        const eventRegs = Array.isArray(local) 
-          ? local.filter((r: any) => !r.id?.startsWith("hub_") && !r.customAnswers?.isHubBallot && !r.customAnswers?.isHubSubmission && !r.eventTitle?.startsWith("[HUB]")) 
-          : [];
-        setRegistrationsCount(eventRegs.length);
-      } catch {
-        setRegistrationsCount(0);
-      }
-    }
   };
 
   useEffect(() => {
@@ -115,7 +104,6 @@ export default function AdminOverviewPage() {
     window.addEventListener("src_clubs_updated", refreshCounts);
     window.addEventListener("src_events_updated", refreshCounts);
     window.addEventListener("src_users_updated", refreshCounts);
-    window.addEventListener("src_registrations_updated", refreshCounts);
     window.addEventListener("storage", refreshCounts);
 
     return () => {
@@ -123,7 +111,6 @@ export default function AdminOverviewPage() {
       window.removeEventListener("src_clubs_updated", refreshCounts);
       window.removeEventListener("src_events_updated", refreshCounts);
       window.removeEventListener("src_users_updated", refreshCounts);
-      window.removeEventListener("src_registrations_updated", refreshCounts);
       window.removeEventListener("storage", refreshCounts);
     };
   }, []);
@@ -146,32 +133,40 @@ export default function AdminOverviewPage() {
           setIsUsersCountLoading(false);
         });
 
-        getCountFromServer(query(collection(db, "registrations"), where("status", "!=", "CANCELLED"))).then((snap) => {
+        getCountFromServer(
+          query(
+            collection(db, CONTACT_SUBMISSIONS_COLLECTION),
+            where("status", "in", ["new", "in_progress", "awaiting_student"])
+          )
+        ).then((snap) => {
           const count = snap.data().count;
           if (typeof count === "number") {
-            hasServerRegsRef.current = true;
-            setRegistrationsCount(count);
+            setActiveTicketsCount(count);
           }
-        }).catch(() => {
-          return getCountFromServer(collection(db!, "registrations")).then((snap) => {
-            const count = snap.data().count;
-            if (typeof count === "number") {
-              hasServerRegsRef.current = true;
-              setRegistrationsCount(count);
-            }
-          }).catch(() => {});
-        }).finally(() => {
-          setIsRegsCountLoading(false);
+        }).catch(() => {}).finally(() => {
+          setIsTicketsCountLoading(false);
         });
       } catch {}
     };
 
     fetchServerCounts();
 
+    const handleTicketsUpdated = (e: Event) => {
+      const detail = (e as CustomEvent)?.detail;
+      if (typeof detail?.activeCount === "number") {
+        setActiveTicketsCount(detail.activeCount);
+        setIsTicketsCountLoading(false);
+      } else {
+        fetchServerCounts();
+      }
+    };
+
+    window.addEventListener("src_support_tickets_updated", handleTicketsUpdated);
     window.addEventListener("online", fetchServerCounts);
     window.addEventListener("src_session_recovered", fetchServerCounts);
 
     return () => {
+      window.removeEventListener("src_support_tickets_updated", handleTicketsUpdated);
       window.removeEventListener("online", fetchServerCounts);
       window.removeEventListener("src_session_recovered", fetchServerCounts);
     };
@@ -338,14 +333,14 @@ export default function AdminOverviewPage() {
       sub: "Council Flagship",
     },
     {
-      title: "Verified Passes",
-      value: String(registrationsCount),
-      isLoading: isRegsCountLoading,
-      hasCache: registrationsCount > 0,
-      change: "Live Database",
-      isPositive: true,
-      icon: FileText,
-      sub: "Active Roster",
+      title: "Support Tickets",
+      value: String(activeTicketsCount),
+      isLoading: isTicketsCountLoading,
+      hasCache: activeTicketsCount > 0,
+      change: activeTicketsCount > 0 ? "Needs Attention" : "Queue Clear",
+      isPositive: activeTicketsCount === 0,
+      icon: Inbox,
+      sub: "Active Queue",
     },
     {
       title: "Active Clubs",
