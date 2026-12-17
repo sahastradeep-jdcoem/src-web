@@ -30,7 +30,8 @@ import {
   CloudUpload,
   Zap,
   CheckCircle,
-  Inbox
+  Inbox,
+  CreditCard
 } from "lucide-react";
 import { StorageCleanerModal } from "@/components/admin/StorageCleanerModal";
 import { Button } from "@/components/ui/Button";
@@ -54,8 +55,8 @@ import { getStoredDepartments, saveStoredDepartments } from "@/lib/departmentsSt
 import { getStoredGalleryPhotos, saveStoredGalleryPhotos } from "@/lib/galleryStore";
 import { getStoredHeroSettings, saveStoredHeroSettings } from "@/lib/heroStore";
 import { db } from "@/lib/firebase/config";
-import { collection, getCountFromServer, query, where } from "firebase/firestore";
-import { CONTACT_SUBMISSIONS_COLLECTION } from "@/lib/firebase/firestore";
+import { collection, getCountFromServer } from "firebase/firestore";
+import { getActiveSupportTicketsCount, getPendingPaymentsCount } from "@/lib/firebase/firestore";
 import { useAuth } from "@/context/AuthContext";
 import { MetricValueLoader, SyncingPill } from "@/components/ui/LoadingPrimitives";
 import { 
@@ -70,11 +71,12 @@ export default function AdminOverviewPage() {
   const { user, isAuthReady, isFirebaseAuthenticated } = useAuth();
   const [councilCount, setCouncilCount] = useState(0);
   const [clubsCount, setClubsCount] = useState(0);
-  const [eventsCount, setEventsCount] = useState(0);
+  const [pendingPaymentsCount, setPendingPaymentsCount] = useState(0);
   const [activeTicketsCount, setActiveTicketsCount] = useState(0);
   const [usersCount, setUsersCount] = useState(0);
   const hasServerUsersRef = useRef(false);
   const [isUsersCountLoading, setIsUsersCountLoading] = useState(true);
+  const [isPendingPaymentsLoading, setIsPendingPaymentsLoading] = useState(true);
   const [isTicketsCountLoading, setIsTicketsCountLoading] = useState(true);
   const [isExporting, setIsExporting] = useState(false);
   const [isRestoring, setIsRestoring] = useState(false);
@@ -91,7 +93,6 @@ export default function AdminOverviewPage() {
   const refreshCounts = () => {
     setCouncilCount(getStoredCouncilMembers().length);
     setClubsCount(getStoredClubs().filter(isCharteredClub).length);
-    setEventsCount(getStoredEvents().length);
     if (!hasServerUsersRef.current) {
       setUsersCount(getStoredUsers().length);
     }
@@ -102,14 +103,12 @@ export default function AdminOverviewPage() {
 
     window.addEventListener("src_council_team_updated", refreshCounts);
     window.addEventListener("src_clubs_updated", refreshCounts);
-    window.addEventListener("src_events_updated", refreshCounts);
     window.addEventListener("src_users_updated", refreshCounts);
     window.addEventListener("storage", refreshCounts);
 
     return () => {
       window.removeEventListener("src_council_team_updated", refreshCounts);
       window.removeEventListener("src_clubs_updated", refreshCounts);
-      window.removeEventListener("src_events_updated", refreshCounts);
       window.removeEventListener("src_users_updated", refreshCounts);
       window.removeEventListener("storage", refreshCounts);
     };
@@ -120,7 +119,7 @@ export default function AdminOverviewPage() {
     if (!isAuthReady || !isFirebaseAuthenticated || !user?.uid) return;
     if (!db || !process.env.NEXT_PUBLIC_FIREBASE_API_KEY) return;
 
-    const fetchServerCounts = () => {
+    const fetchServerCounts = (force = false) => {
       if (!db) return;
       try {
         getCountFromServer(collection(db, "users")).then((snap) => {
@@ -133,23 +132,25 @@ export default function AdminOverviewPage() {
           setIsUsersCountLoading(false);
         });
 
-        getCountFromServer(
-          query(
-            collection(db, CONTACT_SUBMISSIONS_COLLECTION),
-            where("status", "in", ["new", "in_progress", "awaiting_student"])
-          )
-        ).then((snap) => {
-          const count = snap.data().count;
+        getActiveSupportTicketsCount(force).then((count) => {
           if (typeof count === "number") {
             setActiveTicketsCount(count);
           }
         }).catch(() => {}).finally(() => {
           setIsTicketsCountLoading(false);
         });
+
+        getPendingPaymentsCount(force).then((count) => {
+          if (typeof count === "number") {
+            setPendingPaymentsCount(count);
+          }
+        }).catch(() => {}).finally(() => {
+          setIsPendingPaymentsLoading(false);
+        });
       } catch {}
     };
 
-    fetchServerCounts();
+    fetchServerCounts(false);
 
     const handleTicketsUpdated = (e: Event) => {
       const detail = (e as CustomEvent)?.detail;
@@ -157,18 +158,32 @@ export default function AdminOverviewPage() {
         setActiveTicketsCount(detail.activeCount);
         setIsTicketsCountLoading(false);
       } else {
-        fetchServerCounts();
+        fetchServerCounts(true);
       }
     };
 
+    const handlePaymentsUpdated = (e: Event) => {
+      const detail = (e as CustomEvent)?.detail;
+      if (typeof detail?.pendingCount === "number") {
+        setPendingPaymentsCount(detail.pendingCount);
+        setIsPendingPaymentsLoading(false);
+      } else {
+        fetchServerCounts(true);
+      }
+    };
+
+    const handleRefresh = () => fetchServerCounts(true);
+
     window.addEventListener("src_support_tickets_updated", handleTicketsUpdated);
-    window.addEventListener("online", fetchServerCounts);
-    window.addEventListener("src_session_recovered", fetchServerCounts);
+    window.addEventListener("src_pending_payments_updated", handlePaymentsUpdated);
+    window.addEventListener("online", handleRefresh);
+    window.addEventListener("src_session_recovered", handleRefresh);
 
     return () => {
       window.removeEventListener("src_support_tickets_updated", handleTicketsUpdated);
-      window.removeEventListener("online", fetchServerCounts);
-      window.removeEventListener("src_session_recovered", fetchServerCounts);
+      window.removeEventListener("src_pending_payments_updated", handlePaymentsUpdated);
+      window.removeEventListener("online", handleRefresh);
+      window.removeEventListener("src_session_recovered", handleRefresh);
     };
   }, [isAuthReady, isFirebaseAuthenticated, user?.uid]);
 
@@ -323,14 +338,14 @@ export default function AdminOverviewPage() {
       sub: "Student Directory",
     },
     {
-      title: "Active Events",
-      value: String(eventsCount),
-      isLoading: false,
-      hasCache: true,
-      change: "Directory Studio",
-      isPositive: true,
-      icon: Calendar,
-      sub: "Council Flagship",
+      title: "Pending Payments",
+      value: String(pendingPaymentsCount),
+      isLoading: isPendingPaymentsLoading,
+      hasCache: pendingPaymentsCount > 0,
+      change: pendingPaymentsCount > 0 ? "Needs Review" : "All Clear",
+      isPositive: pendingPaymentsCount === 0,
+      icon: CreditCard,
+      sub: "UTR Verification",
     },
     {
       title: "Support Tickets",

@@ -18,7 +18,8 @@ import {
   serverTimestamp,
   deleteField,
   writeBatch,
-  arrayUnion
+  arrayUnion,
+  getCountFromServer
 } from "firebase/firestore";
 import { db, auth } from "./config";
 import { trackFirestoreOp } from "./devMetrics";
@@ -2576,7 +2577,9 @@ export async function updateRegistrationRefundInFirestore(
   }
 
   // 2. Update local storage and dispatch cross-tab event
+  invalidatePendingPaymentsCountCache();
   if (typeof window !== "undefined") {
+    window.dispatchEvent(new CustomEvent("src_pending_payments_updated"));
     try {
       const local = JSON.parse(localStorage.getItem("src_local_registrations") || "[]");
       const updated = local.map((r: any) =>
@@ -2637,7 +2640,9 @@ export async function updateRegistrationPaymentStatus(
   }
 
   // 2. Update local storage and dispatch cross-tab event
+  invalidatePendingPaymentsCountCache();
   if (typeof window !== "undefined") {
+    window.dispatchEvent(new CustomEvent("src_pending_payments_updated"));
     try {
       const local = JSON.parse(localStorage.getItem("src_local_registrations") || "[]");
       const updated = local.map((r: any) =>
@@ -3177,6 +3182,101 @@ export async function deleteContactSubmissionFromFirestore(id: string): Promise<
     },
     { merge: true }
   );
+}
+
+let cachedActiveTicketsCount: number | null = null;
+let cachedActiveTicketsAt = 0;
+let inFlightActiveTicketsPromise: Promise<number | null> | null = null;
+const ACTIVE_TICKETS_CACHE_TTL_MS = 30_000;
+
+export function setCachedActiveSupportTicketsCount(count: number): void {
+  cachedActiveTicketsCount = count;
+  cachedActiveTicketsAt = Date.now();
+}
+
+/**
+ * Fetches the active support ticket count using a single deduplicated getCountFromServer read.
+ * Shared between AdminSidebar and AdminOverviewPage to avoid duplicate reads on mount.
+ */
+export async function getActiveSupportTicketsCount(force = false): Promise<number | null> {
+  if (!db || !process.env.NEXT_PUBLIC_FIREBASE_API_KEY) return null;
+
+  if (!force && cachedActiveTicketsCount !== null && Date.now() - cachedActiveTicketsAt < ACTIVE_TICKETS_CACHE_TTL_MS) {
+    return cachedActiveTicketsCount;
+  }
+
+  if (inFlightActiveTicketsPromise) {
+    return inFlightActiveTicketsPromise;
+  }
+
+  const q = query(
+    collection(db, CONTACT_SUBMISSIONS_COLLECTION),
+    where("status", "in", ["new", "in_progress", "awaiting_student"])
+  );
+
+  inFlightActiveTicketsPromise = getCountFromServer(q)
+    .then((snap) => {
+      const count = snap.data().count;
+      cachedActiveTicketsCount = count;
+      cachedActiveTicketsAt = Date.now();
+      return count;
+    })
+    .catch(() => cachedActiveTicketsCount)
+    .finally(() => {
+      inFlightActiveTicketsPromise = null;
+    });
+
+  return inFlightActiveTicketsPromise;
+}
+
+let cachedPendingPaymentsCount: number | null = null;
+let cachedPendingPaymentsAt = 0;
+let inFlightPendingPaymentsPromise: Promise<number | null> | null = null;
+const PENDING_PAYMENTS_CACHE_TTL_MS = 30_000;
+
+export function setCachedPendingPaymentsCount(count: number): void {
+  cachedPendingPaymentsCount = count;
+  cachedPendingPaymentsAt = Date.now();
+}
+
+export function invalidatePendingPaymentsCountCache(): void {
+  cachedPendingPaymentsCount = null;
+  cachedPendingPaymentsAt = 0;
+}
+
+/**
+ * Fetches the active pending payment count using a single deduplicated getCountFromServer read.
+ * Shared between AdminSidebar and AdminOverviewPage to avoid duplicate reads on mount.
+ */
+export async function getPendingPaymentsCount(force = false): Promise<number | null> {
+  if (!db || !process.env.NEXT_PUBLIC_FIREBASE_API_KEY) return null;
+
+  if (!force && cachedPendingPaymentsCount !== null && Date.now() - cachedPendingPaymentsAt < PENDING_PAYMENTS_CACHE_TTL_MS) {
+    return cachedPendingPaymentsCount;
+  }
+
+  if (inFlightPendingPaymentsPromise) {
+    return inFlightPendingPaymentsPromise;
+  }
+
+  const q = query(
+    collection(db, REGISTRATIONS_COLLECTION),
+    where("paymentStatus", "==", "PENDING")
+  );
+
+  inFlightPendingPaymentsPromise = getCountFromServer(q)
+    .then((snap) => {
+      const count = snap.data().count;
+      cachedPendingPaymentsCount = count;
+      cachedPendingPaymentsAt = Date.now();
+      return count;
+    })
+    .catch(() => cachedPendingPaymentsCount)
+    .finally(() => {
+      inFlightPendingPaymentsPromise = null;
+    });
+
+  return inFlightPendingPaymentsPromise;
 }
 
 // -----------------------------------------------------------------------------

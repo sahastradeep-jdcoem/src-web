@@ -33,6 +33,7 @@ import {
   updateContactSubmissionInFirestore,
   appendTicketMessageInFirestore,
   deleteContactSubmissionFromFirestore,
+  setCachedActiveSupportTicketsCount,
 } from "@/lib/firebase/firestore";
 import { TICKET_CANNED_REPLIES, TicketMessage, TicketPriority } from "@/types/support";
 import { getStoredEvents, subscribeToEvents } from "@/lib/eventsStore";
@@ -480,9 +481,11 @@ export default function AdminInquiriesPage() {
 
   useEffect(() => {
     if (isLoading || typeof window === "undefined") return;
+    const activeCount = counts.new + counts.in_progress;
+    setCachedActiveSupportTicketsCount(activeCount);
     window.dispatchEvent(
       new CustomEvent("src_support_tickets_updated", {
-        detail: { activeCount: counts.new + counts.in_progress },
+        detail: { activeCount },
       })
     );
   }, [isLoading, counts.new, counts.in_progress]);

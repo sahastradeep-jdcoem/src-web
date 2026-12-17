@@ -50,6 +50,7 @@ import {
   hasRegistrationsLiveSnapshot,
   updateRegistrationRefundInFirestore, 
   updateRegistrationPaymentStatus,
+  setCachedPendingPaymentsCount,
   cancelEventRegistrations,
   subscribeToSiteContent,
   isTestPassRecord,
@@ -681,6 +682,14 @@ export default function AdminPaymentsPage() {
       if (liveList && Array.isArray(liveList)) {
         const formatted = formatRecords(liveList);
         setRegistrations(formatted);
+        if (selectedEventSlug === "all") {
+          setCachedPendingPaymentsCount(formatted.length);
+          window.dispatchEvent(
+            new CustomEvent("src_pending_payments_updated", {
+              detail: { pendingCount: formatted.length },
+            })
+          );
+        }
         try {
           localStorage.setItem("src_local_registrations", JSON.stringify(formatted));
         } catch {}
