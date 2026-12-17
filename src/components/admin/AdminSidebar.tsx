@@ -1,9 +1,12 @@
 "use client";
 
-import React from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { usePathname } from "next/navigation";
+import { collection, getCountFromServer, query, where } from "firebase/firestore";
+import { db } from "@/lib/firebase/config";
+import { CONTACT_SUBMISSIONS_COLLECTION } from "@/lib/firebase/firestore";
 import { 
   LayoutDashboard, 
   Calendar, 
@@ -50,7 +53,53 @@ const ADMIN_NAV = [
 
 export function AdminSidebar() {
   const pathname = usePathname();
-  const { isOwner, adminAccess } = useAuth();
+  const { user, isOwner, adminAccess, isAuthReady, isFirebaseAuthenticated } = useAuth();
+  const [activeTicketsCount, setActiveTicketsCount] = useState<number | null>(null);
+
+  const canViewTickets =
+    isOwner ||
+    (Boolean(adminAccess?.active !== false && adminAccess?.role) &&
+      adminRouteCapabilities("/admin/tickets").some((c) => hasAdminCapability(adminAccess, c)));
+
+  useEffect(() => {
+    if (!canViewTickets || !isAuthReady || !isFirebaseAuthenticated || !user?.uid) return;
+    if (!db || !process.env.NEXT_PUBLIC_FIREBASE_API_KEY) return;
+
+    let cancelled = false;
+    const fetchActiveCount = () => {
+      if (!db) return;
+      const q = query(
+        collection(db, CONTACT_SUBMISSIONS_COLLECTION),
+        where("status", "in", ["new", "in_progress", "awaiting_student"])
+      );
+      getCountFromServer(q)
+        .then((snap) => {
+          if (!cancelled) {
+            setActiveTicketsCount(snap.data().count);
+          }
+        })
+        .catch(() => {});
+    };
+
+    fetchActiveCount();
+
+    const handleTicketsUpdated = (e: Event) => {
+      const detail = (e as CustomEvent)?.detail;
+      if (typeof detail?.activeCount === "number") {
+        setActiveTicketsCount(detail.activeCount);
+      } else {
+        fetchActiveCount();
+      }
+    };
+
+    window.addEventListener("src_support_tickets_updated", handleTicketsUpdated);
+    window.addEventListener("online", fetchActiveCount);
+    return () => {
+      cancelled = true;
+      window.removeEventListener("src_support_tickets_updated", handleTicketsUpdated);
+      window.removeEventListener("online", fetchActiveCount);
+    };
+  }, [canViewTickets, isAuthReady, isFirebaseAuthenticated, user?.uid]);
 
   return (
     <aside className="fixed top-16 left-0 bottom-0 w-64 bg-white border-r border-slate-200 flex flex-col justify-between p-4 z-30 overflow-y-auto shadow-xs">
@@ -114,11 +163,25 @@ export function AdminSidebar() {
                     : "text-slate-700 hover:bg-slate-50 hover:text-[#17458F]"
                 )}
               >
-                <div className="flex items-center gap-2.5">
-                  <Icon className="w-4 h-4" />
-                  <span>{item.name}</span>
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <Icon className="w-4 h-4 shrink-0" />
+                  <span className="truncate">{item.name}</span>
                 </div>
-                {isActive && <ChevronRight className="w-3.5 h-3.5" />}
+                <div className="flex items-center gap-1.5 shrink-0">
+                  {item.href === "/admin/tickets" && typeof activeTicketsCount === "number" && activeTicketsCount > 0 && (
+                    <span
+                      className={cn(
+                        "px-1.5 py-0.5 rounded-full text-[10px] font-extrabold tabular-nums leading-none",
+                        isActive
+                          ? "bg-white/25 text-white"
+                          : "bg-[#E78023] text-white"
+                      )}
+                    >
+                      {activeTicketsCount > 99 ? "99+" : activeTicketsCount}
+                    </span>
+                  )}
+                  {isActive && <ChevronRight className="w-3.5 h-3.5" />}
+                </div>
               </Link>
             );
           })}

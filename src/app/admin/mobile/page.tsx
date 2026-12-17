@@ -43,7 +43,6 @@ export default function MobileAdminDashboardPage() {
   const {
     registrations,
     inquiries,
-    totalRegistrationsCount,
     totalInquiriesCount,
     pendingPaymentsCount,
     newInquiriesCount,
@@ -61,16 +60,6 @@ export default function MobileAdminDashboardPage() {
   const canEngagement = isOwner || hasAdminCapability(adminAccess, "engagement_manage");
 
   const summaryCards = [
-    canRegistrations && {
-      label: "Total Registrations",
-      value: totalRegistrationsCount,
-      isLoading: isCountsLoading,
-      hasCache: registrations.length > 0 || !isCountsLoading,
-      sub: "Live roster",
-      icon: FileText,
-      href: "/admin/mobile/registrations",
-      accent: "text-[#17458F] bg-blue-50",
-    },
     canPayments && {
       label: "Pending Payments",
       value: pendingPaymentsCount,

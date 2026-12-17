@@ -478,6 +478,15 @@ export default function AdminInquiriesPage() {
     };
   }, [scopedInquiries]);
 
+  useEffect(() => {
+    if (isLoading || typeof window === "undefined") return;
+    window.dispatchEvent(
+      new CustomEvent("src_support_tickets_updated", {
+        detail: { activeCount: counts.new + counts.in_progress },
+      })
+    );
+  }, [isLoading, counts.new, counts.in_progress]);
+
   const filteredInquiries = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return scopedInquiries.filter((item) => {
