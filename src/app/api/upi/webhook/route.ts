@@ -4,6 +4,7 @@ export const dynamic = "force-dynamic";
 import { NextRequest, NextResponse } from "next/server";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { buildBoundSignal } from "@/lib/payments/boundSignal";
+import { buildPassConfirmedEmail, sendGmailNotification } from "@/lib/email/gmailSender";
 import { 
   db,
   collection, 
@@ -1965,6 +1966,21 @@ export async function POST(req: NextRequest) {
           if (atomicLockOk) {
             const docRef = matchingDoc.ref || doc(db, "registrations", targetRegId);
             await updateDoc(docRef, updatePayload);
+
+            // Send confirmation email ONLY when a PENDING manual-UTR pass transitions to PAID
+            const wasPendingPass =
+              !isAlreadyPaidViaBankSms &&
+              (regData.paymentStatus === "PENDING" || regData.status === "PENDING");
+            const studentEmail = String(regData.email || "").trim();
+            if (wasPendingPass && studentEmail.includes("@")) {
+              const emailPayload = buildPassConfirmedEmail({
+                studentName: String(regData.participantName || regData.leaderName || "Participant"),
+                eventName: String(regData.eventTitle || regData.eventName || "SRC Event"),
+                registrationId: String(regData.registrationId || targetRegId),
+                ticketCode: String(regData.ticketCode || ""),
+              });
+              sendGmailNotification({ to: studentEmail, ...emailPayload }).catch(() => {});
+            }
           } else {
             logPaymentAuditEvent({
               operation: "webhook_atomic_lock",
