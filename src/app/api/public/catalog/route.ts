@@ -143,12 +143,15 @@ async function buildScopePayload(scope: CatalogScope, tenureId?: string): Promis
   }
 
   if (scope === "clubs") {
+    const tenures = await fetchPublicTenures();
+    const currentTenure = tenures.find((t) => t.isCurrent) || tenures.find((t) => t.status === "active") || tenures[0];
     const [clubs, hosting, events] = await Promise.all([
       fetchPublicClubs(),
       readSiteContentDoc<any[]>("hosting_committee"),
-      fetchPublicEvents(),
+      fetchPublicEvents(currentTenure?.id),
     ]);
     out.clubs = clubs;
+    out.tenures = tenures;
     if (Array.isArray(hosting)) out.hosting = hosting;
     out.events = events;
     return out;

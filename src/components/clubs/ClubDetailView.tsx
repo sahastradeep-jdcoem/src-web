@@ -23,7 +23,8 @@ import {
   getStoredSpokespersons,
   mapHostingMembersToClubLeaders,
 } from "@/lib/councilStore";
-import { getStoredEvents } from "@/lib/eventsStore";
+import { getStoredEvents, resolveTenureForEvent } from "@/lib/eventsStore";
+import { getPublicTenures, CouncilTenure } from "@/lib/tenureStore";
 import { fetchPublicCatalog } from "@/lib/publicCatalog";
 import { findStudentByBtId, checkBtIdPositionConflict } from "@/lib/usersStore";
 import { getDepartmentShortName } from "@/lib/departmentsStore";
@@ -135,7 +136,25 @@ export default function ClubDetailView({ initialClub, clubEvents }: ClubDetailVi
   }, [initialClub.slug, initialClub.id]);
 
   useEffect(() => {
-    const applyEvents = (list: EventItem[]) => {
+    let latestTenures: CouncilTenure[] = getPublicTenures();
+
+    const isEventInCurrentTenure = (e: EventItem, tenures: CouncilTenure[]): boolean => {
+      const validTenures = Array.isArray(tenures) ? tenures.filter((t) => !t.isDraft) : [];
+      if (validTenures.length === 0) return true;
+      const currentTenure =
+        validTenures.find((t) => t.isCurrent) ||
+        validTenures.find((t) => t.status === "active") ||
+        validTenures[0];
+      if (!currentTenure) return true;
+      const resolved = resolveTenureForEvent(e, validTenures);
+      if (resolved) {
+        return resolved.id === currentTenure.id;
+      }
+      return !e.tenureId || e.tenureId === currentTenure.id;
+    };
+
+    const applyEvents = (list: EventItem[], tenuresOverride?: CouncilTenure[]) => {
+      const activeTenures = tenuresOverride && tenuresOverride.length > 0 ? tenuresOverride : latestTenures;
       const filtered = list.filter(
         (e) =>
           e.isLive !== false &&
@@ -143,6 +162,7 @@ export default function ClubDetailView({ initialClub, clubEvents }: ClubDetailVi
           !e.isCancelled &&
           e.status !== "Cancelled" &&
           !e.isParentFest &&
+          isEventInCurrentTenure(e, activeTenures) &&
           (e.organizerClubSlug === club.slug ||
             e.organizerClubSlug === club.id ||
             e.collaboratingClubs?.some((c) => c.slug === club.slug || c.id === club.id))
@@ -151,26 +171,38 @@ export default function ClubDetailView({ initialClub, clubEvents }: ClubDetailVi
     };
 
     // 1. Instant optimistic render from localStorage cache
-    applyEvents(getStoredEvents());
+    applyEvents(getStoredEvents(), latestTenures);
 
-    // 2. Fetch server-cached public catalog
+    // 2. Fetch server-cached public catalog (scoped to current tenure)
     fetchPublicCatalog("clubs").then((cat) => {
-      if (Array.isArray(cat?.events) && cat.events.length > 0) {
-        applyEvents(cat.events);
+      if (Array.isArray(cat?.tenures) && cat.tenures.length > 0) {
+        latestTenures = cat.tenures;
+      }
+      if (Array.isArray(cat?.events)) {
+        applyEvents(cat.events, latestTenures);
       }
     }).catch(() => {});
 
     const handleEventsUpdate = (e?: any) => {
+      latestTenures = getPublicTenures();
       if (e?.detail && Array.isArray(e.detail)) {
-        applyEvents(e.detail);
+        applyEvents(e.detail, latestTenures);
       } else {
-        applyEvents(getStoredEvents());
+        applyEvents(getStoredEvents(), latestTenures);
       }
     };
+    const handleTenureUpdate = () => {
+      latestTenures = getPublicTenures();
+      applyEvents(getStoredEvents(), latestTenures);
+    };
     window.addEventListener("src_events_updated", handleEventsUpdate);
+    window.addEventListener("src_tenures_updated", handleTenureUpdate);
+    window.addEventListener("src_tenure_changed", handleTenureUpdate);
 
     return () => {
       window.removeEventListener("src_events_updated", handleEventsUpdate);
+      window.removeEventListener("src_tenures_updated", handleTenureUpdate);
+      window.removeEventListener("src_tenure_changed", handleTenureUpdate);
     };
   }, [club.slug, club.id]);
 
