@@ -224,38 +224,3 @@ export function buildPassConfirmedEmail(params: {
 
   return { subject: emailSubject, text, html };
 }
-
-export function buildCertificatePublishedEmail(params: {
-  studentName: string;
-  eventName: string;
-  certificateId: string;
-  origin?: string;
-}): { subject: string; text: string; html: string } {
-  const base = params.origin || "https://srcjdcoem.in";
-  const certUrl = `${base}/verify/certificate/${encodeURIComponent(params.certificateId)}`;
-  const dashUrl = `${base}/dashboard?tab=certificates`;
-  const emailSubject = `Certificate Published: ${params.eventName} (${params.certificateId})`;
-  const text = [
-    `Congratulations ${params.studentName || "Participant"}!`,
-    "",
-    `Your official SRC certificate for ${params.eventName} has been published.`,
-    `Certificate ID: ${params.certificateId}`,
-    `Verify / View Certificate: ${certUrl}`,
-    `Download from Dashboard: ${dashUrl}`,
-  ].join("\n");
-
-  const html = buildBrandedHtml(
-    "Your Official Certificate is Ready!",
-    "SRC Verified Credential",
-    `<p>Congratulations <strong>${escapeHtml(params.studentName || "Participant")}</strong>!</p>
-     <p>Your official certificate for <strong>${escapeHtml(params.eventName)}</strong> has been published.</p>
-     <div style="margin:16px 0;padding:14px 16px;background:#EFF6FF;border:1px solid #BFDBFE;border-radius:10px;color:#1E3A8A;">
-       <div><strong>Certificate ID:</strong> ${escapeHtml(params.certificateId)}</div>
-     </div>
-     <p>You can download your high-resolution certificate from your Student Dashboard or share the public verification link.</p>`,
-    "View Certificate",
-    certUrl
-  );
-
-  return { subject: emailSubject, text, html };
-}

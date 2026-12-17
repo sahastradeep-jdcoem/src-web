@@ -4,7 +4,6 @@ export const dynamic = "force-dynamic";
 import { NextRequest, NextResponse } from "next/server";
 import { verifyCallerAuth } from "@/lib/firebase/authServer";
 import {
-  buildCertificatePublishedEmail,
   buildPassConfirmedEmail,
   buildTicketReplyEmail,
   sendGmailNotification,
@@ -21,7 +20,7 @@ export async function POST(req: NextRequest) {
     }
 
     const body = await req.json();
-    const type = body?.type as "ticket_reply" | "pass_confirmed" | "certificates_published";
+    const type = body?.type as "ticket_reply" | "pass_confirmed";
     const host = req.headers.get("x-forwarded-host") || req.headers.get("host") || "srcjdcoem.in";
     const proto = req.headers.get("x-forwarded-proto") || "https";
     const origin = `${proto}://${host}`;
@@ -57,48 +56,6 @@ export async function POST(req: NextRequest) {
       });
       const result = await sendGmailNotification({ to, ...email });
       return NextResponse.json(result);
-    }
-
-    if (type === "certificates_published") {
-      const recipients = Array.isArray(body?.recipients) ? body.recipients : [];
-      if (recipients.length === 0) {
-        return NextResponse.json({ sentCount: 0, skippedCount: 0 });
-      }
-
-      // Cap single request at 100 emails and throttle ~450ms between sends to respect Gmail API limits
-      const capped = recipients.slice(0, 100);
-      let sentCount = 0;
-      let skippedCount = 0;
-
-      for (let i = 0; i < capped.length; i++) {
-        const rec = capped[i];
-        if (!rec?.email || !rec?.certificateId) {
-          skippedCount++;
-          continue;
-        }
-        const email = buildCertificatePublishedEmail({
-          studentName: rec.name || "Participant",
-          eventName: rec.eventName || "SRC Event",
-          certificateId: rec.certificateId,
-          origin,
-        });
-        const res = await sendGmailNotification({ to: rec.email, ...email });
-        if (res.sent) {
-          sentCount++;
-        } else {
-          skippedCount++;
-          // If sender is not connected, stop early rather than retrying 100 times
-          if (res.reason === "sender_not_connected") {
-            skippedCount += capped.length - i - 1;
-            return NextResponse.json({ sentCount, skippedCount, reason: res.reason });
-          }
-        }
-        if (i < capped.length - 1) {
-          await new Promise((r) => setTimeout(r, 450));
-        }
-      }
-
-      return NextResponse.json({ sentCount, skippedCount });
     }
 
     return NextResponse.json({ error: "Unknown notification type" }, { status: 400 });
